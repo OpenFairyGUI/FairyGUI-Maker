@@ -6,8 +6,8 @@ Maker 固定安装公开发布的 `@openfairygui/core/backend/functions/mcp@0.7.
 
 1. 通过 Backend 打开授权工程，使用 outline 找到 ID，再用 `query_entity` 读当前属性及 revision。
 2. Dashboard 活跃工程会话行点击“预览会话”；MCP 等价入口是 `open_session_preview({sessionId, expectedRevision})`。
-3. 打开返回的 `project.viewerUrl`。浏览器注册 renderer 后，复用 `list_viewer_components`、`render_component_preview`、observation、capture 和 `run_ui_scenario`。
-4. Backend 修改或保存使旧 renderer 失效；点击“刷新工程”读取新版本。页面显示真实 Backend revision 和 dirty 状态。关闭会话会删除对应预览。
+3. 通过 CLI 默认无头渲染启动时，`list_viewer_components({projectId})` 或 `render_component_preview` 会自动在无头浏览器中打开 `project.viewerUrl` 并注册 renderer；关闭无头或人工查看时打开该 URL。随后复用 `list_viewer_components`、`render_component_preview`、observation、capture 和 `run_ui_scenario`。
+4. Backend 修改或保存使旧 renderer 失效（并立即关闭对应的无头预览页）；人工页面点击“刷新工程”读取新版本，无头模式下再次渲染会自动重载新版本。页面显示真实 Backend revision 和 dirty 状态。关闭会话会删除对应预览并关闭其无头页。
 5. 用户请求保存时，以明确的 `expectedRevision` 调用 save/materialize。没有权限时，由所有者在 Workbench 验证一次身份并选择会话普通保存授权或单次确认，再重试原参数；已有会话权限时，后续普通保存不重复确认。保存成功后检查结果及 dirty/save 状态。需要持久化验收时，关闭、重开同一授权工程，读回保存字段并核对重开 revision；重开不会继承旧会话保存权限。
 
 `open_session_preview` 不保存、不请求 Save Grant，不把临时 Viewer 操作写回 Backend。文件目录绑定与 CLI 快照仍有自己的刷新规则。Asset Manager 需要完整资源扫描，因此不接受按组件加载字节的会话预览。
@@ -45,7 +45,7 @@ pnpm test:browser
 | 验收项 | 覆盖 |
 |---|---|
 | 公开 MCP 组合 | 初始化指引、连接后新增工具及注册句柄生命周期、安装包文档资源与 prompts |
-| 完整 Host 发现 | Backend 入口与全部 12 个 Maker 工具 |
+| 完整 Host 发现 | Backend 入口与全部 16 个 Maker 工具 |
 | 保存授权 | 独立所有者验证及 Cookie 锁定、跨 revision 连续普通保存、特殊操作单次确认、单次并发仅一次/失败消耗、撤销/拒绝/过期、同 ID 重开失效 |
 | Backend 写入边界 | revision 队列、目标路径、磁盘及 Host 私有目录隔离 |
 | 会话预览 | 模型与资源 revision 一致、跨包资源、字体依赖、编辑/保存/关闭失效、PNG 及保存后重开读回 |

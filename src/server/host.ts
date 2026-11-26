@@ -267,17 +267,17 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     registerVisualBaselineTools(server, renderBroker, visualBaselines)
     if (!viewOnly) server.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
-      description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Open viewerUrl in a browser, then use the existing Viewer tools. Edits and saves invalidate the previous renderer.",
+      description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
       inputSchema: sessionPreviewInput,
       annotations: { readOnlyHint: true },
     }, async ({ sessionId, expectedRevision }) => {
       const result = ensureSessionPreview(sessionId, expectedRevision)
       const value = result.ok ? { ok: true, project: result.project, browserRequired: !renderBroker.getViewerRenderer(result.project.projectId) } : result
-      return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: !result.ok }
+      return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, ...(result.ok ? {} : { isError: true }) }
     })
     if (!viewOnly) server.registerTool("publish_artifact", {
       title: "Publish a saved Backend session as a Player artifact",
-      description: "Publish the saved project of an explicit, clean Backend session revision with the Player's LayaAir profile and import the output as an immutable artifact (verification.source host-published). Save first; unsaved edits are refused. Writes only Maker's private data directory, never the project, and skips project plugins and code generation. Then open playerUrl in a browser and use the Player tools.",
+      description: "Publish the saved project of an explicit, clean Backend session revision with the Player's LayaAir profile and import the output as an immutable artifact (verification.source host-published). Save first; unsaved edits are refused. Writes only Maker's private data directory, never the project, and skips project plugins and code generation. Call open_artifact_player or render_artifact_component next: with headless rendering enabled the Host connects automatically; otherwise open playerUrl in a browser.",
       inputSchema: sessionPublishInput,
     }, async (input) => {
       const result = await publisher.publish(input)
@@ -290,7 +290,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         },
         browserRequired: !renderBroker.getSessionForArtifact(result.artifact.artifactId),
       } : result
-      return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: !result.ok }
+      return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, ...(result.ok ? {} : { isError: true }) }
     })
     return server
   }

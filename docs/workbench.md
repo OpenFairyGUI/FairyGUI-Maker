@@ -651,16 +651,17 @@ REST handler 与 MCP tools 调用同一组应用函数，不分别实现发布�
 
 ### 5.2 Agent MCP tools
 
-现有 OpenFairyGUI MCP tools 继续处理底层工程会话和事务。Maker 只增加高层任务工具：
+现有 OpenFairyGUI MCP tools 继续处理底层工程会话和事务。Maker 只增加高层任务工具（完整模式 16 个，`view` 模式 14 个，统一返回 JSON `content` 与 `structuredContent`）：
 
 | 工具 | 结果 |
 |---|---|
-| `list_viewer_components` | 列出 Viewer 工程、稳定入口及当前 renderer 上报的 package/component ID；未打开 Viewer 时提示 `browserRequired` |
-| `render_component_preview` | 在已打开 Viewer 渲染工程组件；可同时返回 PNG |
+| `open_session_preview` | 为显式 Backend 会话 revision 创建只读 Viewer 来源，返回 `project`、`viewerUrl` 和 `browserRequired` |
+| `list_viewer_components` | 列出 Viewer 工程、稳定入口及当前 renderer 上报的 package/component ID；传 `projectId` 且启用无头渲染时可自动连接 Host/会话预览 |
+| `render_component_preview` | 在 Viewer 渲染工程组件并可选附带 PNG；启用无头渲染时可自动连接 Host/会话预览 |
 | `inspect_project_assets` | 返回固定 revision 的资源健康摘要；传入 package/resource ID 时返回该资源的 incoming/outgoing 引用和问题 |
 | `list_artifact_components` | 分页列出不可变 Artifact 摘要；指定 artifactId 后分页读取 package/component ID |
-| `open_artifact_player` | 返回 Player URL 和当前 render session（若页面已打开） |
-| `render_artifact_component` | 在已打开 Player 通过原生 `UIPackage` 渲染组件；可同时返回 PNG |
+| `open_artifact_player` | 确保 Player 会话并返回 Player URL 与当前 render session（启用无头渲染时自动连接） |
+| `render_artifact_component` | 在 Player 通过原生 `UIPackage` 渲染组件并可选附带 PNG（启用无头渲染时自动连接） |
 | `update_render_session` | 应用白名单 operation，返回新的 state version 或版本冲突 |
 | `set_render_view` | 按 expectedViewStateVersion 修改 zoom/background/width/height，返回双版本 |
 | `get_render_observation` | 返回当前对象树、控件状态和 Controller page |
@@ -668,8 +669,8 @@ REST handler 与 MCP tools 调用同一组应用函数，不分别实现发布�
 | `run_ui_scenario` | 在已渲染的 Viewer/Player 中串联白名单操作、断言、条件等待和一次 PNG；返回逐步结果与失败定位 |
 | `publish_artifact` | 把已保存、无未保存修改的 Backend 会话按 LayaAir profile 发布并导入为 Artifact，返回 artifactId、playerUrl 和 `browserRequired` |
 | `save_visual_baseline` | 截取 render session 当前画面并存为 `suite`/`key` 基线；已有基线需 `replace: true` 加原因 |
-| `compare_visual_baseline` | 截取当前画面与基线逐像素比对，返回指标、`identical`、`withinTolerance`、环境差异字段和差异 PNG |
-| `list_visual_baselines` | 列出基线的 revision、原因、环境、来源和最近一次比对结果 |
+| `compare_visual_baseline` | 截取当前画面与基线逐像素比对，返回指标、`identical`、`withinTolerance`、环境差异字段和差异 PNG（不修改已存基线） |
+| `list_visual_baselines` | 列出基线的 revision、原因、环境、来源、最近一次比对结果及 `total`/`truncated` |
 
 `publish_artifact` 只在完整模式注册：发布读取会话对应的工程目录，在 Maker 私有数据目录的临时目录输出，跳过工程插件与代码生成，再经 Artifact Store 的同一校验与提交流程固化；同一时间只运行一次发布。会话有未保存修改、revision 不符或发布期间变化时拒绝，不导入任何内容。REST 导入只能声明 `published-folder` / `browser-publish` 来源，`host-publish` 只由 Host 写入。`run_ui_scenario` 只编排临时运行态，不提供 Backend 会话未保存预览或工程写入能力。
 
@@ -791,9 +792,9 @@ scripts/            CLI、浏览器证据与安装包烟测入口
 
 已落地 Dashboard 只读工程绑定与发布目录导入、`/projects/:projectId/viewer`、`/artifacts/:artifactId/player`、原始工程 UAM Viewer、内容寻址 Artifact Store、原生 UIPackage Player、组件虚拟列表、缩放/背景/Transition 播放/PNG 截图，以及 Host 内存 Render Session Broker。Viewer 不发布工程、不生成或读取 `.fui`；Player 不读取或修改工程目录，只消费固定 Artifact。Artifact 在 Host 启动时重新校验实际文件并忽略被篡改内容，中断导入目录自动清理。浏览器通过 HTTP 长轮询领取严格递增命令，并用 MessageChannel 顺序驱动各自 iframe；MCP session 和 request ID 缓存均有固定上限。
 
-Maker MCP 已增加 `list_viewer_components`、`render_component_preview`、`list_artifact_components`、`open_artifact_player`、`render_artifact_component`、`update_render_session`、`set_render_view`、`get_render_observation`、`capture_render_screenshot`、`run_ui_scenario` 和 `publish_artifact`。组件使用 package/component resource ID 定位；临时更新只接受白名单 `set-property`、`set-controller-page`、`play-transition` 和 `dispatch-event`，不接受任意 JavaScript、坐标操作或显示名称猜测。`get_render_observation` 返回对象树、控件状态和 Controller page；未打开对应 Viewer / Player 时返回 `browser_required` 和稳定入口 URL。
+Maker MCP 已提供完整模式 16 个工具（`open_session_preview`、`publish_artifact`、`list_viewer_components`、`render_component_preview`、`inspect_project_assets`、`list_artifact_components`、`open_artifact_player`、`render_artifact_component`、`update_render_session`、`set_render_view`、`get_render_observation`、`capture_render_screenshot`、`run_ui_scenario`、`save_visual_baseline`、`compare_visual_baseline`、`list_visual_baselines`），统一返回 JSON `content` 与 `structuredContent`。组件使用 package/component resource ID 定位；临时更新只接受白名单 `set-property`、`set-controller-page`、`play-transition` 和 `dispatch-event`，不接受任意 JavaScript、坐标操作或显示名称猜测。`get_render_observation` 返回对象树、控件状态和 Controller page；CLI 默认通过 Host 无头浏览器自动连接 Host/会话预览与 Player，无头关闭或浏览器目录授权项目未打开对应页面时返回 `browser_required` 和稳定入口 URL。
 
-普通会话截图直接作为 MCP image content 返回，Render Session 只保存在 Host 内存；Draft Visual Evidence 与浏览器测试证据已单独持久化。持久 MCP ScreenshotRef digest/resource 尚未实现。Viewer 的 ComboBox 弹层由 Maker 提供通用工程态交互，未被 UAM 表达的业务脚本和宿主绑定不执行；发布后原生行为由 Player 验证。
+普通会话截图直接作为 MCP image content 返回，Render Session 只保存在 Host 内存；Draft Visual Evidence、Agent 视觉基线与浏览器测试证据已单独持久化。持久 MCP ScreenshotRef digest/resource 尚未实现。Viewer 的 ComboBox 弹层由 Maker 提供通用工程态交互，未被 UAM 表达的业务脚本和宿主绑定不执行；发布后原生行为由 Player 验证。
 
 ## 10. 下一轮决策
 
@@ -801,6 +802,6 @@ Maker MCP 已增加 `list_viewer_components`、`render_component_preview`、`lis
 
 2026-10-14 起，主线定为「Agent 修改 → 保存 → 自动发布 → Player 验收」，在这条路径成熟前暂停其他方向的加固：
 
-- 自动发布由 Maker Host 直接调用 `@openfairygui/functions` 实现（`publish_artifact`），不等待上游另做发布宿主工具。
-- 设计源导入冻结在当前状态：保留功能与测试，只修复阻断性问题。
-- 视觉验证归口、Agent 任务评测、首批目标用户、无头渲染与按工程预授权保存尚待决定。
+- 已落地：自动发布（`publish_artifact` 直接调用 `@openfairygui/functions`）、CLI 默认无头渲染（含失效自动重载与 LRU/空闲 TTL 页面回收）、按工程预授权普通保存（`--allow-save`）、Agent 自主视觉回归基线（`*_visual_baseline(s)`）、6 任务 Agent 评测框架与 OpenFairyGUI `0.7.0` 升级（Codex 复测 6/6）。
+- 已冻结：设计源导入冻结在当前状态，保留功能与测试，只修复阻断性问题。
+- 待推进：跟进上游放宽 `sharp` 依赖范围（[OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170)）以解除安装态审计对发版的阻断；明确首批目标用户；按评测与协作需要决定是否补充 Workbench 视觉基线查看页及更复杂的 UI 制作评测任务。

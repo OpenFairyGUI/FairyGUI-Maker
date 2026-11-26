@@ -41,6 +41,6 @@ CI 单元测试 job 限时 20 分钟，完整发布门禁限时 30 分钟；时�
 2. 临时配置仅用于首发的 granular `NPM_TOKEN` repository secret；从已验收提交创建版本 tag/GitHub Release，由 `release.yml` 执行门禁和带 provenance 的发布。
 3. 首发成功后，在 npm package settings 配置 GitHub Trusted Publisher：organization/user 为 `OpenFairyGUI`，repository 为 `FairyGUI-Maker`，workflow filename 为 `release.yml`，允许直接 `npm publish`。当前工作流未配置 GitHub Environment，不应填写不匹配的 environment。
 4. 删除 GitHub 的 bootstrap secret 并撤销 npm token。下一次经授权的版本发布必须在没有该 token 的情况下成功，才能证明 OIDC 路径闭环；仅存在 `id-token: write` 不算验证成功。
-5. 实际发布后，核对 `npm view @openfairygui/fairygui-maker@0.1.1 version dist.integrity`、registry tarball 和 provenance；包名、版本、tag、Release、CI 和产物必须一致。
+5. 实际发布后，核对 `npm view @openfairygui/fairygui-maker@<package-version> version dist.integrity`、registry tarball 和 provenance；包名、版本、tag、Release、CI 和产物必须一致。
 
 现有 `release.yml` 使用 GitHub-hosted Ubuntu、Node 24 和 npm 11.18.0；npm 优先尝试 OIDC，并支持 token fallback。认证与配置要求以 [npm Trusted Publishing 官方文档](https://docs.npmjs.com/trusted-publishers/)为准。不要为验证流程直接发布一个无人批准的版本。

@@ -218,7 +218,7 @@ export function registerVisualBaselineTools(server: McpServer, broker: ViewerRen
 
   server.registerTool("compare_visual_baseline", {
     title: "Compare a render session with its visual baseline",
-    description: "Capture the current Viewer or Player canvas and compare it pixel by pixel with suite/key. Returns metrics, identical, withinTolerance (exact match unless tolerance is given) and the environment fields that differ from the baseline's; the diff PNG is attached when pixels differ. A different browser, zoom, background or viewport can change pixels without a UI regression.",
+    description: "Capture the current Viewer or Player canvas and compare it pixel by pixel with suite/key. Returns metrics, identical, withinTolerance (exact match unless tolerance is given) and the environment fields that differ from the baseline's; the diff PNG is attached when pixels differ. Never modifies the stored baseline (only records the latest comparison report and diff in Maker's data directory). A different browser, zoom, background or viewport can change pixels without a UI regression.",
     inputSchema: z.object({
       ...captureInput,
       tolerance: z.object({
@@ -269,12 +269,12 @@ export function registerVisualBaselineTools(server: McpServer, broker: ViewerRen
 
   server.registerTool("list_visual_baselines", {
     title: "List visual baselines",
-    description: "List stored visual baselines with their revision, reason, environment, source and last comparison. Images are not included; use compare_visual_baseline with includeBaseline to see one.",
+    description: "List stored visual baselines with their revision, reason, environment, source and last comparison (up to limit, reporting total and truncated). Images are not included; use compare_visual_baseline with includeBaseline to see one.",
     inputSchema: z.object({ suite: suiteSchema.optional(), limit: z.number().int().min(1).max(500).default(100) }),
     annotations: { readOnlyHint: true },
   }, async ({ suite, limit }) => {
     const baselines = await store.list(suite)
-    return toolResult({ ok: true, total: baselines.length, baselines: baselines.slice(0, limit) })
+    return toolResult({ ok: true, total: baselines.length, truncated: baselines.length > limit, baselines: baselines.slice(0, limit) })
   })
 }
 

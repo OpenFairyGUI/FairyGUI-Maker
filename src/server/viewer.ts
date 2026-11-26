@@ -728,7 +728,7 @@ export function registerViewerMcpTools(
 
   server.registerTool("list_viewer_components", {
     title: "List FairyGUI Viewer components",
-    description: "List Viewer projects and their stable package/component IDs. Open the returned Viewer URL and retry when browserRequired is true.",
+    description: "List Viewer projects and their stable package/component IDs. Passing projectId connects a Host headless browser automatically for Host-owned and session-preview projects when headless rendering is enabled; open viewerUrl in a browser and retry if browserRequired is still true.",
     inputSchema: z.object({ projectId: z.string().min(1).optional() }),
     annotations: { readOnlyHint: true },
   }, async ({ projectId }) => {
@@ -766,7 +766,7 @@ export function registerViewerMcpTools(
 
   server.registerTool("render_component_preview", {
     title: "Render FairyGUI component preview",
-    description: "Render a component in an open Maker Workbench Viewer using stable package and component resource IDs.",
+    description: "Render a component in Viewer using stable package and component resource IDs, optionally attaching a Canvas PNG screenshot. Connects a Host headless browser automatically for Host-owned and session-preview projects when headless rendering is enabled; returns browser_required with viewerUrl otherwise. Affects render-session memory only.",
     inputSchema: z.object({
       projectId: z.string().min(1),
       requestId: agentRequestIdSchema,
@@ -795,7 +795,7 @@ export function registerViewerMcpTools(
 
   server.registerTool("update_render_session", {
     title: "Update FairyGUI render session",
-    description: "Apply whitelisted temporary UI properties, controller changes, transitions, or semantic interactions to a connected Viewer or Player session.",
+    description: "Apply whitelisted temporary UI properties, controller changes, transitions, or semantic interactions to a connected Viewer or Player session. Affects render-session memory only; never edits projects or artifacts.",
     inputSchema: z.object({
       renderSessionId: z.string().min(1),
       requestId: agentRequestIdSchema,
@@ -915,7 +915,7 @@ export function registerViewerMcpTools(
 
   server.registerTool("list_artifact_components", {
     title: "List published FairyGUI artifact components",
-    description: "Page artifact summaries, then pass artifactId to page its package/component catalog. Repeat the same query with nextCursor until null. Host validates content; source labels are client declarations, not publishing proof.",
+    description: "Page artifact summaries, then pass artifactId to page its package/component catalog. Repeat the same query with nextCursor until null. Host validates content; verification.source is host-published only for publish_artifact outputs, while client-declared sources are not Host-verified publishing provenance.",
     inputSchema: z.object({ artifactId: z.string().min(1).optional(), limit: z.number().int().min(1).max(500).default(100), cursor: cursorSchema.optional() }),
     annotations: { readOnlyHint: true },
   }, async ({ artifactId, limit, cursor }) => {
@@ -937,7 +937,7 @@ export function registerViewerMcpTools(
 
   server.registerTool("open_artifact_player", {
     title: "Open published FairyGUI artifact Player",
-    description: "Return the Player URL and current render session for an immutable artifact. verification.source is host-published only for publish_artifact outputs; client-declared sources are not Host-verified publishing provenance.",
+    description: "Ensure a Player render session for an immutable artifact and return its playerUrl and renderSession. Connects a Host headless browser automatically when headless rendering is enabled; returns browserRequired: true (plus any headlessError) otherwise. verification.source is host-published only for publish_artifact outputs; client-declared sources are not Host-verified publishing provenance.",
     inputSchema: z.object({ artifactId: z.string().min(1) }),
     annotations: { readOnlyHint: true },
   }, async ({ artifactId }) => {
@@ -955,7 +955,7 @@ export function registerViewerMcpTools(
 
   server.registerTool("render_artifact_component", {
     title: "Render published FairyGUI artifact component",
-    description: "Render a component through native UIPackage in an open Maker Workbench Player.",
+    description: "Render a component through native UIPackage in Player using stable artifact, package, and component IDs, optionally attaching a Canvas PNG screenshot. Connects a Host headless browser automatically when headless rendering is enabled; returns browser_required with playerUrl otherwise. Affects render-session memory only.",
     inputSchema: z.object({
       artifactId: z.string().min(1),
       requestId: agentRequestIdSchema,
@@ -1067,12 +1067,17 @@ function commandToolResult(result: CommandResult, isError = false) {
       { type: "text" as const, text: JSON.stringify(value) },
       ...(screenshotBase64 ? [{ type: "image" as const, data: screenshotBase64, mimeType: "image/png" }] : []),
     ],
+    structuredContent: value,
     ...(isError ? { isError: true } : {}),
   }
 }
 
 function toolResult(value: Record<string, unknown>, isError = false) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(value) }], isError }
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(value) }],
+    structuredContent: value,
+    ...(isError ? { isError: true } : {}),
+  }
 }
 
 function formatError(error: unknown) {

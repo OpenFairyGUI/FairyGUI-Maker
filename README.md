@@ -90,7 +90,7 @@ npx @openfairygui/fairygui-maker@0.1.2 --headless-browser msedge
 npx @openfairygui/fairygui-maker@0.1.2 --no-headless
 ```
 
-无头渲染覆盖 Player Artifact、Backend 会话预览和 `view` 模式工程。通过 Dashboard 在浏览器中授权的工程只能由该浏览器读取，仍返回 `browser_required`。找不到可用浏览器时，工具在 `browser_required` 旁附带 `headlessError` 说明原因。
+无头渲染覆盖 Player Artifact、Backend 会话预览和 `view` 模式工程；会话预览在编辑/保存/关闭时会自动回收旧无头页并在下次渲染时重载新版本，活跃页面受有界 LRU（默认 4 页）与空闲超时回收约束。通过 Dashboard 在浏览器中授权的工程只能由该浏览器读取，仍返回 `browser_required`。找不到可用浏览器时，工具在 `browser_required` 旁附带 `headlessError` 说明原因。
 
 在完整模式下，OpenFairyGUI backend 只能访问启动命令当前目录及其子目录。请先进入用户明确授权的工程父目录再启动 Host；不要从磁盘根目录或包含无关工程的宽泛目录启动。
 
@@ -136,7 +136,7 @@ MCP 最多保留 32 个会话，空闲 30 分钟后回收，正在执行的调�
 | 发布已保存会话 | `publish_artifact`（显式 `sessionId`、`expectedRevision`） |
 | Viewer 发现与渲染 | `list_viewer_components`、`render_component_preview` |
 | Player 发现与渲染 | `list_artifact_components`、`open_artifact_player`、`render_artifact_component` |
-| Render session | `update_render_session`、`set_render_view`、`get_render_observation`、`capture_render_screenshot` |
+| Render session 与场景 | `update_render_session`、`set_render_view`、`get_render_observation`、`capture_render_screenshot`、`run_ui_scenario` |
 | 资源分析 | `inspect_project_assets` |
 | 视觉回归 | `save_visual_baseline`、`compare_visual_baseline`、`list_visual_baselines` |
 

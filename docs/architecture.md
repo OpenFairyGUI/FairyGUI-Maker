@@ -95,22 +95,27 @@ Viewer 工程绑定固定为只读。浏览器按需读取当前工程，用 Ope
 - 使用 `sessionId + expectedRevision` 执行 UAM 事务。
 - 保存或物化工程。
 
-Maker 只补充面向用户任务的高层工具。Viewer、Artifact-first Player 和自动发布都已落地，组成当前主线「Agent 修改 → 保存 → 自动发布 → Player 验收」：
+Maker 只补充面向用户任务的高层工具（完整模式共 16 个，`view` 模式 14 个；统一返回 JSON `content` 与 `structuredContent`，截图同时附带 `image/png`）。Viewer、Artifact-first Player、自动发布、无头渲染与视觉回归已落地，组成当前主线「Agent 修改 → 保存 → 自动发布 → Player 验收」：
 
 | 工具 | 用途 |
 |---|---|
-| `publish_artifact` | 当前：Host 用 `@openfairygui/functions` 的 `publishNode` 发布一个已保存、无未保存修改的 Backend 会话，固定 LayaAir profile，跳过工程插件与代码生成，输出导入 Artifact Store（`verification.source: host-published`） |
-| Artifact REST import | 当前：导入用户选择的真实发布目录，验证二进制包、依赖和必要文件并固化快照 |
-| `list_viewer_components` | 列出 Viewer 工程、稳定入口和 package/component ID |
+| `open_session_preview` | 为显式 Backend 会话 revision 创建只读 Viewer 来源（不保存、不请求 Save Grant）；编辑或保存会使旧 renderer 失效 |
+| `publish_artifact` | Host 用 `@openfairygui/functions` 的 `publishNode` 发布一个已保存、无未保存修改的 Backend 会话，固定 LayaAir profile，跳过工程插件与代码生成，输出导入 Artifact Store（`verification.source: host-published`） |
+| Artifact REST import | 导入用户选择的真实发布目录，验证二进制包、依赖和必要文件并固化快照（`verification.source: client-declared`） |
+| `list_viewer_components` | 列出 Viewer 工程、稳定入口和 package/component ID；传入 `projectId` 且启用无头渲染时可自动连接 Host/会话预览 |
 | `inspect_project_assets` | 查询固定工程 revision 的资源健康摘要，或指定资源的 incoming/outgoing 引用 |
-| `open_artifact_player` | 创建发布态回放上下文，返回 Player URL 和资源链接 |
-| `list_artifact_components` | 列出发布包中的包、组件和可预览入口 |
-| `render_artifact_component` | 在已打开的 Player 中通过原生 `UIPackage` 创建指定组件，可同时截图 |
-| `render_component_preview` | 渲染指定组件并返回截图或预览资源链接 |
+| `open_artifact_player` | 确保发布态回放会话，返回 Player URL 和当前 render session（启用无头渲染时自动连接） |
+| `list_artifact_components` | 分页列出发布包摘要，或指定 `artifactId` 分页读取其包、组件和可预览入口 |
+| `render_artifact_component` | 在 Player 中通过原生 `UIPackage` 渲染指定组件，可同时截图（启用无头渲染时自动连接） |
+| `render_component_preview` | 在 Viewer 中渲染指定组件并返回截图或预览元数据（启用无头渲染时自动连接 Host/会话预览） |
 | `update_render_session` | 以稳定对象 ID 更新白名单临时属性，或驱动 Controller、Transition 与控件语义事件 |
 | `set_render_view` | 使用独立 viewStateVersion 修改缩放、背景和视口 |
+| `get_render_observation` | 读取当前对象树、控件状态、Controller page、可用 Transition 与近期交互 |
 | `capture_render_screenshot` | 获取实际捕获时 semanticStateVersion/viewStateVersion 对应的 Canvas PNG |
 | `run_ui_scenario` | 复用 Broker 串联临时语义操作、条件等待、断言和一次 PNG 捕获，按步骤报告失败与已执行结果 |
+| `save_visual_baseline` | 截取 Viewer/Player 当前画面存为 `suite/key` 视觉基线；覆盖已有基线须带 `replace: true` 与原因 |
+| `compare_visual_baseline` | 逐像素比对当前画面与基线，返回差异指标、差异 PNG 与环境差异字段（不修改已存基线） |
+| `list_visual_baselines` | 列出已存视觉基线的 revision、原因、环境、来源与最近一次比对结果 |
 
 工程态工具应返回 `projectId`、稳定 package/component ID 和 Viewer URL；发布态工具返回 `artifactId`、manifest URI 或 Player URL。两类工具都不应把整个工程或全部发布资源编码进单次 MCP 响应。
 
@@ -191,6 +196,7 @@ Viewer 的“只读”只约束工程目录：Button、TextInput、List/Tree、C
 - 原生 `.fui` / `_fui.bytes` 回放、Agent 语义操作、观察、人工交互上报与截图。
 - 已通过 `run_ui_scenario` 提供有界的连续 UI 验收；场景回执与当前 render session 同生命周期，不编辑或保存工程。
 - `publish_artifact` 把已保存的 Backend 会话发布成 Artifact，Agent 可在同一 MCP 服务内完成「修改 → 保存 → 发布 → Player 验收」。发布在 Maker 私有数据目录的临时目录中进行，发布前后都核对会话仍是同一个已保存 revision；保存后在 Maker 之外对工程文件的改动不会被检测。
+- CLI 默认启用 Host 自管无头浏览器，支持失效后自动重建页面、有界 LRU 与空闲 TTL 回收；`--allow-save` 支持按工程预授权普通保存；`save_visual_baseline` / `compare_visual_baseline` / `list_visual_baselines` 提供 Agent 自主视觉回归；真实 Agent 任务评测记录于 [Agent 任务评测](./agent-evals.md)。
 - 持久 ScreenshotRef 暂不实现。
 
 ### 阶段 4：远程或云端
