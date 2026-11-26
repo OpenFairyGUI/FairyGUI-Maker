@@ -707,7 +707,7 @@ Artifact 查询未指定 artifactId 时返回分页摘要（含 packageCount/com
 - ID 只接受 1–128 位 `[A-Za-z0-9_-]`；`packageId/resourceId` 必须恰有一个分隔符。重复 key、额外斜杠或非法 ID 在分析/Host 边界拒绝。上限维持 5,000 资源、50,000 引用，并对问题条数设同等上限。
 - 页面展示 advisory 说明、新摘要计数、两种筛选及选中资源详情；筛选变更时详情跟随可见资源。不可达只针对已识别的静态引用，动态加载、外部引用和无法解析 URL 均不在证明范围内，不能据此判断安全删除。
 
-Feature Route 使用现有 TanStack Router 的错误边界，单页渲染异常不替换其他功能和侧栏；提供返回概览与显式重新加载，后者提示未保存状态会丢失。Design Import 两个页面通过现有模块按需加载，不另建通用错误/插件框架。Windows 生产构建基线的 Workbench 主包为 567.12 KB（gzip 173.83 KB）；改动后约 546 KB（gzip 168 KB），Design Import 独立块约 25.54 KB（gzip 8.22 KB），Dashboard 实测不提前请求此块。共享渲染/表格依赖仍使主块超过 500 KB；不通过调高告警阈值或机械拆文件掩盖它。
+Feature Route 使用现有 TanStack Router 的错误边界，单页渲染异常不替换其他功能和侧栏；提供返回概览与显式重新加载，后者提示未保存状态会丢失。Dashboard、Viewer、Player、Asset Manager 与 Design Import 全部通过 `lazyRouteComponent` 按路由懒加载，不另建通用错误/插件框架；`src/web/lib/viewer.ts` 仅做 `@openfairygui/backend` 的类型级限额约束、不把后端运行时打入浏览器包。生产构建的 Workbench 主包从原 553 KB（gzip 174 KB）降至约 329 KB（gzip 106 KB），所有分块均低于 500 KB 且无无效动态导入告警；Dashboard 实测不提前请求其他功能路由块。
 
 旧 `project.md` 原文迁入 [历史提案](./archive/design-to-fairygui-proposal.md)，避免与当前架构并列充当事实来源；没有丢弃历史内容。源码 barrel 补齐导入交互和保真报告类型，保留 `MemoryFileSystem` 兼容导出；没有新增 npm SDK 或改动发布入口。贡献约定和 PR 检查项记录在仓库根目录与 `.github`。已在批次 20 移除的两份手工 Player 脚本不重复处理，`.claude` 和 `components.json` 保持不变。
 

@@ -1,7 +1,16 @@
 import type { Document, UamAssetResource, UamComponentResource, UamProject, UamResource } from "@openfairygui/core"
 import type { FileSystem } from "@openfairygui/core/project-io"
-import { BACKEND_SESSION_READ_LIMITS, type BackendSessionStateSnapshot } from "@openfairygui/backend"
+import type { BACKEND_SESSION_READ_LIMITS, BackendSessionStateSnapshot } from "@openfairygui/backend"
 import { collectUamResourceReferences } from "../../asset-analysis"
+
+// Mirrors @openfairygui/backend's literal read limits without bundling the backend runtime into the browser.
+const SESSION_PREVIEW_LIMITS: {
+  modelBytes: typeof BACKEND_SESSION_READ_LIMITS.model.maxBytes
+  resourceBytes: typeof BACKEND_SESSION_READ_LIMITS.resourceBytes
+} = {
+  modelBytes: 4_194_304,
+  resourceBytes: 1_048_576,
+}
 import { readBoundedResponse, RUNTIME_LIMITS } from "../../runtime/resource-budget"
 import { snapshotFileSystem, type ProjectScanOptions } from "../../project-snapshot"
 import {
@@ -67,7 +76,7 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
       const resourceQuery = new URLSearchParams({ sourceRevision: current.sourceRevision, packageId, resourceId })
       const bytes = await fetch(`${base}/resource-bytes?${resourceQuery}`, { signal: readSignal })
       if (!bytes.ok) await sessionPreviewJson(bytes, readSignal)
-      return readBoundedResponse(bytes, BACKEND_SESSION_READ_LIMITS.resourceBytes, readSignal)
+      return readBoundedResponse(bytes, SESSION_PREVIEW_LIMITS.resourceBytes, readSignal)
     }
     return bundle
   }
@@ -110,7 +119,7 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
 }
 
 async function sessionPreviewJson(response: Response, signal: AbortSignal) {
-  const bytes = await readBoundedResponse(response, BACKEND_SESSION_READ_LIMITS.model.maxBytes + 128, signal)
+  const bytes = await readBoundedResponse(response, SESSION_PREVIEW_LIMITS.modelBytes + 128, signal)
   const result = JSON.parse(new TextDecoder().decode(bytes)) as { state?: BackendSessionStateSnapshot; error?: string; backendError?: { code: string; reason?: string } }
   if (!response.ok) throw new Error(`${result.backendError?.code ?? "session_preview_failed"}${result.backendError?.reason ? `:${result.backendError.reason}` : ""}: ${result.error ?? response.status}`)
   return result

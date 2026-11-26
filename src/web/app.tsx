@@ -4,16 +4,21 @@ import {
   createRouter,
   lazyRouteComponent,
 } from "@tanstack/react-router"
+import { Suspense, lazy } from "react"
 
-import { ArtifactPlayerPage, PlayerPage } from "@/artifact-player"
-import { AssetManagerPage, ProjectAssetManagerPage } from "@/asset-manager"
 import { ViewerLoading } from "@/components/workbench"
-import { DashboardPage } from "@/dashboard"
 import { FeatureRouteError, WorkbenchLayout } from "@/layout"
-import { ProjectViewer, ProjectViewerPage, ViewerPage } from "@/project-viewer"
 
+const DashboardPage = lazyRouteComponent(() => import("@/dashboard"), "DashboardPage")
+const ViewerPage = lazyRouteComponent(() => import("@/project-viewer"), "ViewerPage")
+const ProjectViewerPage = lazyRouteComponent(() => import("@/project-viewer"), "ProjectViewerPage")
+const PlayerPage = lazyRouteComponent(() => import("@/artifact-player"), "PlayerPage")
+const ArtifactPlayerPage = lazyRouteComponent(() => import("@/artifact-player"), "ArtifactPlayerPage")
+const AssetManagerPage = lazyRouteComponent(() => import("@/asset-manager"), "AssetManagerPage")
+const ProjectAssetManagerPage = lazyRouteComponent(() => import("@/asset-manager"), "ProjectAssetManagerPage")
 const DesignImportPage = lazyRouteComponent(() => import("@/design-import"), "DesignImportPage")
 const ImportDraftPage = lazyRouteComponent(() => import("@/design-import"), "ImportDraftPage")
+const LazyProjectViewer = lazy(() => import("@/project-viewer").then((module) => ({ default: module.ProjectViewer })))
 
 const rootRoute = createRootRoute({ component: WorkbenchLayout })
 const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: DashboardPage })
@@ -29,7 +34,16 @@ const routeTree = rootRoute.addChildren([dashboardRoute, viewerRoute, playerRout
 
 function ImportDraftRoutePage() {
   const { draftId } = importDraftRoute.useParams()
-  return <ImportDraftPage draftId={draftId} renderPreview={(project, onCapture) => <ProjectViewer project={project} compact onCapture={onCapture} />} />
+  return (
+    <ImportDraftPage
+      draftId={draftId}
+      renderPreview={(project, onCapture) => (
+        <Suspense fallback={<ViewerLoading message="正在加载 Viewer…" compact />}>
+          <LazyProjectViewer project={project} compact onCapture={onCapture} />
+        </Suspense>
+      )}
+    />
+  )
 }
 
 export const router = createRouter({
