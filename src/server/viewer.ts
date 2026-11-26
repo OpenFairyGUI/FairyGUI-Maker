@@ -203,6 +203,12 @@ type RenderSession = {
   userAgent: string | null
 }
 
+export type ViewerBrokerHooks = {
+  onActivity?(source: { mode: "viewer" | "player"; sourceId: string }): void
+  onProjectInvalidated?(projectId: string): void
+  onSessionRemoved?(session: { mode: "viewer" | "player"; sourceId: string; renderSessionId: string; reason: string }): void
+}
+
 export class ViewerRenderBroker {
   private readonly sessions = new Map<string, RenderSession>()
   private readonly sessionBySource = new Map<string, string>()
@@ -212,6 +218,7 @@ export class ViewerRenderBroker {
   constructor(
     private readonly getProject: (projectId: string) => ViewerProject | undefined,
     private readonly getArtifact: (artifactId: string) => PlayerArtifact | null = () => null,
+    private readonly hooks: ViewerBrokerHooks = {},
   ) {}
 
   registerRenderer(input: z.infer<typeof rendererRegistrationSchema>, meta: { userAgent?: string } = {}) {
@@ -334,6 +341,7 @@ export class ViewerRenderBroker {
     session.pending.delete(input.requestId)
     session.commands = session.commands.filter(({ commandSeq }) => commandSeq > input.commandSeq)
     session.rendererLastSeen = Date.now()
+    this.hooks.onActivity?.({ mode: session.mode, sourceId: session.sourceId })
     const semanticMutation = command.kind === "render" || command.kind === "update"
     session.stateSeq += 1
     // A failed operation batch can have applied a prefix. Invalidate the old version, never imply rollback.
@@ -445,9 +453,16 @@ export class ViewerRenderBroker {
     // ponytail: retain eight run receipts per renderer; use a durable evidence store if cross-session replay becomes necessary.
     while (session.scenarios.size >= 8) session.scenarios.delete(session.scenarios.keys().next().value!)
     session.activeScenario = input.requestId
+    this.hooks.onActivity?.({ mode: session.mode, sourceId: session.sourceId })
     const promise = executeUiScenario(this, input).finally(() => { session.activeScenario = null })
     session.scenarios.set(input.requestId, { fingerprint, promise })
     return promise
+  }
+
+  hasActiveWork(mode: "viewer" | "player", sourceId: string) {
+    const id = this.sessionBySource.get(`${mode}:${sourceId}`)
+    const session = id ? this.currentSession(id) : undefined
+    return Boolean(session && (session.pending.size > 0 || session.activeScenario !== null))
   }
 
   getInteractionsSince(renderSessionId: string, after: number) {
@@ -518,6 +533,7 @@ export class ViewerRenderBroker {
     if (session.interactionReceipts.size > MAX_RENDER_REQUESTS_PER_SESSION) session.interactionReceipts.delete(session.interactionReceipts.keys().next().value!)
     session.interactions.push({ ...input, interactionSeq: session.interactionSeq, stateVersion: session.stateVersion, at: Date.now() })
     if (session.interactions.length > 100) session.interactions.splice(0, session.interactions.length - 100)
+    this.hooks.onActivity?.({ mode: session.mode, sourceId: session.sourceId })
     return this.publicSession(session)
   }
 
@@ -530,6 +546,7 @@ export class ViewerRenderBroker {
     const id = this.sessionBySource.get(`viewer:${projectId}`)
     const session = id ? this.sessions.get(id) : undefined
     if (session) this.removeSession(session, "Project source changed or was removed. Reopen Viewer for the current revision.")
+    this.hooks.onProjectInvalidated?.(projectId)
   }
 
   pruneExpiredSessions() {
@@ -569,6 +586,7 @@ export class ViewerRenderBroker {
       session.pending.set(command.requestId, { resolve, reject, timeout })
     })
     session.requests.set(requestedId, { fingerprint, promise })
+    this.hooks.onActivity?.({ mode: session.mode, sourceId: session.sourceId })
     for (const wake of session.waiters) wake()
     return promise
   }
@@ -645,6 +663,7 @@ export class ViewerRenderBroker {
     this.sessions.delete(session.renderSessionId)
     const sourceKey = `${session.mode}:${session.sourceId}`
     if (this.sessionBySource.get(sourceKey) === session.renderSessionId) this.sessionBySource.delete(sourceKey)
+    this.hooks.onSessionRemoved?.({ mode: session.mode, sourceId: session.sourceId, renderSessionId: session.renderSessionId, reason: message })
   }
 
   private closeSession(session: RenderSession, message: string) {

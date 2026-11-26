@@ -23,7 +23,7 @@ import type { BackendActivity, BackendSession, McpSession, RegisteredProject, St
 import { createMcpEndpoint } from "./mcp-endpoint"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
 import { createSessionPublisher, sessionPublishInput } from "./publish"
-import { createHeadlessBrowser } from "./headless-browser"
+import { createHeadlessBrowser, type HeadlessBrowser } from "./headless-browser"
 import { HostSaveGrants, saveGrantFailureSchema } from "./save-grants"
 import { advanceSessionPreview, sessionPreviewInput, sessionPreviewResult } from "./session-preview"
 import { uploadLimits } from "./upload-limits"
@@ -70,7 +70,47 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const importDraftStore = new ImportDraftStore(dataDir)
   await artifactStore.init()
   await importDraftStore.init()
-  const renderBroker = new ViewerRenderBroker((projectId) => projects.get(projectId), (artifactId) => artifactStore.get(artifactId))
+  let origin = ""
+  let headless: HeadlessBrowser | null = null
+  const headlessSessionByUrl = new Map<string, string>()
+  const connectingRenderers = new Map<string, Promise<boolean>>()
+  const sourceUrl = (mode: "viewer" | "player", sourceId: string) => mode === "viewer"
+    ? projects.get(sourceId)?.viewerUrl ?? (origin ? `${origin}/projects/${sourceId}/viewer` : "")
+    : artifactStore.get(sourceId)?.playerUrl ?? (origin ? `${origin}/artifacts/${sourceId}/player` : "")
+  const parseSourceUrl = (url: string): { mode: "viewer" | "player"; sourceId: string } | null => {
+    try {
+      const { pathname } = new URL(url)
+      const viewerMatch = /^\/projects\/([^/]+)\/viewer$/.exec(pathname)
+      if (viewerMatch) return { mode: "viewer", sourceId: decodeURIComponent(viewerMatch[1]) }
+      const playerMatch = /^\/artifacts\/([^/]+)\/player$/.exec(pathname)
+      if (playerMatch) return { mode: "player", sourceId: decodeURIComponent(playerMatch[1]) }
+    } catch {
+      return null
+    }
+    return null
+  }
+  const renderBroker = new ViewerRenderBroker(
+    (projectId) => projects.get(projectId),
+    (artifactId) => artifactStore.get(artifactId),
+    {
+      onActivity({ mode, sourceId }) {
+        const url = sourceUrl(mode, sourceId)
+        if (url) headless?.touch(url)
+      },
+      onProjectInvalidated(projectId) {
+        const url = sourceUrl("viewer", projectId)
+        if (!url) return
+        headlessSessionByUrl.delete(url)
+        void headless?.closePage(url)
+      },
+      onSessionRemoved({ mode, sourceId, renderSessionId }) {
+        const url = sourceUrl(mode, sourceId)
+        if (!url || headlessSessionByUrl.get(url) !== renderSessionId) return
+        headlessSessionByUrl.delete(url)
+        void headless?.closePage(url)
+      },
+    },
+  )
   const allowedProjectRoot = await realpath(options.projectPath ?? process.cwd())
   const backend = options.runtime ?? createNodeBackendRuntime({
     allowedProjectRoots: [allowedProjectRoot], fileSystem: await createHostBackendFileSystem(dataDir),
@@ -108,7 +148,6 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const visualBaselines = new VisualBaselineStore(dataDir)
   await visualBaselines.init()
   const app = new Hono()
-  let origin = ""
   let allowedHosts = new Set<string>()
   let allowedOrigins = new Set<string>()
   let closing = false
@@ -132,27 +171,79 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     return { ok: true as const, project }
   }
 
-  const headless = options.headless
-    ? createHeadlessBrowser({ token, channel: options.headless === true ? undefined : options.headless.channel })
+  const headlessOptions = options.headless && typeof options.headless === "object" ? options.headless : {}
+  headless = options.headless
+    ? createHeadlessBrowser({
+      token,
+      channel: headlessOptions.channel,
+      maxPages: headlessOptions.maxPages,
+      idleTtlMs: headlessOptions.idleTtlMs,
+      launchBrowser: headlessOptions.launchBrowser,
+      now: headlessOptions.now,
+      isBusy(url) {
+        const source = parseSourceUrl(url)
+        return source ? renderBroker.hasActiveWork(source.mode, source.sourceId) : false
+      },
+      onPageClosed(url) {
+        const sessionId = headlessSessionByUrl.get(url)
+        headlessSessionByUrl.delete(url)
+        if (sessionId) renderBroker.disconnectRenderer(sessionId)
+      },
+    })
     : null
-  const ensureRenderer = headless ? async (target: RendererTarget) => {
-    const connected = () => "projectId" in target
-      ? Boolean(renderBroker.getViewerRenderer(target.projectId)?.catalog)
-      : Boolean(renderBroker.getSessionForArtifact(target.artifactId))
-    if (connected()) return true
-    let url: string | undefined
+  const resolveHeadlessTarget = (target: RendererTarget) => {
     if ("projectId" in target) {
       const project = projects.get(target.projectId)
       // Browser-authorized projects are read through the person's own directory handle, which a Host browser cannot use.
-      if (!project || project.sourceOwner === "browser") return false
-      url = project.viewerUrl
-    } else url = artifactStore.get(target.artifactId)?.playerUrl
-    if (!url) return false
-    await headless.open(url)
-    for (const deadline = Date.now() + HEADLESS_RENDERER_TIMEOUT_MS; Date.now() < deadline; await new Promise((done) => setTimeout(done, 100))) {
-      if (connected()) return true
+      if (!project || project.sourceOwner === "browser") return null
+      return {
+        key: `viewer:${target.projectId}:${project.sourceRevision}`,
+        url: project.viewerUrl,
+        revision: project.sourceRevision,
+        currentRevision: () => projects.get(target.projectId)?.sourceRevision ?? null,
+        connectedSessionId: () => {
+          const renderer = renderBroker.getViewerRenderer(target.projectId)
+          return renderer?.catalog ? renderer.session.renderSessionId : null
+        },
+      }
     }
-    return false
+    const artifact = artifactStore.get(target.artifactId)
+    if (!artifact) return null
+    return {
+      key: `player:${target.artifactId}:${artifact.digest}`,
+      url: artifact.playerUrl,
+      revision: artifact.digest,
+      currentRevision: () => artifactStore.get(target.artifactId)?.digest ?? null,
+      connectedSessionId: () => renderBroker.getSessionForArtifact(target.artifactId)?.renderSessionId ?? null,
+    }
+  }
+  const ensureRenderer = headless ? async (target: RendererTarget) => {
+    const resolved = resolveHeadlessTarget(target)
+    if (!resolved) return false
+    if (resolved.connectedSessionId()) {
+      headless.touch(resolved.url)
+      return true
+    }
+    const inFlight = connectingRenderers.get(resolved.key)
+    if (inFlight) return inFlight
+    const pending = (async () => {
+      // No renderer is connected for this target, so replace any stale or errored headless tab at the same URL.
+      await headless.open(resolved.url, { reload: true })
+      for (const deadline = Date.now() + HEADLESS_RENDERER_TIMEOUT_MS; Date.now() < deadline; await new Promise((done) => setTimeout(done, 100))) {
+        if (closing || resolved.currentRevision() !== resolved.revision) return false
+        const sessionId = resolved.connectedSessionId()
+        if (sessionId) {
+          if (headless.hasPage(resolved.url)) headlessSessionByUrl.set(resolved.url, sessionId)
+          return true
+        }
+      }
+      if (resolved.currentRevision() === resolved.revision) await headless.closePage(resolved.url)
+      return false
+    })().finally(() => {
+      if (connectingRenderers.get(resolved.key) === pending) connectingRenderers.delete(resolved.key)
+    })
+    connectingRenderers.set(resolved.key, pending)
+    return pending
   } : undefined
 
   const createMcpServer = () => {
@@ -318,7 +409,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const uploadCleanup = setInterval(() => {
     renderBroker.pruneExpiredSessions()
     saveGrants.prune()
-    void Promise.allSettled([mcp.prune(), artifactStore.pruneExpiredImports(), importDraftStore.pruneExpiredUploads()])
+    void Promise.allSettled([mcp.prune(), artifactStore.pruneExpiredImports(), importDraftStore.pruneExpiredUploads(), headless?.prune()])
   }, 60_000)
   uploadCleanup.unref()
 

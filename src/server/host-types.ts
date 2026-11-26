@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 
-import type { HeadlessBrowserChannel } from "./headless-browser"
+import type { HeadlessBrowserChannel, HeadlessBrowserInstance } from "./headless-browser"
 
 export type BackendSession = {
   id: string
@@ -58,5 +58,11 @@ export type StartMakerHostOptions = {
   /** Project directories (or .fairy files) whose ordinary saves need no Workbench approval; force, targetPath and materialize still do. */
   allowSave?: string[]
   /** Render with a Host-owned headless browser when no Workbench page is connected. Off unless requested. */
-  headless?: boolean | { channel?: HeadlessBrowserChannel }
+  headless?: boolean | {
+    channel?: HeadlessBrowserChannel
+    maxPages?: number
+    idleTtlMs?: number
+    launchBrowser?: () => Promise<HeadlessBrowserInstance>
+    now?: () => number
+  }
 }

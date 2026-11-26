@@ -25,7 +25,13 @@ export async function headlessSmoke(root: string, evidence: string, channel: Hea
   for (const [name, text] of Object.entries(files)) await writeFile(path.join(projectRoot, name), text)
   await writeFile(path.join(projectRoot, "assets", "Main", "Icon.png"), blue)
 
-  const host = await startMakerHost({ port: 0, dataDir: path.join(root, "headless-host"), runtime: createNodeBackendRuntime({ allowedProjectRoots: [root] }), headless: { channel } })
+  const host = await startMakerHost({
+    port: 0,
+    dataDir: path.join(root, "headless-host"),
+    runtime: createNodeBackendRuntime({ allowedProjectRoots: [root] }),
+    allowSave: [projectRoot],
+    headless: { channel, maxPages: 2 },
+  })
   const client = new Client({ name: "headless-smoke", version: "1" })
   const transport = new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${host.token}` } } })
   const call = async (name: string, args: Record<string, unknown>) => {
@@ -90,7 +96,50 @@ export async function headlessSmoke(root: string, evidence: string, channel: Hea
     assert.equal(preview.ok, true, JSON.stringify(preview))
     const viewer = await call("render_component_preview", { projectId: preview.project.projectId, packageId: "MAIN0001", componentId: "ROOT0001", requestId: randomUUID() })
     assert.equal(viewer.result.isError ?? false, false, JSON.stringify(viewer.value))
+    assert.match(JSON.stringify(viewer.value.value.rendered.objectTree), /Headless/)
     await image(viewer.result, "headless-viewer.png")
+
+    // Editing the session invalidates the preview; headless must reload a fresh tab instead of hanging on the stale page.
+    const edited = (await call("openfairygui_backend_apply_transaction", {
+      sessionId,
+      expectedRevision: 0,
+      operations: [{ kind: "setDisplayNodeProps", selector: { packageId: "MAIN0001", componentResourceId: "ROOT0001", displayNodeId: "TEXT0001" }, props: { text: "Edited in session" } }],
+    })).value
+    assert.equal(edited.backendResult?.ok, true, JSON.stringify(edited))
+    const previewEdited = (await call("open_session_preview", { sessionId, expectedRevision: 1 })).value
+    assert.equal(previewEdited.ok, true, JSON.stringify(previewEdited))
+    const viewerEdited = await call("render_component_preview", { projectId: previewEdited.project.projectId, packageId: "MAIN0001", componentId: "ROOT0001", requestId: randomUUID() })
+    assert.equal(viewerEdited.result.isError ?? false, false, JSON.stringify(viewerEdited.value))
+    assert.match(JSON.stringify(viewerEdited.value.value.rendered.objectTree), /Edited in session/)
+
+    // Saving invalidates the session preview and reclaims its headless Viewer tab immediately.
+    const savedProject = (await call("openfairygui_backend_save_session", { sessionId, expectedRevision: 1 })).value
+    assert.equal(savedProject.backendResult?.ok, true, JSON.stringify(savedProject))
+    const staleViewerObservation = await call("get_render_observation", { renderSessionId: viewerEdited.value.renderSessionId, requestId: randomUUID(), afterStateVersion: 0 })
+    assert.equal(staleViewerObservation.value.code, "render_session_not_found", JSON.stringify(staleViewerObservation.value))
+
+    // Opening art1 keeps [art0, art1] at maxPages=2; opening a 3rd live tab (saved session preview) evicts LRU art0.
+    const publishedEdited = (await call("publish_artifact", { sessionId, expectedRevision: 1 })).value
+    assert.equal(publishedEdited.ok, true, JSON.stringify(publishedEdited))
+    const openedEdited = (await call("open_artifact_player", { artifactId: publishedEdited.artifact.artifactId })).value
+    assert.equal(openedEdited.browserRequired, false, JSON.stringify(openedEdited))
+    const playerEdited = await call("render_artifact_component", { artifactId: publishedEdited.artifact.artifactId, packageId: "MAIN0001", componentId: "ROOT0001", requestId: randomUUID() })
+    assert.equal(playerEdited.result.isError ?? false, false, JSON.stringify(playerEdited.value))
+    assert.match(JSON.stringify(playerEdited.value.value.rendered.objectTree), /Edited in session/)
+
+    const previewSaved = (await call("open_session_preview", { sessionId, expectedRevision: 1 })).value
+    assert.equal(previewSaved.ok, true, JSON.stringify(previewSaved))
+    const viewerSaved = await call("render_component_preview", { projectId: previewSaved.project.projectId, packageId: "MAIN0001", componentId: "ROOT0001", requestId: randomUUID() })
+    assert.equal(viewerSaved.result.isError ?? false, false, JSON.stringify(viewerSaved.value))
+
+    const staleFirstObservation = await call("get_render_observation", { renderSessionId, requestId: randomUUID(), afterStateVersion: 0 })
+    assert.equal(staleFirstObservation.value.code, "render_session_not_found", JSON.stringify(staleFirstObservation.value))
+
+    // The evicted artifact transparently reopens in a fresh headless tab when rendered again.
+    const playerReopened = await call("render_artifact_component", { artifactId, packageId: "MAIN0001", componentId: "ROOT0001", requestId: randomUUID() })
+    assert.equal(playerReopened.result.isError ?? false, false, JSON.stringify(playerReopened.value))
+    assert.notEqual(playerReopened.value.renderSessionId, renderSessionId)
+    assert.match(JSON.stringify(playerReopened.value.value.rendered.objectTree), /Headless/)
 
     // Browser-authorized projects need the person's own directory handle; the Host must not pretend to render them.
     const registered = await fetch(`${host.origin}/api/projects`, {
@@ -102,7 +151,8 @@ export async function headlessSmoke(root: string, evidence: string, channel: Hea
     assert.equal(browserOnly.code, "browser_required")
     assert.equal(browserOnly.headlessError, undefined)
     return {
-      channel, playerWithoutPage: true, sessionPreviewViewer: true, browserAuthorizedProjectsStayBrowserRequired: true,
+      channel, playerWithoutPage: true, sessionPreviewViewer: true, sessionPreviewReloadAfterEdit: true, lruEvictionAndReopen: true,
+      browserAuthorizedProjectsStayBrowserRequired: true,
       visualRegression: { unchangedIdentical: true, changedPixels: changed.value.metrics.differentPixels, toleranceHonoured: true, replaceNeedsFlag: true, acceptedRevision: 2 },
     }
   } finally {
