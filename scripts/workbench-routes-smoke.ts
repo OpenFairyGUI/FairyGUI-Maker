@@ -19,6 +19,7 @@ export async function workbenchRoutesSmoke(context: BrowserContext, origin: stri
       ["project-viewer", "Viewer"],
       ["artifact-player", "Player"],
       ["asset-manager", "Asset Manager"],
+      ["visual-baselines", "Visual Baselines"],
     ] as const) {
       assert.equal(loaded(chunk), false, `Dashboard eagerly loaded ${label} (${chunk})`)
     }
@@ -44,6 +45,10 @@ export async function workbenchRoutesSmoke(context: BrowserContext, origin: stri
     await page.waitForURL(`${origin}/asset-manager`)
     await page.getByRole("heading", { name: "Asset Manager", exact: true }).waitFor()
     assert.ok(loaded("asset-manager"), "Asset Manager did not load on navigation")
+    await page.getByRole("link", { name: "Visual Baselines", exact: true }).click()
+    await page.waitForURL(`${origin}/visual-baselines`)
+    await page.getByRole("heading", { name: "Visual Baselines", exact: true }).waitFor()
+    assert.ok(loaded("visual-baselines"), "Visual Baselines did not load on navigation")
     await page.goto(`${origin}/design-import`)
     await page.getByRole("alert").filter({ hasText: "此功能页面发生错误" }).waitFor()
     await page.unroute(faultUrl)
@@ -53,6 +58,6 @@ export async function workbenchRoutesSmoke(context: BrowserContext, origin: stri
     assert.equal(await page.getByRole("alert").count(), 0)
     assert.deepEqual(errors, [], "Render exception escaped the route boundary")
     evidence.phase("workbench-route-recovered")
-    return { lazyRoutes: ["dashboard", "design-import", "project-viewer", "artifact-player", "asset-manager"], renderErrorIsolated: true, navigation: true, reloadRecovery: true }
+    return { lazyRoutes: ["dashboard", "design-import", "project-viewer", "artifact-player", "asset-manager", "visual-baselines"], renderErrorIsolated: true, navigation: true, reloadRecovery: true }
   } finally { await page.close() }
 }

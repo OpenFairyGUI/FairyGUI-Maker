@@ -646,6 +646,9 @@ REST 供 Workbench WebUI 和 Renderer Client 使用。当前接口为：
 - `GET /api/artifacts/:artifactId/import-records`
 - `GET /api/artifacts/:artifactId/components`
 - `GET /api/artifacts/:artifactId/files/*`
+- `GET /api/visual-baselines`（只读列表，可选 `?suite=`）
+- `GET /api/visual-baselines/detail`（只读详情、最近一次比对与历史修订列表）
+- `GET /api/visual-baselines/image`（只读 PNG：`kind=baseline|diff|history`，历史图需 `revision`）
 
 REST handler 与 MCP tools 调用同一组应用函数，不分别实现发布、引用和渲染语义。
 
@@ -674,7 +677,7 @@ REST handler 与 MCP tools 调用同一组应用函数，不分别实现发布�
 
 `publish_artifact` 只在完整模式注册：发布读取会话对应的工程目录，在 Maker 私有数据目录的临时目录输出，跳过工程插件与代码生成，再经 Artifact Store 的同一校验与提交流程固化；同一时间只运行一次发布。会话有未保存修改、revision 不符或发布期间变化时拒绝，不导入任何内容。REST 导入只能声明 `published-folder` / `browser-publish` 来源，`host-publish` 只由 Host 写入。`run_ui_scenario` 只编排临时运行态，不提供 Backend 会话未保存预览或工程写入能力。
 
-视觉基线由 Agent 管理（2026-10-14 决策）：Host 经 Broker 截图后在服务端用 `sharp` 解码 PNG，沿用 Workbench 视觉证据的 `comparePixelData`（已移到共享的 `src/visual-diff.ts`）和同一组指标，不设全局通过线；`withinTolerance` 默认要求像素完全一致，单次调用可放宽 `maxDifferentPixels` / `maxMeanAbsoluteError`，尺寸不同始终不通过。每个基线记录渲染环境：runtime profile、Viewer/Player、渲染页注册时的 User-Agent、zoom/background/视口和图片尺寸；比对时列出与基线不同的字段，供 Agent 区分环境变化和界面回归。数据存于 `<data-dir>/visual-baselines/<suite>/<key>`：图片先于 `baseline.json` 原子写入，替换必须带原因，旧版本保留最近 5 个，最近一次比对报告与差异图随之保存；`suite`/`key` 只接受字母数字及 `._-`，key 最多 4 段。基线不写工程，完整模式和 `view` 模式都注册这三个工具；Workbench 查看页留待评测需要时再做。
+视觉基线由 Agent 管理（2026-10-14 决策）：Host 经 Broker 截图后在服务端用 `sharp` 解码 PNG，沿用 Workbench 视觉证据的 `comparePixelData`（已移到共享的 `src/visual-diff.ts`）和同一组指标，不设全局通过线；`withinTolerance` 默认要求像素完全一致，单次调用可放宽 `maxDifferentPixels` / `maxMeanAbsoluteError`，尺寸不同始终不通过。每个基线记录渲染环境：runtime profile、Viewer/Player、渲染页注册时的 User-Agent、zoom/background/视口和图片尺寸；比对时列出与基线不同的字段，供 Agent 区分环境变化和界面回归。数据存于 `<data-dir>/visual-baselines/<suite>/<key>`：图片先于 `baseline.json` 原子写入，替换必须带原因，旧版本保留最近 5 个，最近一次比对报告与差异图随之保存；`suite`/`key` 只接受字母数字及 `._-`，key 最多 4 段。基线不写工程，完整模式和 `view` 模式都注册这三个工具；Workbench `/visual-baselines` 提供对应的只读审查页（支持搜索/按 Suite 与比对状态筛选、Pixel Diff、历史版本 Side-by-side 与 Opacity Overlay 对比）。
 
 ### 5.3 MCP resources
 
@@ -802,6 +805,6 @@ Maker MCP 已提供完整模式 16 个工具（`open_session_preview`、`publish
 
 2026-10-14 起，主线定为「Agent 修改 → 保存 → 自动发布 → Player 验收」，在这条路径成熟前暂停其他方向的加固：
 
-- 已落地：自动发布（`publish_artifact` 直接调用 `@openfairygui/functions`）、CLI 默认无头渲染（含失效自动重载与 LRU/空闲 TTL 页面回收）、按工程预授权普通保存（`--allow-save`）、Agent 自主视觉回归基线（`*_visual_baseline(s)`）、6 任务 Agent 评测框架与 OpenFairyGUI `0.7.0` 升级（Codex 复测 6/6）。
+- 已落地：自动发布（`publish_artifact` 直接调用 `@openfairygui/functions`）、CLI 默认无头渲染（含失效自动重载与 LRU/空闲 TTL 页面回收）、按工程预授权普通保存（`--allow-save`）、Agent 自主视觉回归基线（`*_visual_baseline(s)`）及 Workbench `/visual-baselines` 只读审查页、6 任务 Agent 评测框架与 OpenFairyGUI `0.7.0` 升级（Codex 复测 6/6）。
 - 已冻结：设计源导入冻结在当前状态，保留功能与测试，只修复阻断性问题。
-- 待推进：跟进上游放宽 `sharp` 依赖范围（[OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170)）以解除安装态审计对发版的阻断；明确首批目标用户；按评测与协作需要决定是否补充 Workbench 视觉基线查看页及更复杂的 UI 制作评测任务。
+- 待推进：跟进上游放宽 `sharp` 依赖范围（[OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170)）以解除安装态审计对发版的阻断；明确首批目标用户；按评测与协作需要决定是否补充更复杂的 UI 制作评测任务。

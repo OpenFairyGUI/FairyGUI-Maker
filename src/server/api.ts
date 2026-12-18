@@ -31,6 +31,12 @@ import {
   rendererResultSchema,
   renderSessionCommandSchema,
 } from "./viewer"
+import {
+  type VisualBaselineStore,
+  visualBaselineKeySchema,
+  visualBaselineRevisionSchema,
+  visualBaselineSuiteSchema,
+} from "./visual-baselines"
 
 const projectRegistrationSchema = z.object({
   bindingId: z.string().uuid(),
@@ -124,6 +130,7 @@ export function registerApi(
     renderBroker: ViewerRenderBroker
     artifactStore: ArtifactStore
     importDraftStore: ImportDraftStore
+    visualBaselines: VisualBaselineStore
     importsEnabled: boolean
     saveGrants: HostSaveGrants
     approvalToken: string
@@ -484,6 +491,49 @@ export function registerApi(
         return c.json({ error: formatPublicError(error) }, error instanceof UploadError ? error.status : 400)
       }
     })
+    .get(
+      "/api/visual-baselines",
+      zValidator("query", z.object({ suite: visualBaselineSuiteSchema.optional() }).strict()),
+      async (c) => {
+        const baselines = await readState().visualBaselines.list(c.req.valid("query").suite)
+        return c.json({ baselines })
+      },
+    )
+    .get(
+      "/api/visual-baselines/detail",
+      zValidator("query", z.object({ suite: visualBaselineSuiteSchema, key: visualBaselineKeySchema }).strict()),
+      async (c) => {
+        const { suite, key } = c.req.valid("query")
+        const detail = await readState().visualBaselines.detail(suite, key)
+        return detail ? c.json(detail) : c.json({ error: "Visual baseline not found" }, 404)
+      },
+    )
+    .get(
+      "/api/visual-baselines/image",
+      zValidator("query", z.object({
+        suite: visualBaselineSuiteSchema,
+        key: visualBaselineKeySchema,
+        kind: z.enum(["baseline", "diff", "history"]).default("baseline"),
+        revision: visualBaselineRevisionSchema.optional(),
+      }).strict()),
+      async (c) => {
+        const { suite, key, kind, revision } = c.req.valid("query")
+        const store = readState().visualBaselines
+        let data: Buffer | null
+        if (kind === "baseline") data = await store.readImageOptional(suite, key)
+        else if (kind === "diff") data = await store.readLastDiff(suite, key)
+        else {
+          if (revision === undefined) return c.json({ error: "History image requires revision" }, 400)
+          data = await store.readHistoryImage(suite, key, revision)
+        }
+        if (!data) return c.json({ error: "Visual baseline image not found" }, 404)
+        c.header("Content-Type", "image/png")
+        c.header("Content-Security-Policy", "default-src 'none'; sandbox")
+        c.header("Cache-Control", "no-store")
+        c.header("Content-Length", String(data.byteLength))
+        return c.body(Uint8Array.from(data).buffer)
+      },
+    )
 }
 
 function formatPublicError(error: unknown) {

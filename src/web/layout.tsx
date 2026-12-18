@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet } from "@tanstack/react-router"
-import { Boxes, CircleGauge, Eye, FileInput, FolderKanban, Play } from "lucide-react"
+import { Boxes, CircleGauge, Eye, FileInput, FolderKanban, Images, Play } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,6 +28,7 @@ export function WorkbenchLayout() {
             <NavLink to="/viewer" icon={<Eye />} label="Viewer" />
             <NavLink to="/player" icon={<Play />} label="Player" />
             <NavLink to="/asset-manager" icon={<FolderKanban />} label="Asset Manager" />
+            <NavLink to="/visual-baselines" icon={<Images />} label="Visual Baselines" />
             <NavLink to="/design-import" icon={<FileInput />} label="Design Import" />
           </nav>
           <div className="mt-auto rounded-xl border bg-background/60 p-3 text-xs text-muted-foreground">
@@ -56,7 +57,7 @@ export function WorkbenchLayout() {
   )
 }
 
-function NavLink({ to, icon, label, exact = false }: { to: "/" | "/viewer" | "/player" | "/asset-manager" | "/design-import"; icon: React.ReactNode; label: string; exact?: boolean }) {
+function NavLink({ to, icon, label, exact = false }: { to: "/" | "/viewer" | "/player" | "/asset-manager" | "/visual-baselines" | "/design-import"; icon: React.ReactNode; label: string; exact?: boolean }) {
   return (
     <Link
       to={to}

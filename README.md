@@ -250,6 +250,7 @@ fairygui-maker view E:\Projects\MyFairyGUIProject
 | `/projects/:projectId/viewer` | 指定工程的 Viewer |
 | `/asset-manager` | Asset Manager 项目选择 |
 | `/projects/:projectId/assets` | 指定工程的资源分析 |
+| `/visual-baselines` | Agent 视觉基线、Pixel Diff 与历史修订只读审查 |
 | `/player` | Player 与发布目录导入 |
 | `/artifacts/:artifactId/player` | 指定 Artifact 的 Player |
 | `/mcp` | Streamable HTTP MCP |

@@ -16,11 +16,14 @@ const MAX_SIDE = 8_192
 const MAX_PIXELS = 32_000_000
 const HISTORY_LIMIT = 5
 
-const suiteSchema = z.string().regex(NAME_SEGMENT, "suite: letters, digits, dot, dash or underscore; must start with a letter or digit")
-const keySchema = z.string().max(260).refine((value) => {
+export const visualBaselineSuiteSchema = z.string().regex(NAME_SEGMENT, "suite: letters, digits, dot, dash or underscore; must start with a letter or digit")
+export const visualBaselineKeySchema = z.string().max(260).refine((value) => {
   const segments = value.split("/")
   return segments.length <= MAX_KEY_SEGMENTS && segments.every((segment) => NAME_SEGMENT.test(segment))
 }, `key: up to ${MAX_KEY_SEGMENTS} "/"-separated segments of letters, digits, dot, dash or underscore`)
+export const visualBaselineRevisionSchema = z.coerce.number().int().positive()
+const suiteSchema = visualBaselineSuiteSchema
+const keySchema = visualBaselineKeySchema
 const captureInput = {
   renderSessionId: z.string().min(1),
   requestId: agentRequestIdSchema,
@@ -50,13 +53,24 @@ export type VisualBaseline = {
   source: Record<string, unknown>
 }
 
-type ComparisonReport = {
+export type ComparisonReport = {
   comparedAt: string
   baselineRevision: number
   identical: boolean
   withinTolerance: boolean
   metrics: VisualMetrics
   environmentDifferences: string[]
+}
+
+export type VisualBaselineListItem = VisualBaseline & {
+  lastComparison: ComparisonReport | null
+}
+
+export type VisualBaselineDetail = {
+  baseline: VisualBaseline
+  lastComparison: ComparisonReport | null
+  hasLastDiff: boolean
+  history: VisualBaseline[]
 }
 
 // Agent-managed reference captures under <data-dir>/visual-baselines/<suite>/<key>, kept across Host restarts.
@@ -80,8 +94,39 @@ export class VisualBaselineStore {
     return readFile(path.join(this.directory(suite, key), "baseline.png"))
   }
 
-  async list(suite?: string) {
-    const baselines: Array<VisualBaseline & { lastComparison: ComparisonReport | null }> = []
+  async readImageOptional(suite: string, key: string): Promise<Buffer | null> {
+    return readOptionalBuffer(path.join(this.directory(suite, key), "baseline.png"))
+  }
+
+  async readLastDiff(suite: string, key: string): Promise<Buffer | null> {
+    return readOptionalBuffer(path.join(this.directory(suite, key), "last-diff.png"))
+  }
+
+  async readHistoryImage(suite: string, key: string, revision: number): Promise<Buffer | null> {
+    const rev = visualBaselineRevisionSchema.parse(revision)
+    return readOptionalBuffer(path.join(this.directory(suite, key), "history", `${rev}.png`))
+  }
+
+  async detail(suite: string, key: string): Promise<VisualBaselineDetail | null> {
+    const directory = this.directory(suite, key)
+    const baseline = await readJson<VisualBaseline>(path.join(directory, "baseline.json"))
+    if (!baseline) return null
+    const [lastComparison, hasLastDiff, historyEntries] = await Promise.all([
+      readJson<ComparisonReport>(path.join(directory, "last-comparison.json")),
+      readOptionalBuffer(path.join(directory, "last-diff.png")).then((buf) => buf !== null),
+      readdir(path.join(directory, "history")).catch(() => [] as string[]),
+    ])
+    const history: VisualBaseline[] = []
+    for (const name of historyEntries.filter((entry) => entry.endsWith(".json"))) {
+      const record = await readJson<VisualBaseline>(path.join(directory, "history", name))
+      if (record) history.push(record)
+    }
+    history.sort((left, right) => right.revision - left.revision)
+    return { baseline, lastComparison, hasLastDiff, history }
+  }
+
+  async list(suite?: string): Promise<VisualBaselineListItem[]> {
+    const baselines: VisualBaselineListItem[] = []
     const walk = async (directory: string, depth: number): Promise<void> => {
       const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
       if (entries.some((entry) => entry.isFile() && entry.name === "baseline.json")) {
@@ -303,6 +348,15 @@ function differences(baseline: VisualEnvironment, current: VisualEnvironment) {
 async function readJson<T>(file: string): Promise<T | null> {
   try {
     return JSON.parse(await readFile(file, "utf8")) as T
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
+    throw error
+  }
+}
+
+async function readOptionalBuffer(file: string): Promise<Buffer | null> {
+  try {
+    return await readFile(file)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
     throw error

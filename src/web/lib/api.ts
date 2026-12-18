@@ -6,6 +6,7 @@ import type { ProjectAssetAnalysis } from "../../asset-analysis"
 import { VIEWER_PROTOCOL_VERSION, type ViewerBrokerCommand, type ViewerProjectCatalog, type RenderSessionState, type RenderCommandResult } from "../../viewer-protocol"
 import type { z } from "zod"
 import type { renderSessionCommandSchema } from "../../server/viewer"
+import type { VisualBaselineDetail, VisualBaselineListItem } from "../../server/visual-baselines"
 
 const client = hc<AppType>("/")
 
@@ -84,6 +85,31 @@ export async function getArtifact(artifactId: string) {
   const response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}`)
   if (!response.ok) throw new Error(`Artifact request failed: ${response.status}`)
   return await response.json() as { artifact: ArtifactManifest }
+}
+
+export async function getVisualBaselines(suite?: string) {
+  const query = suite ? `?${new URLSearchParams({ suite })}` : ""
+  const response = await fetch(`/api/visual-baselines${query}`)
+  if (!response.ok) throw new Error(`Visual baselines request failed: ${response.status}`)
+  return await response.json() as { baselines: VisualBaselineListItem[] }
+}
+
+export async function getVisualBaselineDetail(suite: string, key: string) {
+  const query = new URLSearchParams({ suite, key })
+  const response = await fetch(`/api/visual-baselines/detail?${query}`)
+  if (!response.ok) throw new Error(`Visual baseline detail request failed: ${response.status}`)
+  return await response.json() as VisualBaselineDetail
+}
+
+export function visualBaselineImageUrl({ suite, key, kind, revision }: {
+  suite: string
+  key: string
+  kind: "baseline" | "diff" | "history"
+  revision?: number
+}) {
+  const params = new URLSearchParams({ suite, key, kind })
+  if (kind === "history" && revision !== undefined) params.set("revision", String(revision))
+  return `/api/visual-baselines/image?${params}`
 }
 
 export async function registerViewerRenderer(input: {

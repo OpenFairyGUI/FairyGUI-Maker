@@ -6,6 +6,7 @@ import test from "node:test"
 import sharp from "sharp"
 
 import { VisualBaselineStore, type VisualEnvironment } from "../src/server/visual-baselines"
+import { startMakerHost } from "../src/server/index"
 
 const environment: VisualEnvironment = {
   runtimeProfile: "layaair-3.3.10/fairygui",
@@ -59,5 +60,65 @@ test("visual baselines are named safely, replaced only explicitly, keep bounded 
 
   for (const [suite, key] of [["..", "x"], ["hud", "../escape"], ["hud", "a/b/c/d/e"], ["hud", ".hidden"], ["", "x"], ["hud", "a b"]]) {
     await assert.rejects(store.save({ suite, key, png: red, environment, source: {}, replace: false, reason: null }), /suite|key/)
+  }
+
+  const detail = await reopened.detail("hud", "reward/claimable")
+  assert.ok(detail)
+  assert.equal(detail.baseline.revision, 8)
+  assert.equal(detail.hasLastDiff, true)
+  assert.deepEqual(detail.history.map(({ revision }) => revision), [7, 6, 5, 4, 3])
+  assert.deepEqual(await reopened.readLastDiff("hud", "reward/claimable"), red)
+  assert.ok((await reopened.readHistoryImage("hud", "reward/claimable", 7))?.byteLength)
+  assert.equal(await reopened.readHistoryImage("hud", "reward/claimable", 99), null)
+})
+
+test("Host exposes read-only visual baseline REST endpoints and Workbench route", async (t) => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "maker-visual-baselines-api-"))
+  t.after(() => rm(dataDir, { recursive: true, force: true }))
+  const store = new VisualBaselineStore(dataDir)
+  await store.init()
+  const v1 = await png({ r: 20, g: 40, b: 200 })
+  const v2 = await png({ r: 220, g: 40, b: 40 })
+  const diff = await png({ r: 255, g: 0, b: 255 })
+  await store.save({ suite: "card", key: "Card/default", png: v1, environment, source: { artifactId: "artifact_1" }, replace: false, reason: null })
+  await store.save({ suite: "card", key: "Card/default", png: v2, environment, source: { artifactId: "artifact_2" }, replace: true, reason: "red badge" })
+  await store.recordComparison("card", "Card/default", {
+    comparedAt: new Date().toISOString(), baselineRevision: 2, identical: false, withinTolerance: false, environmentDifferences: [],
+    metrics: { width: 4, height: 4, totalPixels: 16, differentPixels: 4, meanAbsoluteError: 12, maxChannelDelta: 200 },
+  }, diff)
+
+  const host = await startMakerHost({ port: 0, dataDir })
+  const headers = { Authorization: `Bearer ${host.token}` }
+  try {
+    assert.equal((await fetch(`${host.origin}/api/visual-baselines`)).status, 401)
+    assert.equal((await fetch(`${host.origin}/visual-baselines`, { headers })).status, 200)
+
+    const listed = await fetch(`${host.origin}/api/visual-baselines`, { headers }).then((response) => response.json()) as { baselines: Array<{ suite: string; key: string; revision: number }> }
+    assert.deepEqual(listed.baselines.map(({ suite, key, revision }) => `${suite}/${key}@${revision}`), ["card/Card/default@2"])
+
+    const detailResponse = await fetch(`${host.origin}/api/visual-baselines/detail?suite=card&key=${encodeURIComponent("Card/default")}`, { headers })
+    assert.equal(detailResponse.status, 200)
+    const detail = await detailResponse.json() as { baseline: { revision: number }; hasLastDiff: boolean; history: Array<{ revision: number }> }
+    assert.equal(detail.baseline.revision, 2)
+    assert.equal(detail.hasLastDiff, true)
+    assert.deepEqual(detail.history.map(({ revision }) => revision), [1])
+
+    const currentImg = await fetch(`${host.origin}/api/visual-baselines/image?suite=card&key=${encodeURIComponent("Card/default")}&kind=baseline`, { headers })
+    assert.equal(currentImg.status, 200)
+    assert.equal(currentImg.headers.get("content-type"), "image/png")
+    assert.equal(currentImg.headers.get("content-security-policy"), "default-src 'none'; sandbox")
+    assert.deepEqual(Buffer.from(await currentImg.arrayBuffer()), v2)
+
+    const diffImg = await fetch(`${host.origin}/api/visual-baselines/image?suite=card&key=${encodeURIComponent("Card/default")}&kind=diff`, { headers })
+    assert.deepEqual(Buffer.from(await diffImg.arrayBuffer()), diff)
+
+    const historyImg = await fetch(`${host.origin}/api/visual-baselines/image?suite=card&key=${encodeURIComponent("Card/default")}&kind=history&revision=1`, { headers })
+    assert.deepEqual(Buffer.from(await historyImg.arrayBuffer()), v1)
+
+    assert.equal((await fetch(`${host.origin}/api/visual-baselines/image?suite=card&key=${encodeURIComponent("Card/default")}&kind=history`, { headers })).status, 400)
+    assert.equal((await fetch(`${host.origin}/api/visual-baselines/detail?suite=..&key=x`, { headers })).status, 400)
+    assert.equal((await fetch(`${host.origin}/api/visual-baselines/detail?suite=card&key=missing`, { headers })).status, 404)
+  } finally {
+    await host.close()
   }
 })

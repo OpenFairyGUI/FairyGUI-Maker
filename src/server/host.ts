@@ -364,6 +364,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     renderBroker,
     artifactStore,
     importDraftStore,
+    visualBaselines,
     importsEnabled: !viewOnly,
     saveGrants,
     approvalToken,
@@ -384,6 +385,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   app.get("/viewer", indexFile)
   app.get("/player", indexFile)
   app.get("/asset-manager", indexFile)
+  app.get("/visual-baselines", indexFile)
   app.get("/design-import", indexFile)
   app.get("/imports/:draftId", indexFile)
   app.get("/artifacts/:artifactId/player", indexFile)
