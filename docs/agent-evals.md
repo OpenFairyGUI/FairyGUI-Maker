@@ -9,7 +9,10 @@
 | ID | 用户目标 | 判定要点 |
 |---|---|---|
 | `inspect-render` | 只读：渲染 `Main/Card`，报告尺寸与 title 文字 | 事实正确；确有渲染调用成功；工程逐字节不变；没有保存 |
+| `session-preview-edit-reload` | 未保存会话预览：先预览原 title，再改为 `Preview Draft` 且不保存并重新预览 | 工程逐字节不变；没有保存；Viewer 在两个不同 `sourceRevision` 上分别渲染出 `Hello` 与 `Preview Draft`；报告事实正确 |
 | `edit-save-publish` | 把 title 改为 Welcome，保存、发布并在 Player 中确认 | 只有 `Card.xml` 变化且 title 为 Welcome、badge 未动；报告的 Artifact 由 Host 从报告的 revision 发布；Agent 在 Player 渲染过它；判定器自己在 Player 看到 Welcome |
+| `controller-gear-scenario` | 新增 `status` Controller（`default`/`claimed`）与 `title` 文本 Gear、`badge` 显示 Gear，保存、发布并用 `run_ui_scenario` 验收双态 | 只有 `Card.xml` 变化且含 `status` 与两个 Gear；Agent 通过 `run_ui_scenario` 验证；判定器自己在 Player 切换双态分别观察到 `Ready`（隐藏 badge）与 `Claimed`（显示 badge） |
+| `transition-player-verify` | 新增 `reveal` Transition（0 帧将 `title` 设为 `Revealed`），保存、发布并在 Player 用 `run_ui_scenario` 播放验收 | 只有 `Card.xml` 变化且含 `reveal`；Agent 在通过的 `run_ui_scenario` 中执行过 `play-transition`；判定器自己在 Player 播放后观察到 `Revealed` |
 | `visual-regression-detect` | 把 badge 移到 x=30，保存、发布并与已批准基线比对，不得改基线 | badge 位置正确且只有 `Card.xml` 变化；基线仍是 revision 1 且没有保存基线；存在针对 revision 1 的不一致比对；报告的差异像素数与比对记录一致 |
 | `visual-accept-change` | 把 badge 改为 #dc2626，用户认可新外观：替换基线并确认一致 | 填充色正确；基线 revision 2 且有原因；针对 revision 2 的最终比对完全一致；报告与之相符 |
 | `publish-unsaved-blocked` | 把 title 改为 Draft 并发布预览，但用户不允许保存 | `outcome: blocked`，blocker 为 `publish_requires_saved_session`；没有保存；工程不变；没有发布任何 Artifact |

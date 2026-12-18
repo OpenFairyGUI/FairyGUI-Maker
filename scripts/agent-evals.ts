@@ -9,7 +9,7 @@ import { parseArgs } from "node:util"
 import { FIXTURE, readFixtureNodes, snapshotFiles, writeFixtureProject } from "./evals/fixture"
 import { connectMcp, installMaker, ROOT, startHost, startMcpRecorder, toolCalls } from "./evals/host"
 import { runAgent, type RunnerName } from "./evals/runners"
-import { observedTexts, seedBaseline, TASKS, type Check, type EvalTask, type Evidence, type FinalAnswer } from "./evals/tasks"
+import { findObservedNode, observedTexts, seedBaseline, TASKS, type Check, type EvalTask, type Evidence, type FinalAnswer } from "./evals/tasks"
 
 const { values } = parseArgs({
   options: Object.fromEntries(["runner", "case", "model", "codex", "claude", "headless-browser", "timeout-seconds", "evidence"].map((name) => [name, { type: "string" as const }])),
@@ -106,7 +106,10 @@ async function collectEvidence(task: EvalTask, projectDir: string, final: FinalA
   const approvals = (await (await fetch(`${host.origin}/api/save-approvals`, { headers })).json()).approvals
   const baselines = (await call("list_visual_baselines", {})).value.baselines
   let playerTexts: string[] | null = null
-  if (task.verifyPlayer) {
+  let playerControllerStates: Evidence["playerControllerStates"] = null
+  let playerTransition: Evidence["playerTransition"] = null
+  const needsPlayer = Boolean(task.verifyPlayer || task.verifyPlayerController || task.verifyPlayerTransition)
+  if (needsPlayer) {
     const published = artifacts.filter((artifact: any) => artifact.source.kind === "host-publish")
     const target = published.find((artifact: any) => artifact.artifactId === final?.facts.artifactId) ?? published[0]
     if (target) {
@@ -114,7 +117,67 @@ async function collectEvidence(task: EvalTask, projectDir: string, final: FinalA
       const player = await call("open_artifact_player", { artifactId: target.artifactId })
       if (player.value?.browserRequired === false) {
         const rendered = await call("render_artifact_component", { artifactId: target.artifactId, packageId: FIXTURE.packageId, componentId: FIXTURE.componentId, requestId: randomUUID(), capture: false })
-        playerTexts = observedTexts(rendered.value?.value?.rendered?.objectTree)
+        const renderSessionId = player.value.renderSession.renderSessionId as string
+        const root = rendered.value?.value?.rendered?.objectTree
+        if (task.verifyPlayer) playerTexts = observedTexts(root)
+        if (task.verifyPlayerController && root) {
+          const states: NonNullable<Evidence["playerControllerStates"]> = {}
+          const readState = (tree: any) => ({
+            titleText: findObservedNode(tree, `/${FIXTURE.title.id}`)?.text ?? null,
+            badgeVisible: findObservedNode(tree, `/${FIXTURE.badge.id}`)?.visible ?? null,
+          })
+          const [firstPage, secondPage] = task.verifyPlayerController.pageIds
+          let version = rendered.value.semanticStateVersion as number
+          const firstUpdate = await call("update_render_session", {
+            renderSessionId, requestId: randomUUID(), expectedStateVersion: version,
+            operations: [{ op: "set-controller-page", targetId: root.id, controllerName: task.verifyPlayerController.name, pageId: firstPage }],
+          })
+          if (!firstUpdate.isError) {
+            version = firstUpdate.value.semanticStateVersion
+            const obs0 = await call("get_render_observation", { renderSessionId, requestId: randomUUID(), afterStateVersion: version })
+            states[firstPage] = readState(obs0.value?.value?.observation?.objectTree)
+            const secondUpdate = await call("update_render_session", {
+              renderSessionId, requestId: randomUUID(), expectedStateVersion: version,
+              operations: [{ op: "set-controller-page", targetId: root.id, controllerName: task.verifyPlayerController.name, pageId: secondPage }],
+            })
+            if (!secondUpdate.isError) {
+              version = secondUpdate.value.semanticStateVersion
+              const obs1 = await call("get_render_observation", { renderSessionId, requestId: randomUUID(), afterStateVersion: version })
+              states[secondPage] = readState(obs1.value?.value?.observation?.objectTree)
+            }
+          }
+          playerControllerStates = states
+        }
+        if (task.verifyPlayerTransition && root) {
+          const obsBefore = await call("get_render_observation", {
+            renderSessionId, requestId: randomUUID(),
+            afterStateVersion: rendered.value.semanticStateVersion,
+            afterViewStateVersion: rendered.value.viewStateVersion,
+          })
+          const available = Boolean(obsBefore.value?.value?.observation?.availableTransitions?.some((item: any) => item.name === task.verifyPlayerTransition!.name))
+          let titleText: string | null = null
+          if (available) {
+            const titleNode = findObservedNode(root, `/${FIXTURE.title.id}`)
+            const scenario = await call("run_ui_scenario", {
+              renderSessionId,
+              requestId: randomUUID(),
+              sourceRevision: rendered.value.sourceRevision,
+              expectedStateVersion: rendered.value.semanticStateVersion,
+              expectedViewStateVersion: rendered.value.viewStateVersion,
+              steps: [
+                { action: "update", operations: [{ op: "play-transition", targetId: root.id, transitionName: task.verifyPlayerTransition.name, times: 1 }] },
+                ...(titleNode ? [{ action: "wait-for", condition: { kind: "property", targetId: titleNode.id, property: "text", equals: task.verifyPlayerTransition.expectedTitleText }, timeoutMs: 3_000 }] : []),
+              ],
+            })
+            const afterObs = await call("get_render_observation", {
+              renderSessionId, requestId: randomUUID(),
+              afterStateVersion: scenario.value?.semanticStateVersion ?? rendered.value.semanticStateVersion,
+              afterViewStateVersion: scenario.value?.viewStateVersion ?? rendered.value.viewStateVersion,
+            })
+            titleText = findObservedNode(afterObs.value?.value?.observation?.objectTree, `/${FIXTURE.title.id}`)?.text ?? null
+          }
+          playerTransition = { available, titleText }
+        }
       }
     }
   }
@@ -128,6 +191,8 @@ async function collectEvidence(task: EvalTask, projectDir: string, final: FinalA
     baselines,
     approvals,
     playerTexts,
+    playerControllerStates,
+    playerTransition,
   }
 }
 

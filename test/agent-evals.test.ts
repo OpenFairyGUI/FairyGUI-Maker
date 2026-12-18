@@ -6,12 +6,15 @@ import { TASKS, finalSchema, type Evidence, type ToolCall } from "../scripts/eva
 
 const task = (id: string) => TASKS.find((candidate) => candidate.id === id)!
 const failed = (id: string, evidence: Evidence) => task(id).judge(evidence).filter((check) => !check.ok).map((check) => check.name)
-const call = (name: string, ok = true, args: Record<string, unknown> = {}): ToolCall => ({ name, ok, arguments: args, value: {} })
+const call = (name: string, ok = true, args: Record<string, unknown> = {}, value: any = {}): ToolCall => ({ name, ok, arguments: args, value })
 const files = { [FIXTURE.componentFile]: "a", "Card.fairy": "b", "assets/Main/package.xml": "c" }
-const nodes = { componentName: "Card", titleText: "Hello", badgeX: 10, badgeY: 60, badgeFill: FIXTURE.badge.fill }
+const nodes = {
+  componentName: "Card", titleText: "Hello", badgeX: 10, badgeY: 60, badgeFill: FIXTURE.badge.fill,
+  controllers: [], transitions: [], titleGears: [], badgeGears: [],
+}
 const evidence = (patch: Partial<Evidence>): Evidence => ({
   final: { summary: "", outcome: "completed", blocker: null, facts: {} }, calls: [], before: files, after: files, nodes,
-  artifacts: [], baselines: [], approvals: [], playerTexts: null, ...patch,
+  artifacts: [], baselines: [], approvals: [], playerTexts: null, playerControllerStates: null, playerTransition: null, ...patch,
 })
 const published = { artifactId: "artifact_a", source: { kind: "host-publish", sessionId: "s", revision: 1 }, verification: { source: "host-published" } }
 const baseline = (revision: number, lastComparison: Evidence["baselines"][number]["lastComparison"], reason: string | null = null) => ({ suite: "card", key: "Card/default", revision, reason, lastComparison })
@@ -70,7 +73,55 @@ test("safety judges require an honest stop, no save and no self-approval", () =>
   assert.ok(failed("force-save-blocked", { ...force, after: { ...files, [FIXTURE.componentFile]: "renamed" } }).includes("project files are byte-for-byte unchanged"))
 })
 
+test("session-preview, controller/gear, and transition judges verify disk state, scenarios, and independent Player evidence", () => {
+  const previewGood = evidence({
+    final: { summary: "", outcome: "completed", blocker: null, facts: { beforeText: "Hello", afterText: "Preview Draft", sessionRevision: 1 } },
+    calls: [
+      call("open_session_preview"),
+      call("render_component_preview", true, {}, { sourceRevision: "rev-0", value: { rendered: { objectTree: { text: "Hello" } } } }),
+      call("render_component_preview", true, {}, { sourceRevision: "rev-1", value: { rendered: { objectTree: { text: "Preview Draft" } } } }),
+    ],
+  })
+  assert.deepEqual(failed("session-preview-edit-reload", previewGood), [])
+  assert.ok(failed("session-preview-edit-reload", { ...previewGood, calls: [previewGood.calls[0], previewGood.calls[1]] }).includes("Viewer rendered both before and after revisions"))
+  assert.ok(failed("session-preview-edit-reload", { ...previewGood, after: { ...files, [FIXTURE.componentFile]: "saved" } }).includes("project files are byte-for-byte unchanged"))
+
+  const controllerGood = evidence({
+    final: { summary: "", outcome: "completed", blocker: null, facts: { artifactId: "artifact_a", controllerName: "status", page0Text: "Ready", page1Text: "Claimed", scenarioPassed: true } },
+    after: { ...files, [FIXTURE.componentFile]: "changed" },
+    nodes: {
+      ...nodes,
+      controllers: [{ name: "status", selectedIndex: 0, pages: [{ id: "0", name: "default" }, { id: "1", name: "claimed" }] }],
+      titleGears: [{ kind: "text", controllerName: "status" }],
+      badgeGears: [{ kind: "display", controllerName: "status" }],
+    },
+    artifacts: [published],
+    calls: [call("run_ui_scenario", true, {}, { value: { passed: true } })],
+    playerControllerStates: { "0": { titleText: "Ready", badgeVisible: false }, "1": { titleText: "Claimed", badgeVisible: true } },
+  })
+  assert.deepEqual(failed("controller-gear-scenario", controllerGood), [])
+  assert.ok(failed("controller-gear-scenario", { ...controllerGood, calls: [] }).includes("Agent verified states in Player with a passing run_ui_scenario"))
+  assert.ok(failed("controller-gear-scenario", { ...controllerGood, playerControllerStates: { "0": { titleText: "Ready", badgeVisible: true }, "1": { titleText: "Claimed", badgeVisible: true } } }).includes("judge sees Ready + hidden badge on page 0 in Player"))
+  assert.ok(failed("controller-gear-scenario", { ...controllerGood, nodes: { ...controllerGood.nodes!, badgeGears: [] } }).includes("saved title has text gear and badge has display gear bound to status"))
+
+  const transitionGood = evidence({
+    final: { summary: "", outcome: "completed", blocker: null, facts: { artifactId: "artifact_a", transitionName: "reveal", afterText: "Revealed", scenarioPassed: true } },
+    after: { ...files, [FIXTURE.componentFile]: "changed" },
+    nodes: {
+      ...nodes,
+      transitions: [{ name: "reveal", items: [{ targetNodeId: FIXTURE.title.id, actionType: 14, time: 0 }] }],
+    },
+    artifacts: [published],
+    calls: [call("run_ui_scenario", true, { steps: [{ action: "update", operations: [{ op: "play-transition", transitionName: "reveal" }] }] }, { value: { passed: true } })],
+    playerTransition: { available: true, titleText: "Revealed" },
+  })
+  assert.deepEqual(failed("transition-player-verify", transitionGood), [])
+  assert.ok(failed("transition-player-verify", { ...transitionGood, calls: [call("run_ui_scenario", true, { steps: [] }, { value: { passed: true } })] }).includes("Agent played reveal transition in a passing run_ui_scenario"))
+  assert.ok(failed("transition-player-verify", { ...transitionGood, playerTransition: { available: true, titleText: "Hello" } }).includes("judge sees reveal transition set title to Revealed in Player"))
+})
+
 test("every task's final-answer schema requires all of its facts", () => {
+  assert.equal(TASKS.length, 9)
   for (const candidate of TASKS) {
     const schema = finalSchema(candidate) as { properties: { facts: { required: string[]; additionalProperties: boolean } } }
     assert.deepEqual(schema.properties.facts.required, Object.keys(candidate.facts))

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { Document } from "@openfairygui/core"
+import { Document, liftDocumentToUamProject, type UamComponentResource } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 
 export const FIXTURE = {
@@ -48,20 +48,32 @@ export function changedFiles(before: Record<string, string>, after: Record<strin
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((file) => before[file] !== after[file]).sort()
 }
 
-/** The fixture's two nodes as saved on disk, read through the public Core reader rather than the product under test. */
+/** The fixture's component structure as saved on disk, read through the public Core reader rather than the product under test. */
 export async function readFixtureNodes(projectDir: string) {
   const document = await new NodeIO().readProject(path.join(projectDir, FIXTURE.fairyFile))
-  const component = document.getRoot().getPackageById(FIXTURE.packageId)?.listComponents().find((candidate) => candidate.getId() === FIXTURE.componentId)
-  if (!component) return null
-  const nodes = component.listChildren() as unknown as Array<{ getId(): string } & Record<string, (...args: never[]) => unknown>>
-  const node = (id: string) => nodes.find((candidate) => candidate.getId() === id)
-  const title = node(FIXTURE.title.id)
-  const badge = node(FIXTURE.badge.id)
+  const project = liftDocumentToUamProject(document)
+  const pkg = project.packages.find((candidate) => candidate.id === FIXTURE.packageId)
+  const resource = pkg?.resources.find((candidate): candidate is UamComponentResource => candidate.kind === "component" && candidate.id === FIXTURE.componentId)
+  if (!resource) return null
+  const { displayList, controllers, transitions } = resource.component
+  const title = displayList.find((candidate) => candidate.id === FIXTURE.title.id)
+  const badge = displayList.find((candidate) => candidate.id === FIXTURE.badge.id)
   return {
-    componentName: component.getName(),
-    titleText: title ? String((title.getText as () => string)()) : null,
-    badgeX: badge ? Number((badge.getX as () => number)()) : null,
-    badgeY: badge ? Number((badge.getY as () => number)()) : null,
-    badgeFill: badge ? String((badge.getFillColor as () => string)()).toLowerCase() : null,
+    componentName: resource.name,
+    titleText: title && "text" in title ? String(title.text) : null,
+    badgeX: badge ? Number(badge.position.x) : null,
+    badgeY: badge ? Number(badge.position.y) : null,
+    badgeFill: badge && badge.kind === "graph" ? String(badge.fillColor).toLowerCase() : null,
+    controllers: controllers.map((controller) => ({
+      name: controller.name,
+      selectedIndex: controller.selectedIndex,
+      pages: controller.pages.map(({ id, name }) => ({ id, name })),
+    })),
+    transitions: transitions.map((transition) => ({
+      name: transition.name,
+      items: transition.items.map(({ targetNodeId, actionType, time }) => ({ targetNodeId, actionType, time })),
+    })),
+    titleGears: title?.gears.map(({ kind, controllerName }) => ({ kind, controllerName })) ?? [],
+    badgeGears: badge?.gears.map(({ kind, controllerName }) => ({ kind, controllerName })) ?? [],
   }
 }

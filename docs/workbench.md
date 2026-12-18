@@ -805,6 +805,6 @@ Maker MCP 已提供完整模式 16 个工具（`open_session_preview`、`publish
 
 2026-10-14 起，主线定为「Agent 修改 → 保存 → 自动发布 → Player 验收」，在这条路径成熟前暂停其他方向的加固：
 
-- 已落地：自动发布（`publish_artifact` 直接调用 `@openfairygui/functions`）、CLI 默认无头渲染（含失效自动重载与 LRU/空闲 TTL 页面回收）、按工程预授权普通保存（`--allow-save`）、Agent 自主视觉回归基线（`*_visual_baseline(s)`）及 Workbench `/visual-baselines` 只读审查页、6 任务 Agent 评测框架与 OpenFairyGUI `0.7.0` 升级（Codex 复测 6/6）。
+- 已落地：自动发布（`publish_artifact` 直接调用 `@openfairygui/functions`）、CLI 默认无头渲染（含失效自动重载与 LRU/空闲 TTL 页面回收）、按工程预授权普通保存（`--allow-save`）、Agent 自主视觉回归基线（`*_visual_baseline(s)`）及 Workbench `/visual-baselines` 只读审查页、9 任务 Agent 评测框架（含未保存会话预览重载、Controller/Gear 与 Transition `run_ui_scenario` 验收）与 OpenFairyGUI `0.7.0` 升级。
 - 已冻结：设计源导入冻结在当前状态，保留功能与测试，只修复阻断性问题。
-- 待推进：跟进上游放宽 `sharp` 依赖范围（[OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170)）以解除安装态审计对发版的阻断；明确首批目标用户；按评测与协作需要决定是否补充更复杂的 UI 制作评测任务。
+- 待推进：跟进上游放宽 `sharp` 依赖范围（[OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170)）以解除安装态审计对发版的阻断；明确首批目标用户；在 9 任务评测集上定期复测真实模型基线。
