@@ -14,14 +14,21 @@ import type { ProjectAssetAnalysis } from "../asset-analysis"
 import { ImportDraftStore } from "../design-import/draft-store"
 import { UploadError } from "../upload"
 import { registerApi } from "./api"
+import { DesktopAgentService } from "./agent-runner"
 import { ArtifactStore } from "./artifacts"
 import { hostGuard, tokensMatch } from "./auth"
-import { createHostBackendFileSystem } from "./backend-files"
+import { createHostBackendFileSystem, assertNotPrivateMakerPath } from "./backend-files"
 import { createTrackedRuntime, trackBackendResult } from "./backend-tracking"
+import { BoardCaptureService } from "./board-capture"
+import { DesktopCheckpointService } from "./desktop-checkpoints"
+import { DesktopProjectService } from "./desktop-projects"
+import { detectExternalCliEngines, ExternalCliAgentEngine, type ExternalCliEngineId } from "./external-cli-engine"
+import { GameExportService } from "./export-game"
 import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, logger } from "./host-config"
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { createMcpEndpoint } from "./mcp-endpoint"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
+import { formatProjectUiSpecForPrompt, ProjectSpecService } from "./project-spec"
 import { createSessionPublisher, sessionPublishInput } from "./publish"
 import { createHeadlessBrowser, type HeadlessBrowser } from "./headless-browser"
 import { HostSaveGrants, saveGrantFailureSchema } from "./save-grants"
@@ -40,12 +47,13 @@ const hostOptionsSchema = z.object({
 })
 
 export async function startMakerHost(options: StartMakerHostOptions = {}) {
-  await access(resolve(WEB_DIST, "index.html")).catch(() => {
+  const webDist = resolve(options.webDist ?? WEB_DIST)
+  await access(resolve(webDist, "index.html")).catch(() => {
     throw new Error("FairyGUI Maker web assets are missing. Reinstall the package or run `pnpm build`.")
   })
   // Only installed build outputs are anonymous/CORS-readable; never user uploads or APIs.
   const publicAssets = new Set([
-    ...(await readdir(resolve(WEB_DIST, "assets"), { withFileTypes: true })).filter((entry) => entry.isFile()).map(({ name }) => `/assets/${name}`),
+    ...(await readdir(resolve(webDist, "assets"), { withFileTypes: true })).filter((entry) => entry.isFile()).map(({ name }) => `/assets/${name}`),
     "/viewer-runtime/laya.core.js", "/viewer-runtime/laya.webgl_2D.js", "/viewer-runtime/fairygui.js",
   ])
   const parsed = hostOptionsSchema.parse({
@@ -111,9 +119,17 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       },
     },
   )
-  const allowedProjectRoot = await realpath(options.projectPath ?? process.cwd())
+  const desktopMode = options.desktopMode === true
+  const allowedProjectRoots: string[] = desktopMode
+    ? (options.projectPath ? [await realpath(options.projectPath)] : [])
+    : [await realpath(options.projectPath ?? process.cwd())]
+  const authorizeProjectRoot = (canonicalDir: string) => {
+    const normalized = process.platform === "win32" ? canonicalDir.toLowerCase() : canonicalDir
+    const exists = allowedProjectRoots.some((root) => (process.platform === "win32" ? root.toLowerCase() : root) === normalized)
+    if (!exists) allowedProjectRoots.push(canonicalDir)
+  }
   const backend = options.runtime ?? createNodeBackendRuntime({
-    allowedProjectRoots: [allowedProjectRoot], fileSystem: await createHostBackendFileSystem(dataDir),
+    allowedProjectRoots, fileSystem: await createHostBackendFileSystem(dataDir),
   })
   if (options.allowSave?.length && projectSource) throw new Error("--allow-save needs the full Host; view mode never writes projects")
   const preauthorizedProjects = await Promise.all((options.allowSave ?? []).map(async (input) => {
@@ -131,20 +147,39 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       return failure
     },
   })
+  const checkpoints = new DesktopCheckpointService(dataDir)
+  const projectSpecs = new ProjectSpecService(dataDir)
+  let invalidateBoardForProject: ((projectId: string) => void) | null = null
   const runtime = createTrackedRuntime(backend, backendSessions, backendActivity, saveGrants, (method, input, result) => {
     if (!result?.ok || !["openSession", "openProjectSession", "applyTransaction", "saveSession", "materializeSession", "closeSession"].includes(method)) return
     const sessionId = result.data?.sessionId ?? input?.sessionId
+    if (sessionId) {
+      if (method === "applyTransaction" && Array.isArray(input?.operations)) {
+        checkpoints.recordTransaction(sessionId, {
+          fromRevision: typeof input.expectedRevision === "number" ? input.expectedRevision : Math.max(0, (result.data?.revision ?? 1) - 1),
+          toRevision: typeof result.data?.revision === "number" ? result.data.revision : 0,
+          operations: input.operations,
+        })
+      } else if (method === "saveSession") {
+        checkpoints.markSessionSaved(sessionId)
+      } else if (method === "closeSession") {
+        checkpoints.clearSession(sessionId)
+      }
+    }
     for (const project of projects.values()) {
       if (project.backendSession?.sessionId !== sessionId) continue
       if (["openSession", "openProjectSession", "closeSession"].includes(method)) projects.delete(project.projectId)
       else projects.set(project.projectId, advanceSessionPreview(project, result.data))
       assetAnalyses.delete(project.projectId)
       renderBroker.invalidateProject(project.projectId)
+      invalidateBoardForProject?.(project.projectId)
     }
   })
   const viewOnly = projectSource !== null
   const publisher = createSessionPublisher({ runtime, artifactStore, workRoot: resolve(dataDir, "publishes") })
   await publisher.init()
+  const gameExport = new GameExportService(runtime, dataDir)
+  await gameExport.init()
   const visualBaselines = new VisualBaselineStore(dataDir)
   await visualBaselines.init()
   const app = new Hono()
@@ -152,7 +187,11 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   let allowedOrigins = new Set<string>()
   let closing = false
 
-  const ensureSessionPreview = (sessionId: string, expectedRevision: number) => {
+  const ensureSessionPreview = (
+    sessionId: string,
+    expectedRevision: number,
+    meta?: { name?: string; directoryName?: string; fairyPath?: string },
+  ) => {
     const result = sessionPreviewResult(runtime, sessionId, expectedRevision)
     if (!result.ok) return result
     const existing = [...projects.values()].find((project) => project.backendSession?.sessionId === sessionId)
@@ -162,14 +201,31 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     const projectId = existing?.projectId ?? `project_${randomUUID()}`
     const project = advanceSessionPreview({
       projectId, bindingId: existing?.bindingId ?? randomUUID(), fairyguiProjectId: result.state.project.projectId,
-      name: backendSessions.get(sessionId)?.projectName ?? "Backend session", directoryName: "Backend session", fairyPath: "",
+      name: meta?.name ?? existing?.name ?? backendSessions.get(sessionId)?.projectName ?? "Backend session",
+      directoryName: meta?.directoryName ?? existing?.directoryName ?? "Backend session",
+      fairyPath: meta?.fairyPath ?? existing?.fairyPath ?? "",
       revision: existing?.revision ?? 0, sourceRevision: "", sourceOwner: "session", access: "read-only", status: "ready",
-      viewerUrl: `${origin}/projects/${projectId}/viewer`, assetManagerUrl: "", createdAt: existing?.createdAt ?? now, updatedAt: now,
+      viewerUrl: `${origin}/projects/${projectId}/viewer`,
+      assetManagerUrl: existing?.assetManagerUrl ?? `${origin}/projects/${projectId}/assets`,
+      createdAt: existing?.createdAt ?? now, updatedAt: now,
     }, result.state)
     projects.set(projectId, project)
     renderBroker.invalidateProject(projectId)
     return { ok: true as const, project }
   }
+  const desktopProjects = new DesktopProjectService({
+    dataDir,
+    runtime,
+    projects,
+    assetAnalyses,
+    saveGrants,
+    publisher,
+    gameExport,
+    checkpoints,
+    authorizeProjectRoot,
+    ensureSessionPreview,
+  })
+  await desktopProjects.init()
 
   const headlessOptions = options.headless && typeof options.headless === "object" ? options.headless : {}
   headless = options.headless
@@ -295,6 +351,60 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     return server
   }
   const mcp = createMcpEndpoint(mcpSessions, createMcpServer)
+  const boardCapture = new BoardCaptureService({
+    getProject: (projectId) => projects.get(projectId),
+    renderBroker,
+    ensureRenderer,
+  })
+  invalidateBoardForProject = (projectId) => boardCapture.invalidateProject(projectId)
+  const createTurnCheckpoint = async (ckptInput: {
+    projectPath: string
+    sessionId: string
+    threadId: string
+    turnMessageId: string
+    label: string
+  }) => {
+    const snap = runtime.getSession({ sessionId: ckptInput.sessionId })
+    if (!snap.ok) return null
+    const meta = await checkpoints.createCheckpoint({
+      ...ckptInput,
+      beforeRevision: snap.data.revision,
+      beforeLastSavedRevision: snap.data.lastSavedRevision,
+    })
+    return { checkpointId: meta.checkpointId, beforeRevision: meta.beforeRevision }
+  }
+  const getSessionRevision = (sessionId: string) => {
+    const snap = runtime.getSession({ sessionId })
+    return snap.ok ? snap.data.revision : null
+  }
+  const resolveUiSpecMarkdown = async (projectPath: string) => formatProjectUiSpecForPrompt(await projectSpecs.getSpec(projectPath))
+  const desktopAgent = new DesktopAgentService({
+    dataDir,
+    createMcpServer,
+    decideSaveApproval: (approvalRequestId, decision) => saveGrants.decide(approvalRequestId, decision),
+    createModel: options.createAgentModel,
+    resolveUiSpecMarkdown,
+    createTurnCheckpoint,
+    getSessionRevision,
+  })
+  const externalCliEngines: Record<ExternalCliEngineId, ExternalCliAgentEngine> = {
+    "claude-cli": new ExternalCliAgentEngine("claude-cli", {
+      dataDir,
+      getMcpEndpoint: () => ({ url: `${origin}/mcp`, token }),
+      threadStore: desktopAgent,
+      createCheckpoint: createTurnCheckpoint,
+      getCurrentRevision: getSessionRevision,
+      spawner: options.externalCliSpawner,
+    }),
+    "codex-cli": new ExternalCliAgentEngine("codex-cli", {
+      dataDir,
+      getMcpEndpoint: () => ({ url: `${origin}/mcp`, token }),
+      threadStore: desktopAgent,
+      createCheckpoint: createTurnCheckpoint,
+      getCurrentRevision: getSessionRevision,
+      spawner: options.externalCliSpawner,
+    }),
+  }
 
   const previewProjectId = (draftId: string) => `project_${draftId.slice("draft_".length)}`
   const draftPreviewGenerations = new Map<string, string>()
@@ -366,6 +476,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     importDraftStore,
     visualBaselines,
     importsEnabled: !viewOnly,
+    desktopMode,
     saveGrants,
     approvalToken,
     ownerSessions,
@@ -376,11 +487,11 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     removeDraftPreview,
   }))
 
-  app.get("/assets/*", serveStatic({ root: WEB_DIST }))
-  app.get("/viewer-runtime/*", serveStatic({ root: WEB_DIST }))
-  app.get("/viewer-runtime.html", serveStatic({ root: WEB_DIST, path: "viewer-runtime.html" }))
-  app.get("/player-runtime.html", serveStatic({ root: WEB_DIST, path: "player-runtime.html" }))
-  const indexFile = serveStatic({ root: WEB_DIST, path: "index.html" })
+  app.get("/assets/*", serveStatic({ root: webDist }))
+  app.get("/viewer-runtime/*", serveStatic({ root: webDist }))
+  app.get("/viewer-runtime.html", serveStatic({ root: webDist, path: "viewer-runtime.html" }))
+  app.get("/player-runtime.html", serveStatic({ root: webDist, path: "player-runtime.html" }))
+  const indexFile = serveStatic({ root: webDist, path: "index.html" })
   app.get("/", indexFile)
   app.get("/viewer", indexFile)
   app.get("/player", indexFile)
@@ -445,6 +556,57 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     approvalToken,
     project,
     preauthorizedProjects,
+    desktop: {
+      enabled: desktopMode,
+      async authorizeProjectRoot(dirPath: string) {
+        const canonical = await realpath(resolve(dirPath))
+        await assertNotPrivateMakerPath(canonical, dataDir)
+        authorizeProjectRoot(canonical)
+        return canonical
+      },
+      listRecentProjects: () => desktopProjects.listRecent(),
+      removeRecentProject: (projectPath: string) => desktopProjects.removeRecent(projectPath),
+      openProject: (projectPath: string) => desktopProjects.openProject(projectPath),
+      getProjectSummary: (projectId: string) => desktopProjects.getProjectSummary(projectId),
+      saveProject: (input: Parameters<DesktopProjectService["saveProject"]>[0]) => desktopProjects.saveProject(input),
+      discardDraft: (sessionId: string) => desktopProjects.discardDraft(sessionId),
+      publishProject: (sessionId: string, expectedRevision: number) => desktopProjects.publishProject(sessionId, expectedRevision),
+      exportToGame: (input: Parameters<DesktopProjectService["exportToGame"]>[0]) => desktopProjects.exportToGame(input),
+      getExportProfile: (projectPath: string) => gameExport.getProfile(projectPath),
+      saveExportProfile: (input: Parameters<GameExportService["saveProfile"]>[0]) => gameExport.saveProfile(input),
+      analyzeProject: (projectId: string) => desktopProjects.analyzeProject(projectId),
+      previewSlices: (input: Parameters<DesktopProjectService["previewSlices"]>[0]) => desktopProjects.previewSlices(input),
+      applySlices: (input: Parameters<DesktopProjectService["applySlices"]>[0]) => desktopProjects.applySlices(input),
+      decideSaveApproval: (approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke") => saveGrants.decide(approvalRequestId, decision),
+      setProjectAutoSave: async (projectPath: string, enabled: boolean) => {
+        const canonical = await realpath(resolve(projectPath))
+        return saveGrants.setPreauthorizedProject(canonical, enabled)
+      },
+      captureArtboards: (input: Parameters<BoardCaptureService["capture"]>[0]) => boardCapture.capture(input),
+      inspectNode: (input: Parameters<DesktopProjectService["inspectNode"]>[0]) => desktopProjects.inspectNode(input),
+      patchNode: (input: Parameters<DesktopProjectService["patchNode"]>[0]) => desktopProjects.patchNode(input),
+      getProjectSpec: (projectPath: string) => projectSpecs.getSpec(projectPath),
+      saveProjectSpec: (input: Parameters<ProjectSpecService["saveSpec"]>[0]) => projectSpecs.saveSpec(input),
+      generateProjectSpecDraft: (sessionId: string, projectPath: string) => projectSpecs.generateDraftFromSession(runtime, sessionId, projectPath),
+      listCheckpoints: (projectPath: string, threadId?: string) => checkpoints.listCheckpoints(projectPath, threadId),
+      rollbackTurn: async (input: { sessionId: string; projectPath: string; checkpointId: string }) => {
+        const result = await desktopProjects.rollbackToCheckpoint(input)
+        if (!result.ok) return result
+        const thread = await desktopAgent.truncateThreadBeforeMessage(input.projectPath, result.threadId, result.turnMessageId)
+        return { ...result, thread }
+      },
+      detectExternalClis: () => detectExternalCliEngines(),
+      runExternalCliTurn: async (
+        engineId: ExternalCliEngineId,
+        input: Parameters<ExternalCliAgentEngine["runTurn"]>[0],
+        sink: Parameters<ExternalCliAgentEngine["runTurn"]>[1],
+      ) => {
+        const uiSpecMarkdown = input.uiSpecMarkdown ?? await resolveUiSpecMarkdown(input.projectPath)
+        return externalCliEngines[engineId].runTurn({ ...input, uiSpecMarkdown }, sink)
+      },
+      abortExternalCliTurn: (engineId: ExternalCliEngineId, threadId: string) => externalCliEngines[engineId].abortTurn(threadId),
+      agent: desktopAgent,
+    },
     async close() {
       if (closing) return
       closing = true

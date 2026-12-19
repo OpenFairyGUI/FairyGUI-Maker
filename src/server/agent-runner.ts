@@ -1,0 +1,861 @@
+import { createHash, randomUUID } from "node:crypto"
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { createAnthropic } from "@ai-sdk/anthropic"
+import { createGoogleGenerativeAI } from "@ai-sdk/google"
+import { createOpenAI } from "@ai-sdk/openai"
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import {
+  isStepCount,
+  jsonSchema,
+  streamText,
+  tool,
+  type JSONSchema7,
+  type LanguageModel,
+  type ModelMessage,
+  type ToolSet,
+} from "ai"
+import sharp from "sharp"
+import { z } from "zod"
+
+export type AgentProviderId = "anthropic" | "google" | "openai" | "openai-compatible"
+
+export type AgentModelConfig = {
+  provider: AgentProviderId
+  model: string
+  apiKey: string
+  baseUrl?: string
+  visionEnabled: boolean
+}
+
+export type AgentAttachment = {
+  name: string
+  mimeType: string
+  dataBase64: string
+}
+
+export type AgentContextRef = {
+  packageId: string
+  packageName: string
+  componentId: string
+  componentName: string
+  nodeId?: string
+  nodeName?: string
+  nodeType?: string
+}
+
+export type AgentToolStep = {
+  id: string
+  toolName: string
+  label: string
+  status: "running" | "done" | "error" | "awaiting_approval"
+  inputSummary: string
+  outputSummary?: string
+  screenshotDataUrl?: string
+  approvalRequestId?: string
+  targetComponent?: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }
+}
+
+export type ChatMessage = {
+  id: string
+  role: "user" | "assistant"
+  text: string
+  createdAt: string
+  contextRef?: AgentContextRef | null
+  attachments?: Array<{ name: string; mimeType: string; dataUrl: string }>
+  steps?: AgentToolStep[]
+  error?: string
+  checkpointId?: string
+  engineId?: string
+}
+
+export type ChatThreadSummary = {
+  threadId: string
+  projectPath: string
+  title: string
+  updatedAt: string
+  messageCount: number
+}
+
+export type ChatThread = ChatThreadSummary & {
+  messages: ChatMessage[]
+}
+
+export type AgentCanvasSyncEvent = {
+  kind: "session-updated" | "preview-rendered" | "artifact-published" | "session-saved"
+  projectId?: string
+  artifactId?: string
+  packageId?: string
+  componentId?: string
+  revision?: number
+  dirty?: boolean
+}
+
+export type AgentApprovalDecision = "approve" | "approve-session" | "approve-and-publish" | "reject"
+
+export type AgentStreamEvent =
+  | { type: "turn-start"; threadId: string; assistantMessageId: string }
+  | { type: "text-delta"; threadId: string; messageId: string; delta: string }
+  | { type: "step-update"; threadId: string; messageId: string; step: AgentToolStep }
+  | {
+    type: "approval-required"
+    threadId: string
+    messageId: string
+    approvalRequestId: string
+    sessionId: string
+    revision: number
+    operation: string
+    projectPath: string
+    sessionEligible: boolean
+  }
+  | { type: "canvas-sync"; threadId: string; sync: AgentCanvasSyncEvent }
+  | { type: "turn-done"; threadId: string; message: ChatMessage }
+  | { type: "turn-error"; threadId: string; messageId: string; error: string }
+
+export type AgentEventSink = (event: AgentStreamEvent) => void
+
+export type ChatTurnInput = {
+  threadId?: string
+  projectPath: string
+  projectId: string
+  sessionId: string
+  revision: number
+  packages: Array<{ id: string; name: string; componentCount: number }>
+  prompt: string
+  contextRef?: AgentContextRef | null
+  attachments?: AgentAttachment[]
+  uiSpecMarkdown?: string
+  modelConfig: AgentModelConfig
+}
+
+export interface AgentEngine {
+  readonly id: string
+  readonly kind: "builtin-api" | "external-cli"
+  runTurn(input: ChatTurnInput, sink: AgentEventSink, signal: AbortSignal): Promise<ChatThread>
+}
+
+const MAX_THREADS_PER_PROJECT = 30
+const MAX_AGENT_STEPS = 24
+const MAX_KEPT_HISTORY_IMAGES = 2
+const MAX_SCREENSHOT_EDGE = 1280
+
+const TOOL_LABELS: Record<string, string> = {
+  openfairygui_backend_get_capabilities: "读取后端能力清单",
+  openfairygui_backend_open_session: "打开工程会话",
+  openfairygui_backend_get_session: "读取会话状态",
+  openfairygui_backend_get_project_outline: "读取工程包与组件目录",
+  openfairygui_backend_query_entity: "查询组件与节点属性",
+  openfairygui_backend_read_session_state: "读取完整工程模型",
+  openfairygui_backend_validate_session: "校验工程结构完整性",
+  openfairygui_backend_preflight_transaction: "预检修改事务影响",
+  openfairygui_backend_apply_transaction: "修改工程草稿",
+  openfairygui_backend_save_session: "保存工程到磁盘",
+  openfairygui_backend_materialize_session: "物化工程目录",
+  openfairygui_backend_close_session: "关闭工程会话",
+  open_session_preview: "同步草稿预览",
+  list_viewer_components: "获取画布组件列表",
+  render_component_preview: "渲染编辑预览画布",
+  publish_artifact: "发布原生 .fui 验收产物",
+  list_artifact_components: "获取发布包组件列表",
+  open_artifact_player: "打开原生 Player",
+  render_artifact_component: "在原生 Player 渲染验收",
+  update_render_session: "更新画布交互状态",
+  set_render_view: "调整画布视口与缩放",
+  get_render_observation: "读取画布对象树与状态",
+  capture_render_screenshot: "捕获画布截图",
+  run_ui_scenario: "执行连续 UI 交互验收",
+  inspect_project_assets: "检查工程资源健康度",
+  save_visual_baseline: "保存视觉回归基线",
+  compare_visual_baseline: "比对视觉回归基线",
+  list_visual_baselines: "查看视觉基线列表",
+  read_ui_authoring_guide: "查阅 FairyGUI UI 制作规范",
+}
+
+const DESKTOP_HIDDEN_TOOLS = new Set([
+  "openfairygui_backend_open_session",
+  "openfairygui_backend_close_session",
+  "openfairygui_backend_get_events",
+  "openfairygui_backend_get_cache_snapshot",
+  "openfairygui_backend_refresh_cache",
+])
+
+function projectHash(projectPath: string) {
+  const normalized = process.platform === "win32" ? path.resolve(projectPath).toLowerCase() : path.resolve(projectPath)
+  return createHash("sha256").update(normalized).digest("hex").slice(0, 16)
+}
+
+function summarizeInput(input: unknown): string {
+  if (!input || typeof input !== "object") return ""
+  const text = JSON.stringify(input)
+  return text.length > 260 ? `${text.slice(0, 260)}…` : text
+}
+
+function summarizeOutput(text: string): string {
+  const compact = text.replace(/\s+/g, " ").trim()
+  return compact.length > 260 ? `${compact.slice(0, 260)}…` : compact
+}
+
+async function compressPngBase64(rawBase64: string): Promise<string> {
+  try {
+    const buffer = Buffer.from(rawBase64, "base64")
+    const meta = await sharp(buffer).metadata()
+    const width = meta.width ?? 0
+    const height = meta.height ?? 0
+    let pipeline = sharp(buffer)
+    if (width > MAX_SCREENSHOT_EDGE || height > MAX_SCREENSHOT_EDGE) {
+      pipeline = pipeline.resize({ width: MAX_SCREENSHOT_EDGE, height: MAX_SCREENSHOT_EDGE, fit: "inside", withoutEnlargement: true })
+    }
+    const out = await pipeline.png({ compressionLevel: 8 }).toBuffer()
+    return out.toString("base64")
+  } catch {
+    return rawBase64
+  }
+}
+
+async function readAuthoringGuide(): Promise<string> {
+  const baseDir = path.dirname(fileURLToPath(import.meta.url))
+  const candidates = [
+    path.resolve(baseDir, "../../.agents/skills/use-fairygui-maker/references/ui-authoring.md"),
+    path.resolve(baseDir, "../.agents/skills/use-fairygui-maker/references/ui-authoring.md"),
+    path.resolve(process.cwd(), ".agents/skills/use-fairygui-maker/references/ui-authoring.md"),
+  ]
+  for (const candidate of candidates) {
+    try {
+      return await readFile(candidate, "utf-8")
+    } catch {
+      // Try next relative path.
+    }
+  }
+  return "请优先复用现有包内通用组件和图像资源，合理使用 Controller/Gear 表达状态、Relations 表达自适应布局、Transition 表达动效；每次修改后通过 query_entity 与 render_component_preview 回读验证。"
+}
+
+export function createLanguageModelFromConfig(config: AgentModelConfig): LanguageModel {
+  const apiKey = config.apiKey.trim()
+  if (!apiKey) throw new Error("请先在右上角「模型设置」中配置 API Key。")
+  const modelId = config.model.trim()
+  if (!modelId) throw new Error("请先在「模型设置」中填写模型 ID。")
+  switch (config.provider) {
+    case "anthropic":
+      return createAnthropic({ apiKey, baseURL: config.baseUrl?.trim() || undefined })(modelId)
+    case "google":
+      return createGoogleGenerativeAI({ apiKey, baseURL: config.baseUrl?.trim() || undefined })(modelId)
+    case "openai":
+      return createOpenAI({ apiKey, baseURL: config.baseUrl?.trim() || undefined })(modelId)
+    case "openai-compatible": {
+      const baseURL = config.baseUrl?.trim()
+      if (!baseURL) throw new Error("使用自定义 OpenAI 兼容模型时，请先填写 Base URL。")
+      return createOpenAICompatible({ name: "custom-openai", apiKey, baseURL }).chatModel(modelId)
+    }
+  }
+}
+
+export function buildDesktopSystemPrompt(input: Pick<ChatTurnInput, "projectPath" | "projectId" | "sessionId" | "revision" | "packages" | "contextRef" | "modelConfig" | "uiSpecMarkdown">) {
+  const pkgList = input.packages.map((pkg) => `- ${pkg.name} (packageId: ${pkg.id}, components: ${pkg.componentCount})`).join("\n")
+  const contextLine = input.contextRef
+    ? `用户当前聚焦上下文：Package=${input.contextRef.packageName} (${input.contextRef.packageId}), Component=${input.contextRef.componentName} (${input.contextRef.componentId})${input.contextRef.nodeId ? `, 选中节点=${input.contextRef.nodeName ?? input.contextRef.nodeId} (id=${input.contextRef.nodeId}, type=${input.contextRef.nodeType ?? "GObject"})` : ""}。`
+    : "用户尚未在画布指定具体节点。"
+  const visionHint = input.modelConfig.visionEnabled
+    ? "你可以查看渲染工具返回的画布截图来核对视觉排版、重叠、对齐与配色。"
+    : "当前模型为纯文本模式（不含图片视觉自检），请重点依赖 get_render_observation 的对象树坐标尺寸与 query_entity 回读确认结果。"
+
+  return [
+    "你是 FairyGUI Maker 桌面端内置的游戏 UI 协作助手，服务游戏 UI 设计师与策划。",
+    "请使用简洁、自然的中文向用户汇报方案与修改结果，隐藏冗长底层 JSON，仅在必要时提及关键组件名与改动点。",
+    "",
+    "## 当前已打开工程上下文（无需再次 open_session）",
+    `- sessionId: ${input.sessionId}`,
+    `- projectId: ${input.projectId}`,
+    `- 当前已知 revision: ${input.revision}（每次写入前若不确定最新值，请先调用 openfairygui_backend_get_session 获取最新 revision）`,
+    `- 工程包列表：\n${pkgList || "- （空）"}`,
+    `- ${contextLine}`,
+    ...(input.uiSpecMarkdown?.trim() ? ["", input.uiSpecMarkdown.trim()] : []),
+    "",
+    "## 严格工作纪律",
+    "1. 始终使用工具返回的稳定 packageId / componentId / resourceId / nodeId，禁止凭显示名称臆造 ID。",
+    "2. 修改 UI 前先用 openfairygui_backend_get_project_outline / query_entity 读取现状；新建或大改面板、状态、布局或动效前，先调用 read_ui_authoring_guide 查阅组件复用与状态规范。",
+    "3. 用最小、清晰的 UAM 事务批量执行 openfairygui_backend_apply_transaction；修改后必须调用 query_entity 回读关键字段，并调用 open_session_preview + render_component_preview（带唯一 UUID requestId 与 capture: true）刷新画布供自己和设计师检查。",
+    "4. 默认把改动保持在未保存草稿中供设计师实时预览。只有当用户明确要求「保存」「落盘」或「发布验证」时才调用 openfairygui_backend_save_session；桌面端会自动向用户弹出保存确认卡，禁止向用户索要终端密钥或要求去 Dashboard 页面操作。",
+    "5. 仅在保存成功后才可调用 publish_artifact 和 Player 渲染验收；Viewer 预览结果不能冒充原生 .fui 发布验收。",
+    `6. ${visionHint}`,
+  ].join("\n")
+}
+
+export function evictOldImagesFromMessages(messages: ModelMessage[], maxKeptImages = MAX_KEPT_HISTORY_IMAGES): ModelMessage[] {
+  let kept = 0
+  const reversed = [...messages].reverse().map((message): ModelMessage => {
+    if (!Array.isArray(message.content)) return message
+    if (message.role === "user") {
+      const nextContent = [...message.content].reverse().map((part) => {
+        if (part.type === "image" || (part.type === "file" && String(part.mediaType ?? "").startsWith("image/"))) {
+          if (kept < maxKeptImages) {
+            kept += 1
+            return part
+          }
+          return { type: "text" as const, text: "[历史预览图已自动归档以节省上下文]" }
+        }
+        return part
+      }).reverse()
+      return { ...message, content: nextContent }
+    }
+    if (message.role === "tool") {
+      const nextContent = [...message.content].reverse().map((part) => {
+        if (part.type === "tool-result" && part.output.type === "content") {
+          const nextValue = [...part.output.value].reverse().map((item) => {
+            if (item.type === "file" && item.mediaType.startsWith("image/")) {
+              if (kept < maxKeptImages) {
+                kept += 1
+                return item
+              }
+              return { type: "text" as const, text: "[历史预览图已自动归档以节省上下文]" }
+            }
+            return item
+          }).reverse()
+          return { ...part, output: { ...part.output, value: nextValue } }
+        }
+        return part
+      }).reverse()
+      return { ...message, content: nextContent }
+    }
+    return message
+  })
+  return reversed.reverse()
+}
+
+type PendingApproval = {
+  resolve(decision: AgentApprovalDecision): void
+  reject(error: Error): void
+}
+
+const chatThreadSchema = z.object({
+  threadId: z.string(),
+  projectPath: z.string(),
+  title: z.string(),
+  updatedAt: z.string(),
+  messageCount: z.number().int().nonnegative(),
+  messages: z.array(z.any()),
+})
+
+export class DesktopAgentService implements AgentEngine {
+  readonly id = "builtin-vercel-ai-sdk"
+  readonly kind = "builtin-api" as const
+
+  private readonly threadsRoot: string
+  private readonly activeTurns = new Map<string, AbortController>()
+  private readonly pendingApprovals = new Map<string, PendingApproval>()
+
+  constructor(private readonly deps: {
+    dataDir: string
+    createMcpServer(): McpServer
+    decideSaveApproval(approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke"): unknown
+    createModel?: (config: AgentModelConfig) => LanguageModel
+    resolveUiSpecMarkdown?: (projectPath: string) => Promise<string>
+    createTurnCheckpoint?: (input: {
+      projectPath: string
+      sessionId: string
+      threadId: string
+      turnMessageId: string
+      label: string
+    }) => Promise<{ checkpointId: string; beforeRevision: number } | null>
+    getSessionRevision?: (sessionId: string) => number | null
+  }) {
+    this.threadsRoot = path.join(deps.dataDir, "chat-sessions")
+  }
+
+  private threadDir(projectPath: string) {
+    return path.join(this.threadsRoot, projectHash(projectPath))
+  }
+
+  private threadFile(projectPath: string, threadId: string) {
+    const safeId = threadId.replace(/[^a-zA-Z0-9_-]/g, "")
+    if (!safeId) throw new Error("Invalid threadId")
+    return path.join(this.threadDir(projectPath), `${safeId}.json`)
+  }
+
+  async listThreads(projectPath: string): Promise<ChatThreadSummary[]> {
+    const dir = this.threadDir(projectPath)
+    const entries = await readdir(dir).catch(() => [])
+    const summaries: ChatThreadSummary[] = []
+    for (const file of entries) {
+      if (!file.endsWith(".json")) continue
+      try {
+        const parsed = chatThreadSchema.safeParse(JSON.parse(await readFile(path.join(dir, file), "utf-8")))
+        if (parsed.success) {
+          summaries.push({
+            threadId: parsed.data.threadId,
+            projectPath: parsed.data.projectPath,
+            title: parsed.data.title,
+            updatedAt: parsed.data.updatedAt,
+            messageCount: parsed.data.messageCount,
+          })
+        }
+      } catch {
+        // Ignore corrupted thread files.
+      }
+    }
+    return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  }
+
+  async getThread(projectPath: string, threadId: string): Promise<ChatThread | null> {
+    try {
+      const raw = JSON.parse(await readFile(this.threadFile(projectPath, threadId), "utf-8"))
+      const parsed = chatThreadSchema.safeParse(raw)
+      return parsed.success ? (parsed.data as ChatThread) : null
+    } catch {
+      return null
+    }
+  }
+
+  async deleteThread(projectPath: string, threadId: string): Promise<void> {
+    await rm(this.threadFile(projectPath, threadId), { force: true }).catch(() => undefined)
+  }
+
+  async saveThreadExternal(thread: ChatThread): Promise<void> {
+    await this.saveThread(thread)
+  }
+
+  async truncateThreadBeforeMessage(projectPath: string, threadId: string, assistantMessageId: string): Promise<ChatThread | null> {
+    const existing = await this.getThread(projectPath, threadId)
+    if (!existing) return null
+    const index = existing.messages.findIndex((item) => item.id === assistantMessageId)
+    if (index === -1) return existing
+    // Drop the rolled-back assistant turn and its immediately preceding user prompt.
+    const cutAt = index > 0 && existing.messages[index - 1]?.role === "user" ? index - 1 : index
+    const nextMessages = existing.messages.slice(0, cutAt)
+    const updated: ChatThread = {
+      ...existing,
+      messages: nextMessages,
+      messageCount: nextMessages.length,
+      updatedAt: new Date().toISOString(),
+    }
+    await this.saveThread(updated)
+    return updated
+  }
+
+  private async saveThread(thread: ChatThread) {
+    const dir = this.threadDir(thread.projectPath)
+    await mkdir(dir, { recursive: true })
+    const target = this.threadFile(thread.projectPath, thread.threadId)
+    const temp = `${target}.${randomUUID()}.tmp`
+    await writeFile(temp, JSON.stringify(thread, null, 2), "utf-8")
+    await rename(temp, target)
+
+    // Prune oldest threads past limit.
+    const all = await this.listThreads(thread.projectPath)
+    for (const stale of all.slice(MAX_THREADS_PER_PROJECT)) {
+      await rm(this.threadFile(thread.projectPath, stale.threadId), { force: true }).catch(() => undefined)
+    }
+  }
+
+  abortTurn(threadId: string) {
+    const controller = this.activeTurns.get(threadId)
+    if (controller) {
+      controller.abort(new Error("用户已停止本次 AI 执行。"))
+      this.activeTurns.delete(threadId)
+    }
+  }
+
+  resolveApproval(approvalRequestId: string, decision: AgentApprovalDecision): boolean {
+    const pending = this.pendingApprovals.get(approvalRequestId)
+    if (!pending) return false
+    this.pendingApprovals.delete(approvalRequestId)
+    pending.resolve(decision)
+    return true
+  }
+
+  private waitForApproval(approvalRequestId: string, signal: AbortSignal): Promise<AgentApprovalDecision> {
+    return new Promise<AgentApprovalDecision>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new Error("等待保存审批已取消。"))
+        return
+      }
+      const onAbort = () => {
+        this.pendingApprovals.delete(approvalRequestId)
+        reject(new Error("用户已取消等待保存审批。"))
+      }
+      signal.addEventListener("abort", onAbort, { once: true })
+      this.pendingApprovals.set(approvalRequestId, {
+        resolve(decision) {
+          signal.removeEventListener("abort", onAbort)
+          resolve(decision)
+        },
+        reject(error) {
+          signal.removeEventListener("abort", onAbort)
+          reject(error)
+        },
+      })
+    })
+  }
+
+  async runTurn(input: ChatTurnInput, sink: AgentEventSink, externalSignal?: AbortSignal): Promise<ChatThread> {
+    const threadId = input.threadId || `thread_${randomUUID()}`
+    const existing = input.threadId ? await this.getThread(input.projectPath, input.threadId) : null
+    const now = new Date().toISOString()
+
+    const userAttachments = (input.attachments ?? []).map((att) => ({
+      name: att.name,
+      mimeType: att.mimeType,
+      dataUrl: `data:${att.mimeType};base64,${att.dataBase64}`,
+    }))
+    const userMessage: ChatMessage = {
+      id: `msg_${randomUUID()}`,
+      role: "user",
+      text: input.prompt,
+      createdAt: now,
+      contextRef: input.contextRef ?? null,
+      ...(userAttachments.length ? { attachments: userAttachments } : {}),
+    }
+
+    const assistantMessage: ChatMessage = {
+      id: `msg_${randomUUID()}`,
+      role: "assistant",
+      text: "",
+      createdAt: new Date().toISOString(),
+      steps: [],
+    }
+
+    const thread: ChatThread = existing
+      ? {
+        ...existing,
+        updatedAt: now,
+        messages: [...existing.messages, userMessage],
+        messageCount: existing.messages.length + 1,
+      }
+      : {
+        threadId,
+        projectPath: path.resolve(input.projectPath),
+        title: input.prompt.trim().slice(0, 42) || "新建 UI 协作会话",
+        updatedAt: now,
+        messageCount: 1,
+        messages: [userMessage],
+      }
+
+    await this.saveThread(thread)
+
+    const turnCheckpoint = await this.deps.createTurnCheckpoint?.({
+      projectPath: input.projectPath,
+      sessionId: input.sessionId,
+      threadId,
+      turnMessageId: assistantMessage.id,
+      label: input.prompt.trim().slice(0, 60),
+    }).catch(() => null)
+    const resolvedUiSpec = input.uiSpecMarkdown ?? await this.deps.resolveUiSpecMarkdown?.(input.projectPath).catch(() => "") ?? ""
+
+    const turnAbort = new AbortController()
+    this.activeTurns.set(threadId, turnAbort)
+    const combinedSignal = externalSignal ? AbortSignal.any([externalSignal, turnAbort.signal]) : turnAbort.signal
+
+    sink({ type: "turn-start", threadId, assistantMessageId: assistantMessage.id })
+
+    const mcpServer = this.deps.createMcpServer()
+    const mcpClient = new Client({ name: "fairygui-maker-desktop-agent", version: "1.0.0" })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+
+    // Tier B (OpenAI-compatible vision) queues screenshots to inject as synthetic user messages in prepareStep.
+    let pendingBridgeScreenshots: Array<{ caption: string; base64: string }> = []
+
+    try {
+      await Promise.all([mcpServer.connect(serverTransport), mcpClient.connect(clientTransport)])
+      const listedTools = await mcpClient.listTools()
+      const useNativeToolImages = input.modelConfig.visionEnabled && input.modelConfig.provider !== "openai-compatible"
+      const useBridgeImages = input.modelConfig.visionEnabled && input.modelConfig.provider === "openai-compatible"
+
+      const tools: ToolSet = {
+        read_ui_authoring_guide: tool({
+          description: "查阅 FairyGUI UI 制作最佳实践（组件复用、Controller/Gear 状态、Relations 自适应布局、Transition 动效与验收示例）。新建或改版界面前建议调用。",
+          inputSchema: jsonSchema({ type: "object", properties: {}, additionalProperties: false } satisfies JSONSchema7),
+          execute: async () => {
+            const stepId = `step_${randomUUID()}`
+            const step: AgentToolStep = {
+              id: stepId,
+              toolName: "read_ui_authoring_guide",
+              label: TOOL_LABELS.read_ui_authoring_guide!,
+              status: "running",
+              inputSummary: "",
+            }
+            assistantMessage.steps!.push(step)
+            sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+            const guide = await readAuthoringGuide()
+            step.status = "done"
+            step.outputSummary = `已加载 FairyGUI UI 制作参考（${guide.length} 字符）`
+            sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+            return { text: guide }
+          },
+          toModelOutput: ({ output }) => ({ type: "text", value: (output as { text: string }).text }),
+        }),
+      }
+
+      const emitCanvasSync = (toolName: string, args: Record<string, unknown>, structured: Record<string, unknown> | undefined) => {
+        if (!structured) return
+        if (toolName === "openfairygui_backend_apply_transaction") {
+          const backendRes = structured.backendResult as { ok?: boolean; data?: { revision?: number; dirty?: boolean } } | undefined
+          if (backendRes?.ok) {
+            sink({ type: "canvas-sync", threadId, sync: { kind: "session-updated", projectId: input.projectId, revision: backendRes.data?.revision, dirty: backendRes.data?.dirty } })
+          }
+        } else if (toolName === "openfairygui_backend_save_session") {
+          const backendRes = structured.backendResult as { ok?: boolean; data?: { revision?: number; dirty?: boolean } } | undefined
+          if (backendRes?.ok) {
+            sink({ type: "canvas-sync", threadId, sync: { kind: "session-saved", projectId: input.projectId, revision: backendRes.data?.revision, dirty: false } })
+          }
+        } else if (toolName === "open_session_preview" && structured.ok) {
+          const proj = structured.project as { projectId?: string } | undefined
+          sink({ type: "canvas-sync", threadId, sync: { kind: "session-updated", projectId: proj?.projectId ?? input.projectId } })
+        } else if (toolName === "render_component_preview" && structured.ok) {
+          sink({
+            type: "canvas-sync",
+            threadId,
+            sync: {
+              kind: "preview-rendered",
+              projectId: String(args.projectId ?? input.projectId),
+              packageId: typeof args.packageId === "string" ? args.packageId : undefined,
+              componentId: typeof args.componentId === "string" ? args.componentId : undefined,
+            },
+          })
+        } else if (toolName === "publish_artifact" && structured.ok) {
+          const artifact = structured.artifact as { artifactId?: string } | undefined
+          if (artifact?.artifactId) {
+            sink({ type: "canvas-sync", threadId, sync: { kind: "artifact-published", artifactId: artifact.artifactId } })
+          }
+        }
+      }
+
+      for (const mcpTool of listedTools.tools) {
+        if (DESKTOP_HIDDEN_TOOLS.has(mcpTool.name)) continue
+        const schemaObj = (mcpTool.inputSchema && typeof mcpTool.inputSchema === "object"
+          ? mcpTool.inputSchema
+          : { type: "object", properties: {} }) as JSONSchema7
+
+        tools[mcpTool.name] = tool({
+          description: mcpTool.description ?? mcpTool.name,
+          inputSchema: jsonSchema(schemaObj),
+          execute: async (rawArgs) => {
+            combinedSignal.throwIfAborted()
+            const args = (rawArgs && typeof rawArgs === "object" ? rawArgs : {}) as Record<string, unknown>
+            const stepId = `step_${randomUUID()}`
+            const step: AgentToolStep = {
+              id: stepId,
+              toolName: mcpTool.name,
+              label: TOOL_LABELS[mcpTool.name] ?? mcpTool.name,
+              status: "running",
+              inputSummary: summarizeInput(args),
+            }
+            assistantMessage.steps!.push(step)
+            sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+
+            let callResult = await mcpClient.callTool({ name: mcpTool.name, arguments: args })
+            let structured = callResult.structuredContent as Record<string, unknown> | undefined
+
+            // Save Grant pause/resume interception!
+            if (mcpTool.name === "openfairygui_backend_save_session" || mcpTool.name === "openfairygui_backend_materialize_session") {
+              const backendRes = structured?.backendResult as {
+                ok?: boolean
+                error?: {
+                  code?: string
+                  approval?: {
+                    approvalRequestId: string
+                    sessionId: string
+                    revision: number
+                    operation: string
+                    canonicalProjectPath: string
+                    sessionEligible: boolean
+                  }
+                }
+              } | undefined
+
+              if (backendRes?.ok === false && backendRes.error?.code === "save_approval_required" && backendRes.error.approval) {
+                const approval = backendRes.error.approval
+                step.status = "awaiting_approval"
+                step.approvalRequestId = approval.approvalRequestId
+                step.outputSummary = "等待用户在桌面端批准写入磁盘…"
+                sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+                sink({
+                  type: "approval-required",
+                  threadId,
+                  messageId: assistantMessage.id,
+                  approvalRequestId: approval.approvalRequestId,
+                  sessionId: approval.sessionId,
+                  revision: approval.revision,
+                  operation: approval.operation,
+                  projectPath: approval.canonicalProjectPath,
+                  sessionEligible: approval.sessionEligible,
+                })
+
+                const decision = await this.waitForApproval(approval.approvalRequestId, combinedSignal)
+                if (decision === "reject") {
+                  this.deps.decideSaveApproval(approval.approvalRequestId, "reject")
+                  step.status = "done"
+                  step.outputSummary = "用户暂未批准保存，保持草稿态"
+                  sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+                  return {
+                    text: JSON.stringify({
+                      ok: false,
+                      userDeclinedSave: true,
+                      message: "用户选择暂不保存到磁盘，继续保持当前未保存草稿。请告知用户草稿已就绪。",
+                    }),
+                    imageBase64: null as string | null,
+                  }
+                }
+
+                this.deps.decideSaveApproval(
+                  approval.approvalRequestId,
+                  decision === "approve-session" ? "approve-session" : "approve",
+                )
+                step.status = "running"
+                step.outputSummary = "已获授权，正在执行保存…"
+                sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+                callResult = await mcpClient.callTool({ name: mcpTool.name, arguments: args })
+                structured = callResult.structuredContent as Record<string, unknown> | undefined
+
+                if (decision === "approve-and-publish") {
+                  const savedRes = structured?.backendResult as { ok?: boolean; data?: { sessionId?: string; revision?: number } } | undefined
+                  if (savedRes?.ok && savedRes.data?.sessionId && typeof savedRes.data.revision === "number") {
+                    const published = await mcpClient.callTool({
+                      name: "publish_artifact",
+                      arguments: { sessionId: savedRes.data.sessionId, expectedRevision: savedRes.data.revision },
+                    })
+                    const pubStructured = published.structuredContent as Record<string, unknown> | undefined
+                    emitCanvasSync("publish_artifact", {}, pubStructured)
+                  }
+                }
+              }
+            }
+
+            const contentParts = (callResult.content ?? []) as Array<{ type: string; text?: string; data?: string; mimeType?: string }>
+            const textOutput = contentParts
+              .filter((part) => part.type === "text" && typeof part.text === "string")
+              .map((part) => part.text!)
+              .join("\n")
+            const rawImage = contentParts.find((part) => part.type === "image" && typeof part.data === "string")
+            const compressedImage = rawImage?.data ? await compressPngBase64(rawImage.data) : null
+
+            if (compressedImage) {
+              step.screenshotDataUrl = `data:image/png;base64,${compressedImage}`
+              if (useBridgeImages) {
+                pendingBridgeScreenshots.push({ caption: `${step.label} 渲染截图`, base64: compressedImage })
+              }
+            }
+            if (typeof args.packageId === "string" && typeof args.componentId === "string") {
+              step.targetComponent = {
+                packageId: args.packageId,
+                componentId: args.componentId,
+                mode: mcpTool.name.includes("artifact") ? "player" : "viewer",
+                artifactId: typeof args.artifactId === "string" ? args.artifactId : undefined,
+              }
+            }
+
+            const isError = Boolean(callResult.isError)
+            step.status = isError ? "error" : "done"
+            step.outputSummary = summarizeOutput(textOutput || (isError ? "工具执行失败" : "完成"))
+            sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
+            emitCanvasSync(mcpTool.name, args, structured)
+
+            return { text: textOutput || JSON.stringify(structured ?? { ok: !isError }), imageBase64: compressedImage }
+          },
+          toModelOutput: ({ output }) => {
+            const payload = output as { text: string; imageBase64: string | null }
+            if (useNativeToolImages && payload.imageBase64) {
+              return {
+                type: "content",
+                value: [
+                  { type: "text", text: payload.text },
+                  { type: "file", data: { type: "data", data: payload.imageBase64 }, mediaType: "image/png" },
+                ],
+              }
+            }
+            return { type: "text", value: payload.text }
+          },
+        })
+      }
+
+      const model = (this.deps.createModel ?? createLanguageModelFromConfig)(input.modelConfig)
+      const systemPrompt = buildDesktopSystemPrompt({ ...input, uiSpecMarkdown: resolvedUiSpec })
+
+      // Build conversation history for the model from stored thread messages.
+      const priorMessages: ModelMessage[] = []
+      for (const msg of thread.messages) {
+        if (msg.role === "user") {
+          const parts: Array<{ type: "text"; text: string } | { type: "image"; image: string; mediaType?: string }> = []
+          const ctxPrefix = msg.contextRef
+            ? `[聚焦上下文: ${msg.contextRef.packageName}(${msg.contextRef.packageId})/${msg.contextRef.componentName}(${msg.contextRef.componentId})${msg.contextRef.nodeId ? ` -> 节点 ${msg.contextRef.nodeName ?? msg.contextRef.nodeId}(id=${msg.contextRef.nodeId}, type=${msg.contextRef.nodeType ?? "GObject"})` : ""}]\n`
+            : ""
+          parts.push({ type: "text", text: `${ctxPrefix}${msg.text}` })
+          if (input.modelConfig.visionEnabled && msg.attachments?.length) {
+            for (const att of msg.attachments) {
+              const base64 = att.dataUrl.split(",", 2)[1] ?? ""
+              if (base64) parts.push({ type: "image", image: base64, mediaType: att.mimeType })
+            }
+          }
+          priorMessages.push({ role: "user", content: parts })
+        } else if (msg.role === "assistant" && msg.text.trim()) {
+          priorMessages.push({ role: "assistant", content: msg.text })
+        }
+      }
+
+      const result = streamText({
+        model,
+        system: input.modelConfig.provider === "anthropic"
+          ? { role: "system", content: systemPrompt, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } }
+          : systemPrompt,
+        messages: evictOldImagesFromMessages(priorMessages),
+        tools,
+        stopWhen: isStepCount(MAX_AGENT_STEPS),
+        abortSignal: combinedSignal,
+        prepareStep: ({ messages }) => {
+          let nextMessages = evictOldImagesFromMessages(messages)
+          if (pendingBridgeScreenshots.length > 0) {
+            const bridgeParts: Array<{ type: "text"; text: string } | { type: "image"; image: string; mediaType: string }> = [
+              { type: "text", text: "以下是刚才渲染工具生成的最新画布截图，请结合截图检查排版和视觉表现后继续：" },
+            ]
+            for (const shot of pendingBridgeScreenshots) {
+              bridgeParts.push({ type: "text", text: shot.caption })
+              bridgeParts.push({ type: "image", image: shot.base64, mediaType: "image/png" })
+            }
+            pendingBridgeScreenshots = []
+            nextMessages = evictOldImagesFromMessages([...nextMessages, { role: "user", content: bridgeParts }])
+          }
+          return { messages: nextMessages }
+        },
+      })
+
+      for await (const delta of result.textStream) {
+        assistantMessage.text += delta
+        sink({ type: "text-delta", threadId, messageId: assistantMessage.id, delta })
+      }
+
+      const afterRev = this.deps.getSessionRevision?.(input.sessionId)
+      if (turnCheckpoint && afterRev !== null && afterRev !== undefined && afterRev > turnCheckpoint.beforeRevision) {
+        assistantMessage.checkpointId = turnCheckpoint.checkpointId
+      }
+
+      thread.messages.push(assistantMessage)
+      thread.messageCount = thread.messages.length
+      thread.updatedAt = new Date().toISOString()
+      await this.saveThread(thread)
+      sink({ type: "turn-done", threadId, message: assistantMessage })
+      return thread
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error)
+      assistantMessage.error = errorMessage
+      if (!assistantMessage.text.trim()) {
+        assistantMessage.text = combinedSignal.aborted ? "已停止本次 AI 执行。" : `执行中断：${errorMessage}`
+      }
+      const afterRev = this.deps.getSessionRevision?.(input.sessionId)
+      if (turnCheckpoint && afterRev !== null && afterRev !== undefined && afterRev > turnCheckpoint.beforeRevision) {
+        assistantMessage.checkpointId = turnCheckpoint.checkpointId
+      }
+      thread.messages.push(assistantMessage)
+      thread.messageCount = thread.messages.length
+      thread.updatedAt = new Date().toISOString()
+      await this.saveThread(thread)
+      sink({ type: "turn-error", threadId, messageId: assistantMessage.id, error: errorMessage })
+      return thread
+    } finally {
+      this.activeTurns.delete(threadId)
+      await mcpClient.close().catch(() => undefined)
+      await mcpServer.close().catch(() => undefined)
+    }
+  }
+}
