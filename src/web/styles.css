@@ -118,6 +118,25 @@
 }
 
 @layer base {
+    dialog:modal {
+        overscroll-behavior: contain;
+    }
+
+    dialog::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+    }
+
+    .maker-tab {
+        position: relative;
+    }
+
+    .maker-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 2px solid var(--primary);
+    }
   * {
     @apply border-border outline-ring/50;
     }

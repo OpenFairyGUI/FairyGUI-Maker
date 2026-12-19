@@ -1,15 +1,28 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, Outlet } from "@tanstack/react-router"
+import { Link, Outlet, useRouterState } from "@tanstack/react-router"
 import { Boxes, CircleGauge, Eye, FileInput, FolderKanban, Images, Play } from "lucide-react"
+import { Suspense, lazy } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { ViewerLoading } from "@/components/workbench"
+import { isDesktopApp } from "@/lib/desktop-bridge"
 import { statusQuery } from "@/lib/queries"
 
+const LazyDesktopStudio = lazy(() => import("@/desktop-studio").then((module) => ({ default: module.DesktopStudio })))
+
 export function WorkbenchLayout() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
   const status = useQuery(statusQuery)
+  if (isDesktopApp() && pathname === "/") {
+    return (
+      <Suspense fallback={<div className="grid h-screen place-items-center bg-background"><ViewerLoading message="正在启动 FairyGUI Maker 桌面工作台…" /></div>}>
+        <LazyDesktopStudio />
+      </Suspense>
+    )
+  }
   return (
     <ResizablePanelGroup orientation="horizontal" className="min-h-screen bg-background text-foreground">
       <ResizablePanel id="navigation" defaultSize="18" minSize={220} maxSize={360} className="min-w-0 bg-sidebar">

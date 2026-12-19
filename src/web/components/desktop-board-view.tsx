@@ -1,0 +1,378 @@
+import {
+  GripHorizontal,
+  LayoutGrid,
+  MousePointerClick,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react"
+import { useRef, useState } from "react"
+
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { ViewerLoading } from "@/components/workbench"
+import type { CapturedArtboard } from "../../server/board-capture"
+import type { ViewerCatalogPackage } from "../../viewer-protocol"
+
+export type FreeBoardItem = {
+  id: string
+  packageId: string
+  packageName: string
+  componentId: string
+  componentName: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export const DRAG_COMPONENT_MIME = "application/x-fairygui-component"
+
+export function DesktopBoardView({
+  mode,
+  loading,
+  error,
+  artboards,
+  catalogPackages = [],
+  freeItems = [],
+  onAddFreeItem,
+  onMoveFreeItem,
+  onRemoveFreeItem,
+  onAutoLayoutFreeItems,
+  onClearFreeItems,
+  onRefresh,
+  onActivateArtboard,
+}: {
+  mode: "states" | "resolutions" | "free"
+  loading: boolean
+  error: string
+  artboards: CapturedArtboard[]
+  catalogPackages?: ViewerCatalogPackage[]
+  freeItems?: FreeBoardItem[]
+  onAddFreeItem?: (target: { packageId: string; packageName: string; componentId: string; componentName: string }) => void
+  onMoveFreeItem?: (id: string, x: number, y: number) => void
+  onRemoveFreeItem?: (id: string) => void
+  onAutoLayoutFreeItems?: () => void
+  onClearFreeItems?: () => void
+  onRefresh: () => void
+  onActivateArtboard: (board: CapturedArtboard) => void
+}) {
+  const [boardScale, setBoardScale] = useState(mode === "free" ? 0.5 : 0.55)
+  const [pickerValue, setPickerValue] = useState("")
+  const [dragOverBoard, setDragOverBoard] = useState(false)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState("")
+  const dragOriginRef = useRef<{ pointerX: number; pointerY: number; itemX: number; itemY: number }>({
+    pointerX: 0,
+    pointerY: 0,
+    itemX: 0,
+    itemY: 0,
+  })
+
+  const announce = (text: string) => {
+    setAnnouncement(text)
+    window.setTimeout(() => setAnnouncement(""), 1200)
+  }
+
+  const allComponents = catalogPackages.flatMap((pkg) =>
+    pkg.components.map((comp) => ({
+      key: `${pkg.packageId}:${comp.id}`,
+      packageId: pkg.packageId,
+      packageName: pkg.packageName,
+      componentId: comp.id,
+      componentName: comp.name,
+    })),
+  )
+
+  const handleAddSelected = () => {
+    const selected = allComponents.find((item) => item.key === pickerValue) ?? allComponents[0]
+    if (!selected || !onAddFreeItem) return
+    onAddFreeItem({
+      packageId: selected.packageId,
+      packageName: selected.packageName,
+      componentId: selected.componentId,
+      componentName: selected.componentName,
+    })
+  }
+
+  const artboardById = new Map(artboards.map((item) => [item.id, item]))
+  const modeTitle = mode === "states" ? "状态矩阵多画板" : mode === "resolutions" ? "多分辨率自适应矩阵" : "自由多组件拼板"
+
+  // Compute virtual free-canvas dimensions so scrollbars always cover all cards cleanly.
+  const freeCanvasWidth = mode === "free"
+    ? Math.max(1200, ...freeItems.map((item) => Math.round((item.x + item.width) * boardScale) + 240))
+    : 0
+  const freeCanvasHeight = mode === "free"
+    ? Math.max(780, ...freeItems.map((item) => Math.round((item.y + item.height) * boardScale) + 240))
+    : 0
+
+  return (
+    <div
+      className={`flex size-full flex-col bg-[#16181c] ${dragOverBoard ? "ring-2 ring-inset ring-sky-400" : ""}`}
+      onDragOver={(event) => {
+        if (mode !== "free") return
+        if (event.dataTransfer.types.includes(DRAG_COMPONENT_MIME)) {
+          event.preventDefault()
+          setDragOverBoard(true)
+        }
+      }}
+      onDragLeave={() => setDragOverBoard(false)}
+      onDrop={(event) => {
+        if (mode !== "free") return
+        setDragOverBoard(false)
+        const raw = event.dataTransfer.getData(DRAG_COMPONENT_MIME)
+        if (!raw || !onAddFreeItem) return
+        event.preventDefault()
+        try {
+          const parsed = JSON.parse(raw) as { packageId: string; packageName: string; componentId: string; componentName: string }
+          if (parsed.packageId && parsed.componentId) onAddFreeItem(parsed)
+        } catch {
+          // Ignore invalid drop payload.
+        }
+      }}
+    >
+      <div className="sr-only" aria-live="polite">{announcement}</div>
+
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card/60 px-3 py-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          <LayoutGrid className="size-3.5 text-blue-400" aria-hidden="true" />
+          <span className="font-medium text-foreground">{modeTitle}</span>
+          <Badge variant="outline" className="h-5 text-[10px]">
+            {mode === "free" ? freeItems.length : artboards.length} 个画板 · 单离屏上下文渲染
+          </Badge>
+
+          {mode === "free" && allComponents.length > 0 ? (
+            <div className="flex items-center gap-1">
+              <select
+                aria-label="选择要加入自由拼板的组件"
+                value={pickerValue || allComponents[0]!.key}
+                onChange={(e) => setPickerValue(e.target.value)}
+                className="h-7 max-w-48 truncate rounded-md border bg-background px-2 text-xs text-foreground"
+              >
+                {allComponents.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.packageName}/{item.componentName}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" size="sm" variant="secondary" className="h-7 px-2 text-xs" disabled={freeItems.length >= 16} onClick={handleAddSelected}>
+                <Plus className="size-3" />添加画板
+              </Button>
+              {freeItems.length > 1 && onAutoLayoutFreeItems ? (
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onAutoLayoutFreeItems}>
+                  <Sparkles className="size-3" />自动整齐排列
+                </Button>
+              ) : null}
+              {freeItems.length > 0 && onClearFreeItems ? (
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive" onClick={onClearFreeItems}>
+                  <Trash2 className="size-3" />清空
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Button type="button" variant="outline" size="icon" className="size-7" aria-label="缩小画板平铺" onClick={() => setBoardScale((s) => Math.max(0.25, Number((s - 0.1).toFixed(2))))}>
+            <ZoomOut className="size-3.5" />
+          </Button>
+          <span className="min-w-10 text-center text-[11px] text-muted-foreground">{Math.round(boardScale * 100)}%</span>
+          <Button type="button" variant="outline" size="icon" className="size-7" aria-label="放大画板平铺" onClick={() => setBoardScale((s) => Math.min(1.2, Number((s + 0.1).toFixed(2))))}>
+            <ZoomIn className="size-3.5" />
+          </Button>
+          <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={loading} onClick={onRefresh}>
+            <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />重绘
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto p-6">
+        {loading && (mode !== "free" || artboards.length === 0) ? (
+          <div className="grid h-full min-h-72 place-items-center">
+            <ViewerLoading
+              message={
+                mode === "states"
+                  ? "正在通过内置离屏渲染器依次生成各状态画板…"
+                  : mode === "resolutions"
+                    ? "正在生成多分辨率自适应画板…"
+                    : "正在依次渲染自由拼板中的多个组件…"
+              }
+            />
+          </div>
+        ) : error ? (
+          <div role="alert" className="grid h-full min-h-72 place-items-center text-center">
+            <div className="max-w-md space-y-3">
+              <p className="text-sm font-medium text-destructive">多画板渲染失败</p>
+              <p className="text-xs text-muted-foreground">{error}</p>
+              <Button type="button" size="sm" variant="outline" onClick={onRefresh}>重试</Button>
+            </div>
+          </div>
+        ) : mode === "free" ? (
+          freeItems.length === 0 ? (
+            <div className="grid h-full min-h-72 place-items-center text-center">
+              <div className="max-w-md space-y-3 text-xs text-muted-foreground">
+                <LayoutGrid className="mx-auto size-9 text-blue-400/80" aria-hidden="true" />
+                <p className="text-sm font-medium text-foreground">自由多组件拼板</p>
+                <p>从上方下拉框添加多个关联组件（如入口图标、主面板、二级弹窗、Toast），或直接从左侧「组件」列表拖拽组件到此画板，在同一张画布上并排核对视觉风格一致性。</p>
+                {allComponents.length > 0 ? (
+                  <Button type="button" size="sm" onClick={handleAddSelected}>
+                    <Plus className="size-3.5" />添加第一个组件画板
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div
+              className="relative rounded-xl border border-dashed border-white/10 bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px]"
+              style={{ width: freeCanvasWidth, height: freeCanvasHeight }}
+            >
+              {freeItems.map((item) => {
+                const captured = artboardById.get(item.id)
+                const cardWidth = Math.max(220, Math.round(item.width * boardScale))
+                const leftPx = Math.max(12, Math.round(item.x * boardScale))
+                const topPx = Math.max(12, Math.round(item.y * boardScale))
+                const isDragging = draggingId === item.id
+
+                return (
+                  <div
+                    key={item.id}
+                    style={{ left: leftPx, top: topPx, width: cardWidth }}
+                    className={`group absolute flex flex-col overflow-hidden rounded-xl border bg-[#202226] shadow-xl transition-colors ${isDragging ? "z-30 border-sky-400 ring-2 ring-sky-400/40" : "z-10 border-white/15 hover:border-sky-400/70"}`}
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-card/95 px-2.5 py-1.5 text-xs">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`拖动 ${item.packageName}/${item.componentName} 画板。聚焦后方向键可移动。`}
+                          style={{ touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
+                          className={`grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+                          onPointerDown={(event) => {
+                            if (event.button !== 0) return
+                            dragOriginRef.current = {
+                              pointerX: event.clientX,
+                              pointerY: event.clientY,
+                              itemX: item.x,
+                              itemY: item.y,
+                            }
+                            event.currentTarget.setPointerCapture(event.pointerId)
+                            setDraggingId(item.id)
+                          }}
+                          onPointerMove={(event) => {
+                            if (!event.currentTarget.hasPointerCapture(event.pointerId) || !onMoveFreeItem) return
+                            const dx = (event.clientX - dragOriginRef.current.pointerX) / boardScale
+                            const dy = (event.clientY - dragOriginRef.current.pointerY) / boardScale
+                            onMoveFreeItem(item.id, Math.max(0, Math.round(dragOriginRef.current.itemX + dx)), Math.max(0, Math.round(dragOriginRef.current.itemY + dy)))
+                          }}
+                          onLostPointerCapture={() => setDraggingId(null)}
+                          onKeyDown={(event) => {
+                            if (!onMoveFreeItem || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return
+                            event.preventDefault()
+                            const step = event.shiftKey ? 80 : 24
+                            const nx = Math.max(0, item.x + (event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0))
+                            const ny = Math.max(0, item.y + (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0))
+                            onMoveFreeItem(item.id, nx, ny)
+                            announce(`${item.componentName} 画板已移动`)
+                          }}
+                        >
+                          <GripHorizontal className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <span className="truncate font-medium">{item.packageName}/{item.componentName}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {captured ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-6 px-2 text-[10px]"
+                            onClick={() => onActivateArtboard(captured)}
+                          >
+                            <MousePointerClick className="size-3" />编辑
+                          </Button>
+                        ) : null}
+                        {onRemoveFreeItem ? (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-6 text-muted-foreground hover:text-destructive"
+                            aria-label={`移除画板 ${item.componentName}`}
+                            onClick={() => onRemoveFreeItem(item.id)}
+                          >
+                            <X className="size-3" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (captured) onActivateArtboard(captured)
+                      }}
+                      className="block w-full overflow-hidden bg-[#202226] text-left"
+                    >
+                      {captured ? (
+                        <img src={captured.dataUrl} alt={captured.label} className="block h-auto w-full object-contain" />
+                      ) : (
+                        <div className="grid h-36 place-items-center text-[11px] text-muted-foreground">
+                          {loading ? "渲染中…" : "点击「重绘」加载快照"}
+                        </div>
+                      )}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )
+        ) : artboards.length === 0 ? (
+          <div className="grid h-full min-h-72 place-items-center text-center text-xs text-muted-foreground">
+            {mode === "states"
+              ? "当前组件没有包含多个页面的 Controller。请切换到包含状态的组件，或使用「多分辨率」/「自由拼板」查看。"
+              : "请先在左侧选择一个组件即可生成多分辨率画板。"}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-start gap-6">
+            {artboards.map((board) => (
+              <div
+                key={board.id}
+                className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#202226] shadow-xl transition-colors hover:border-sky-400/70"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-card/90 px-3 py-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="truncate font-medium">{board.label}</span>
+                    <span className="ml-2 text-[11px] text-muted-foreground">{board.width}×{board.height}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-6 px-2 text-[10px] opacity-85 group-hover:opacity-100"
+                    onClick={() => onActivateArtboard(board)}
+                  >
+                    <MousePointerClick className="size-3" />切入实时交互
+                  </Button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onActivateArtboard(board)}
+                  className="block overflow-hidden bg-[#202226] text-left"
+                  style={{ width: Math.max(220, Math.round(board.width * boardScale)) }}
+                >
+                  <img
+                    src={board.dataUrl}
+                    alt={board.label}
+                    className="block h-auto w-full object-contain"
+                  />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
