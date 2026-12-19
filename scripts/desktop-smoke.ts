@@ -1,0 +1,77 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { createRequire } from "node:module"
+import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { Document, GraphType } from "@openfairygui/core"
+import { NodeIO } from "@openfairygui/core/node"
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const args = process.argv.slice(2)
+const exeIndex = args.indexOf("--exe")
+const packagedExe = exeIndex !== -1 && args[exeIndex + 1] ? path.resolve(args[exeIndex + 1]!) : null
+
+const tempRoot = await mkdtemp(path.join(os.tmpdir(), "fairygui-desktop-smoke-"))
+const projectDir = path.join(tempRoot, "SmokeProject")
+const dataDir = path.join(tempRoot, "maker-data")
+
+try {
+  const document = new Document()
+  document.getRoot().setProjectId("desktop-smoke-test")
+  const pkg = document.createPackage("Main").setId("MAIN0001")
+  const panel = document.createComponent("SmokePanel").setId("SMOK0001").setExported(true).setSize(320, 180)
+  const bg = document.createGGraph("bg").setId("n0").setSize(320, 180).setGraphType(GraphType.Rect).setFillColor("#2563ebff")
+  panel.addChild(bg)
+  pkg.addResource(panel)
+  await mkdir(projectDir, { recursive: true })
+  await new NodeIO().writeProject(document, path.join(projectDir, "SmokeProject.fairy"))
+
+  const require = createRequire(import.meta.url)
+  const electronExe = require("electron") as unknown as string
+  const executable = packagedExe ?? electronExe
+  const spawnArgs = packagedExe
+    ? ["--desktop-smoke", "--smoke-project", projectDir]
+    : [path.join(root, "dist-desktop/main.mjs"), "--desktop-smoke", "--smoke-project", projectDir]
+
+  const result = spawnSync(executable, spawnArgs, {
+    cwd: root,
+    env: {
+      ...process.env,
+      FAIRYGUI_MAKER_DATA_DIR: dataDir,
+      FAIRYGUI_MAKER_DESKTOP_SMOKE: "1",
+    },
+    encoding: "utf-8",
+    timeout: 90_000,
+    shell: false,
+  })
+
+  if (result.stdout) process.stdout.write(result.stdout)
+  if (result.stderr) process.stderr.write(result.stderr)
+  assert.equal(result.status, 0, `Desktop smoke exited with code ${result.status}`)
+
+  const match = /DESKTOP_SMOKE_RESULT=(\{[^\r\n]+\})/.exec(result.stdout ?? "")
+  assert.ok(match, "Missing DESKTOP_SMOKE_RESULT JSON in stdout")
+  const report = JSON.parse(match[1]!) as {
+    ok: boolean
+    bridgeCheck: boolean
+    sharpBytes: number
+    resvgBytes: number
+    desktopEnabled: boolean
+    openedProjectName: string | null
+    headlessPngBytes: number
+    multiArtboardCount: number
+  }
+  assert.equal(report.ok, true, JSON.stringify(report))
+  assert.equal(report.bridgeCheck, true)
+  assert.equal(report.desktopEnabled, true)
+  assert.equal(report.openedProjectName, "SmokeProject")
+  assert.ok(report.sharpBytes > 0, "sharp native module must encode PNG")
+  assert.ok(report.resvgBytes > 0, "@resvg/resvg-js native module must render PNG")
+  assert.ok(report.headlessPngBytes > 0, "Electron hidden BrowserWindow must render FairyGUI component and return PNG")
+  assert.equal(report.multiArtboardCount, 2, "Multi-artboard capture must return 2 PNG boards")
+  console.log(`\n[PASS] Desktop smoke verified (${packagedExe ? "packaged exe" : "dev electron"}): headless LayaAir PNG = ${report.headlessPngBytes} bytes, multi-artboards = ${report.multiArtboardCount}`)
+} finally {
+  await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined)
+}

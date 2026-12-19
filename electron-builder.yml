@@ -1,0 +1,58 @@
+appId: ai.openfairygui.fairygui-maker
+productName: FairyGUI Maker
+copyright: Copyright © OpenFairyGUI Contributors
+directories:
+  output: release
+asar: true
+asarUnpack:
+  - "**/node_modules/sharp/**"
+  - "**/node_modules/@img/**"
+  - "**/node_modules/@resvg/**"
+files:
+  - dist/web/**
+  - dist/server/**
+  - dist-desktop/**
+  - package.json
+  - LICENSE
+  - THIRD_PARTY_NOTICES.md
+  - vendor-runtime.lock.json
+  - .agents/skills/**
+  - node_modules/**
+  - "!node_modules/playwright-core/**"
+  - "!node_modules/.cache/**"
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+portable:
+  artifactName: "${productName}-${version}-${arch}-portable.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: "${productName}-${version}-${arch}-setup.${ext}"
+mac:
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+dmg:
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+publish:
+  provider: github
+  owner: OpenFairyGUI
+  repo: FairyGUI-Maker
+  releaseType: release

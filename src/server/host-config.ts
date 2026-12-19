@@ -3,7 +3,18 @@ import { fileURLToPath } from "node:url"
 import pino from "pino"
 
 const require = createRequire(import.meta.url)
-export const { version: PACKAGE_VERSION } = require("../../package.json") as { version: string }
+function readPackageVersion(): string {
+  for (const candidate of ["../../package.json", "../package.json"]) {
+    try {
+      const pkg = require(candidate) as { version?: string }
+      if (typeof pkg?.version === "string" && pkg.version) return pkg.version
+    } catch {
+      // Try next relative package.json location (src/server, dist/server, dist-desktop).
+    }
+  }
+  return "0.0.0"
+}
+export const PACKAGE_VERSION = readPackageVersion()
 export const WEB_DIST = fileURLToPath(new URL("../../dist/web", import.meta.url))
 export const MAX_MCP_SESSIONS = 32
 export const MCP_SESSION_IDLE_TTL_MS = 30 * 60_000

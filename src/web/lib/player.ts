@@ -106,5 +106,11 @@ export async function startPlayerRenderer(artifact: ArtifactManifest, iframe: HT
     (state) => client?.accept(state),
   )
   client = createRenderSessionClient(delivery.session, onState, signal)
-  return { client, renderSessionId: delivery.renderSessionId, stop: () => { delivery.stop(); frame.destroy() } }
+  return {
+    client,
+    renderSessionId: delivery.renderSessionId,
+    setPickMode: (enabled: boolean) => frame.setPickMode(enabled),
+    setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => frame.setPickHandler(handler),
+    stop: () => { delivery.stop(); frame.destroy() },
+  }
 }

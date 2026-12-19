@@ -1,5 +1,8 @@
 node_modules/
 dist/
+dist-desktop/
+release/
+.desktop-staging/
 coverage/
 test-results/
 .maker-path-test-*/
