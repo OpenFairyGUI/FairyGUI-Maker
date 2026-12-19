@@ -173,7 +173,9 @@ export function registerApi(
     .get("/api/sessions", (c) => {
       const { mcpSessions, backendSessions, backendActivity } = readState()
       return c.json({
-        mcp: [...mcpSessions.values()].map(({ id, createdAt, lastActivityAt, lastError, activeRequests }) => ({ id, createdAt, lastActivityAt, lastError, activeRequests })),
+        mcp: [...mcpSessions.values()].map(({ id, createdAt, lastActivityAt, lastError, activeRequests, clientName, clientVersion, internalCli }) => ({
+          id, createdAt, lastActivityAt, lastError, activeRequests, clientName, clientVersion, internalCli,
+        })),
         projects: [...backendSessions.values()].map(publicBackendSession),
         activity: [...backendActivity].reverse(),
       })

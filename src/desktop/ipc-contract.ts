@@ -1,9 +1,17 @@
+import type {
+  AgentProviderId,
+  AgentSkillTargetId,
+  ExternalCliEngineId,
+  McpClientCategory,
+  McpClientId,
+} from "../agent-catalog"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type {
   AgentApprovalDecision,
   AgentAttachment,
+  AgentConnectionTestResult,
   AgentContextRef,
-  AgentProviderId,
+  AgentProviderModelsResult,
   AgentStreamEvent,
   ChatThread,
   ChatThreadSummary,
@@ -17,21 +25,24 @@ import type {
   PatchDisplayNodeResult,
   RecentDesktopProject,
 } from "../server/desktop-projects"
-import type { ExternalCliEngineId, ExternalCliEngineStatus } from "../server/external-cli-engine"
+import type { ExternalCliEngineStatus } from "../server/external-cli-engine"
 import type { GameExportProfile, GameExportResult, GameExportTarget } from "../server/export-game"
 import type { ProjectUiSpec, SaveProjectUiSpecInput } from "../server/project-spec"
 import type { SliceImportApplyResult, SliceImportPreviewResult } from "../server/slice-import"
 import type { UpdateCheckResult } from "./updater"
 
-export type McpClientId = "claude" | "codex" | "cursor"
+export type { AgentSkillTargetId, McpClientCategory, McpClientId }
 
 export type McpClientStatus = {
   id: McpClientId
   name: string
+  category: McpClientCategory
+  transportNote: string
   configPath: string
   detected: boolean
   configured: boolean
   endpointMatches: boolean
+  tokenMatches: boolean
   previewSnippet: string
 }
 
@@ -46,10 +57,50 @@ export type McpInstallResult = {
   error: string
 }
 
+export type McpUninstallResult = {
+  ok: true
+  clientId: McpClientId
+  configPath: string
+  removed: boolean
+  message: string
+} | {
+  ok: false
+  clientId: McpClientId
+  error: string
+}
+
+export type McpSyncAllResult = {
+  updated: McpClientId[]
+  failed: Array<{ clientId: McpClientId; error: string }>
+  message: string
+}
+
+export type AgentSkillTargetStatus = {
+  id: AgentSkillTargetId
+  name: string
+  description: string
+  targetDir: string
+  detected: boolean
+  installed: boolean
+  upToDate: boolean
+}
+
+export type AgentSkillInstallResult = {
+  ok: true
+  targetId: AgentSkillTargetId
+  targetDir: string
+  message: string
+} | {
+  ok: false
+  targetId: AgentSkillTargetId
+  error: string
+}
+
 export type DesktopHostInfo = {
   origin: string
   mcpEndpoint: string
   token: string
+  tokenPersistent: boolean
   dataDir: string
 }
 
@@ -89,6 +140,22 @@ export type DesktopSendChatTurnInput = {
   model: string
   baseUrl?: string
   visionEnabled: boolean
+  cliExecutable?: string
+  cliModel?: string
+}
+
+export type DesktopTestAgentConnectionInput = {
+  provider: AgentProviderId
+  model: string
+  baseUrl?: string
+  visionEnabled: boolean
+  apiKeyOverride?: string
+}
+
+export type DesktopListProviderModelsInput = {
+  provider: AgentProviderId
+  baseUrl?: string
+  apiKeyOverride?: string
 }
 
 export type DesktopRollbackTurnResult =
@@ -142,9 +209,15 @@ export type MakerDesktopApi = {
   setProjectAutoSave(projectPath: string, enabled: boolean): Promise<string[]>
   getMcpClients(): Promise<McpClientStatus[]>
   installMcpClient(clientId: McpClientId): Promise<McpInstallResult>
+  uninstallMcpClient(clientId: McpClientId): Promise<McpUninstallResult>
+  syncMcpClients(): Promise<McpSyncAllResult>
+  getAgentSkills(): Promise<AgentSkillTargetStatus[]>
+  installAgentSkill(targetId: AgentSkillTargetId): Promise<AgentSkillInstallResult>
   getSecretStatus(key: string): Promise<boolean>
   setSecret(key: string, value: string): Promise<void>
   deleteSecret(key: string): Promise<void>
+  testAgentConnection(input: DesktopTestAgentConnectionInput): Promise<AgentConnectionTestResult>
+  listProviderModels(input: DesktopListProviderModelsInput): Promise<AgentProviderModelsResult>
   captureArtboards(input: CaptureArtboardsInput): Promise<CaptureArtboardsResult>
   listChatThreads(projectPath: string): Promise<ChatThreadSummary[]>
   getChatThread(projectPath: string, threadId: string): Promise<ChatThread | null>
@@ -160,7 +233,7 @@ export type MakerDesktopApi = {
   generateProjectSpecDraft(sessionId: string, projectPath: string): Promise<ProjectUiSpec>
   listCheckpoints(projectPath: string, threadId?: string): Promise<TurnCheckpointMeta[]>
   rollbackTurn(input: { sessionId: string; projectPath: string; checkpointId: string }): Promise<DesktopRollbackTurnResult>
-  detectExternalClis(): Promise<ExternalCliEngineStatus[]>
+  detectExternalClis(customCommands?: Partial<Record<ExternalCliEngineId, string>>): Promise<ExternalCliEngineStatus[]>
   getAppVersion(): Promise<string>
   checkForUpdates(feedUrl?: string): Promise<UpdateCheckResult>
   openExternalUrl(url: string): Promise<void>

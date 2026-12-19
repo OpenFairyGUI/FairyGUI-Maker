@@ -1,15 +1,33 @@
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import { access } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron"
 
+import {
+  getAgentProviderPreset,
+  isExternalCliEngineId,
+  type AgentSkillTargetId,
+  type ExternalCliEngineId,
+} from "../agent-catalog"
 import type { AgentApprovalDecision } from "../server/agent-runner"
 import { COOKIE_NAME } from "../server/auth"
 import { startMakerHost } from "../server/host"
 import { createElectronHeadlessLauncher } from "./electron-headless"
-import type { DesktopSendChatTurnInput, McpClientId } from "./ipc-contract"
-import { inspectMcpClients, installMcpClientConfig } from "./mcp-installer"
+import type {
+  DesktopListProviderModelsInput,
+  DesktopSendChatTurnInput,
+  DesktopTestAgentConnectionInput,
+  McpClientId,
+} from "./ipc-contract"
+import {
+  inspectAgentSkills,
+  inspectMcpClients,
+  installAgentSkill,
+  installMcpClientConfig,
+  syncConfiguredMcpClients,
+  uninstallMcpClientConfig,
+} from "./mcp-installer"
 import { DesktopSecretStore } from "./secret-store"
 import { checkForDesktopUpdates } from "./updater"
 
@@ -114,13 +132,19 @@ async function createMainWindow(origin: string, token: string): Promise<BrowserW
   return win
 }
 
-function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: string, secretStore: DesktopSecretStore) {
+function registerIpc(
+  host: Awaited<ReturnType<typeof startMakerHost>>,
+  dataDir: string,
+  secretStore: DesktopSecretStore,
+  tokenPersistent: boolean,
+) {
   const getWindow = () => mainWindow ?? BrowserWindow.getFocusedWindow() ?? undefined
 
   ipcMain.handle("maker:get-host-info", () => ({
     origin: host.origin,
     mcpEndpoint: `${host.origin}/mcp`,
     token: host.token,
+    tokenPersistent,
     dataDir,
   }))
 
@@ -174,9 +198,37 @@ function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: 
   ipcMain.handle("maker:install-mcp-client", (_event, clientId: McpClientId) =>
     installMcpClientConfig(clientId, { mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
   )
+  ipcMain.handle("maker:uninstall-mcp-client", (_event, clientId: McpClientId) =>
+    uninstallMcpClientConfig(clientId, { mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
+  )
+  ipcMain.handle("maker:sync-mcp-clients", () =>
+    syncConfiguredMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
+  )
+  ipcMain.handle("maker:get-agent-skills", () => inspectAgentSkills())
+  ipcMain.handle("maker:install-agent-skill", (_event, targetId: AgentSkillTargetId) => installAgentSkill(targetId))
   ipcMain.handle("maker:get-secret-status", (_event, key: string) => secretStore.has(key))
   ipcMain.handle("maker:set-secret", (_event, input: { key: string; value: string }) => secretStore.set(input.key, input.value))
   ipcMain.handle("maker:delete-secret", (_event, key: string) => secretStore.delete(key))
+  ipcMain.handle("maker:test-agent-connection", async (_event, input: DesktopTestAgentConnectionInput) => {
+    const storedKey = secretStore.get(`byok.${input.provider}.apiKey`) ?? ""
+    const apiKey = input.apiKeyOverride?.trim() || storedKey
+    return await host.desktop.agent.testConnection({
+      provider: input.provider,
+      model: input.model,
+      apiKey,
+      baseUrl: input.baseUrl,
+      visionEnabled: input.visionEnabled,
+    })
+  })
+  ipcMain.handle("maker:list-provider-models", async (_event, input: DesktopListProviderModelsInput) => {
+    const storedKey = secretStore.get(`byok.${input.provider}.apiKey`) ?? ""
+    const apiKey = input.apiKeyOverride?.trim() || storedKey
+    return await host.desktop.agent.listProviderModels({
+      provider: input.provider,
+      baseUrl: input.baseUrl,
+      apiKey,
+    })
+  })
 
   ipcMain.handle("maker:capture-artboards", (_event, input) => host.desktop.captureArtboards(input))
   ipcMain.handle("maker:chat-list-threads", (_event, projectPath: string) => host.desktop.agent.listThreads(projectPath))
@@ -188,8 +240,7 @@ function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: 
   )
   ipcMain.handle("maker:chat-abort-turn", (_event, threadId: string) => {
     host.desktop.agent.abortTurn(threadId)
-    host.desktop.abortExternalCliTurn("claude-cli", threadId)
-    host.desktop.abortExternalCliTurn("codex-cli", threadId)
+    host.desktop.abortAllExternalCliTurns(threadId)
   })
   ipcMain.handle("maker:chat-resolve-approval", (_event, input: { approvalRequestId: string; decision: AgentApprovalDecision }) =>
     host.desktop.agent.resolveApproval(input.approvalRequestId, input.decision),
@@ -201,7 +252,7 @@ function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: 
       }
     }
 
-    if (input.engine === "claude-cli" || input.engine === "codex-cli") {
+    if (isExternalCliEngineId(input.engine)) {
       return await host.desktop.runExternalCliTurn(
         input.engine,
         {
@@ -214,6 +265,8 @@ function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: 
           prompt: input.prompt,
           contextRef: input.contextRef,
           attachments: input.attachments,
+          cliExecutable: input.cliExecutable,
+          cliModel: input.cliModel,
           modelConfig: {
             provider: input.provider,
             model: input.model,
@@ -226,9 +279,10 @@ function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: 
       )
     }
 
-    const apiKey = secretStore.get(`byok.${input.provider}.apiKey`)
-    if (!apiKey) {
-      throw new Error(`尚未配置 ${input.provider} 的 API Key，请先点击右上角「模型设置」填入密钥。`)
+    const preset = getAgentProviderPreset(input.provider)
+    const apiKey = secretStore.get(`byok.${input.provider}.apiKey`) ?? ""
+    if (preset.requiresApiKey && !apiKey) {
+      throw new Error(`尚未配置 ${preset.name} 的 API Key，请先点击右上角「模型设置」填入密钥。`)
     }
     return await host.desktop.agent.runTurn(
       {
@@ -264,7 +318,9 @@ function registerIpc(host: Awaited<ReturnType<typeof startMakerHost>>, dataDir: 
     host.desktop.listCheckpoints(input.projectPath, input.threadId),
   )
   ipcMain.handle("maker:rollback-turn", (_event, input) => host.desktop.rollbackTurn(input))
-  ipcMain.handle("maker:detect-external-clis", () => host.desktop.detectExternalClis())
+  ipcMain.handle("maker:detect-external-clis", (_event, customCommands?: Partial<Record<ExternalCliEngineId, string>>) =>
+    host.desktop.detectExternalClis(customCommands),
+  )
   ipcMain.handle("maker:get-app-version", () => app.getVersion())
   ipcMain.handle("maker:check-for-updates", (_event, feedUrl?: string) =>
     checkForDesktopUpdates({ currentVersion: app.getVersion(), feedUrl }),
@@ -380,8 +436,28 @@ async function bootstrap() {
   const secretStore = new DesktopSecretStore(dataDir)
   await secretStore.init()
 
+  let desktopMcpToken = process.env.FAIRYGUI_MAKER_TOKEN
+  let tokenPersistent = Boolean(desktopMcpToken)
+  if (!desktopMcpToken && !SMOKE_MODE) {
+    try {
+      const savedToken = secretStore.get("host.mcpToken")
+      if (savedToken && savedToken.length >= 24 && savedToken !== process.env.FAIRYGUI_MAKER_APPROVAL_TOKEN) {
+        desktopMcpToken = savedToken
+        tokenPersistent = true
+      } else {
+        const generated = randomBytes(24).toString("base64url")
+        await secretStore.set("host.mcpToken", generated)
+        desktopMcpToken = generated
+        tokenPersistent = true
+      }
+    } catch {
+      tokenPersistent = false
+    }
+  }
+
   const host = await startHostWithFallback({
     port: SMOKE_MODE ? 0 : PREFERRED_PORT,
+    token: desktopMcpToken,
     dataDir,
     webDist,
     desktopMode: true,
@@ -390,7 +466,7 @@ async function bootstrap() {
     },
   })
   activeHost = host
-  registerIpc(host, dataDir, secretStore)
+  registerIpc(host, dataDir, secretStore, tokenPersistent)
   mainWindow = await createMainWindow(host.origin, host.token)
 
   if (SMOKE_MODE) {

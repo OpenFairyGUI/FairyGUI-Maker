@@ -10,6 +10,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
+import { EXTERNAL_CLI_CATALOG } from "../agent-catalog"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import { ImportDraftStore } from "../design-import/draft-store"
 import { UploadError } from "../upload"
@@ -387,24 +388,19 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     createTurnCheckpoint,
     getSessionRevision,
   })
-  const externalCliEngines: Record<ExternalCliEngineId, ExternalCliAgentEngine> = {
-    "claude-cli": new ExternalCliAgentEngine("claude-cli", {
-      dataDir,
-      getMcpEndpoint: () => ({ url: `${origin}/mcp`, token }),
-      threadStore: desktopAgent,
-      createCheckpoint: createTurnCheckpoint,
-      getCurrentRevision: getSessionRevision,
-      spawner: options.externalCliSpawner,
-    }),
-    "codex-cli": new ExternalCliAgentEngine("codex-cli", {
-      dataDir,
-      getMcpEndpoint: () => ({ url: `${origin}/mcp`, token }),
-      threadStore: desktopAgent,
-      createCheckpoint: createTurnCheckpoint,
-      getCurrentRevision: getSessionRevision,
-      spawner: options.externalCliSpawner,
-    }),
-  }
+  const externalCliEngines = Object.fromEntries(
+    EXTERNAL_CLI_CATALOG.map((item) => [
+      item.id,
+      new ExternalCliAgentEngine(item.id, {
+        dataDir,
+        getMcpEndpoint: () => ({ url: `${origin}/mcp`, token }),
+        threadStore: desktopAgent,
+        createCheckpoint: createTurnCheckpoint,
+        getCurrentRevision: getSessionRevision,
+        spawner: options.externalCliSpawner,
+      }),
+    ]),
+  ) as Record<ExternalCliEngineId, ExternalCliAgentEngine>
 
   const previewProjectId = (draftId: string) => `project_${draftId.slice("draft_".length)}`
   const draftPreviewGenerations = new Map<string, string>()
@@ -515,6 +511,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     httpServer = serve({ fetch: app.fetch, hostname: host, port: parsed.port }, resolve)
     httpServer.once("error", reject)
   })
+  // External MCP Agents often pause >5s between tool calls while reasoning; raise keep-alive above Node's 5s default to prevent ECONNRESET races.
+  if ("keepAliveTimeout" in httpServer) httpServer.keepAliveTimeout = 65_000
+  if ("headersTimeout" in httpServer) httpServer.headersTimeout = 66_000
   origin = `http://${host}:${address.port}`
   artifactStore.setOrigin(origin)
   allowedHosts = new Set([`${host}:${address.port}`, `localhost:${address.port}`])
@@ -595,7 +594,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         const thread = await desktopAgent.truncateThreadBeforeMessage(input.projectPath, result.threadId, result.turnMessageId)
         return { ...result, thread }
       },
-      detectExternalClis: () => detectExternalCliEngines(),
+      detectExternalClis: (customCommands?: Partial<Record<ExternalCliEngineId, string>>) => detectExternalCliEngines(customCommands),
       runExternalCliTurn: async (
         engineId: ExternalCliEngineId,
         input: Parameters<ExternalCliAgentEngine["runTurn"]>[0],
@@ -605,6 +604,11 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         return externalCliEngines[engineId].runTurn({ ...input, uiSpecMarkdown }, sink)
       },
       abortExternalCliTurn: (engineId: ExternalCliEngineId, threadId: string) => externalCliEngines[engineId].abortTurn(threadId),
+      abortAllExternalCliTurns: (threadId: string) => {
+        for (const engine of Object.values(externalCliEngines)) {
+          engine.abortTurn(threadId)
+        }
+      },
       agent: desktopAgent,
     },
     async close() {
@@ -618,6 +622,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       await Promise.all([artifactStore.close(), importDraftStore.close()])
       renderBroker.close()
       await Promise.allSettled([...mcpSessions.values()].map((record) => record.server.close()))
+      if ("closeIdleConnections" in httpServer && typeof httpServer.closeIdleConnections === "function") {
+        httpServer.closeIdleConnections()
+      }
       await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()))
     },
   }

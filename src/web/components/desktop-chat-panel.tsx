@@ -23,6 +23,7 @@ import { loadByokPreferences } from "@/components/desktop-dialogs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { getDesktopApi } from "@/lib/desktop-bridge"
+import { getAgentProviderPreset, getExternalCliMeta, isExternalCliEngineId } from "../../agent-catalog"
 import type {
   AgentApprovalDecision,
   AgentAttachment,
@@ -52,11 +53,21 @@ type PendingAgentApproval = {
   sessionEligible: boolean
 }
 
+type ExternalPendingApproval = {
+  approvalRequestId: string
+  operation: string
+  revision: number
+  canonicalProjectPath: string
+  sessionEligible: boolean
+}
+
 export function DesktopChatPanel({
   summary,
   contextRef,
   onClearContext,
   externalBusy,
+  externalPendingApprovals = [],
+  onDecideExternalApproval,
   injectedAttachment,
   onConsumeInjectedAttachment,
   injectedPrompt,
@@ -72,6 +83,8 @@ export function DesktopChatPanel({
   contextRef: AgentContextRef | null
   onClearContext: () => void
   externalBusy: boolean
+  externalPendingApprovals?: ExternalPendingApproval[]
+  onDecideExternalApproval?: (approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke") => Promise<void>
   injectedAttachment: AgentAttachment | null
   onConsumeInjectedAttachment: () => void
   injectedPrompt?: { id: string; text: string; autoSend?: boolean } | null
@@ -100,6 +113,7 @@ export function DesktopChatPanel({
   const [rollingBackId, setRollingBackId] = useState("")
 
   const prefs = loadByokPreferences()
+  const activeProviderPreset = getAgentProviderPreset(prefs.provider)
   const isStreaming = Boolean(streamingMessage)
 
   const refreshThreads = async () => {
@@ -223,10 +237,16 @@ export function DesktopChatPanel({
     if (!text || isStreaming || externalBusy) return
     const currentPrefs = loadByokPreferences()
     if (currentPrefs.engine === "builtin-api") {
+      const preset = getAgentProviderPreset(currentPrefs.provider)
       const hasKey = await desktop.getSecretStatus(`byok.${currentPrefs.provider}.apiKey`)
       setByokHasKey(hasKey)
-      if (!hasKey) {
-        setChatError(`请先在「模型设置」中配置 ${currentPrefs.provider} 的 API Key。`)
+      if (preset.requiresApiKey && !hasKey) {
+        setChatError(`请先在「模型设置」中配置 ${preset.name} 的 API Key。`)
+        onOpenSettings()
+        return
+      }
+      if (preset.sdk === "openai-compatible" && !currentPrefs.baseUrl.trim() && !preset.defaultBaseUrl) {
+        setChatError(`请先在「模型设置」中配置 ${preset.name} 的 Base URL。`)
         onOpenSettings()
         return
       }
@@ -252,6 +272,7 @@ export function DesktopChatPanel({
       : { threadId: "", projectPath: summary.session.canonicalProjectPath, title: text.slice(0, 42), updatedAt: optimisticUser.createdAt, messageCount: 1, messages: [optimisticUser] })
 
     try {
+      const cliProfile = isExternalCliEngineId(currentPrefs.engine) ? currentPrefs.cliProfiles[currentPrefs.engine] : undefined
       const updated = await desktop.sendChatTurn({
         threadId: activeThread?.threadId || undefined,
         engine: currentPrefs.engine,
@@ -267,6 +288,8 @@ export function DesktopChatPanel({
         model: currentPrefs.model,
         baseUrl: currentPrefs.baseUrl || undefined,
         visionEnabled: currentPrefs.visionEnabled,
+        cliExecutable: cliProfile?.command?.trim() || undefined,
+        cliModel: cliProfile?.model?.trim() || undefined,
       })
       setActiveThread(updated)
       await refreshThreads()
@@ -381,9 +404,11 @@ export function DesktopChatPanel({
             className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
             title="配置 BYOK 模型或外部 CLI 引擎"
           >
-            <span className={`size-1.5 rounded-full ${prefs.engine !== "builtin-api" || byokHasKey ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
-            <span className="max-w-20 truncate">
-              {prefs.engine === "claude-cli" ? "Claude CLI" : prefs.engine === "codex-cli" ? "Codex CLI" : (prefs.model || prefs.provider)}
+            <span className={`size-1.5 rounded-full ${prefs.engine !== "builtin-api" || !activeProviderPreset.requiresApiKey || byokHasKey ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
+            <span className="max-w-24 truncate">
+              {isExternalCliEngineId(prefs.engine)
+                ? getExternalCliMeta(prefs.engine).shortName
+                : (prefs.model || activeProviderPreset.shortName)}
             </span>
             <Settings className="size-3" aria-hidden="true" />
           </button>
@@ -463,6 +488,34 @@ export function DesktopChatPanel({
             </div>
           </div>
         ) : null}
+
+        {/* Inline Save Approval Cards for External CLI / External MCP Save Grants */}
+        {onDecideExternalApproval
+          ? externalPendingApprovals
+            .filter((item) => item.approvalRequestId !== pendingApproval?.approvalRequestId)
+            .map((req) => (
+              <div key={req.approvalRequestId} role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+                <p className="font-semibold text-amber-200">外部 Agent 请求写入工程磁盘</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  操作：{req.operation} · revision {req.revision}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{req.canonicalProjectPath}</p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <Button type="button" size="sm" className="h-7 px-2.5 text-[11px]" onClick={() => void onDecideExternalApproval(req.approvalRequestId, "approve")}>
+                    批准一次
+                  </Button>
+                  {req.sessionEligible ? (
+                    <Button type="button" size="sm" variant="secondary" className="h-7 px-2 text-[11px]" onClick={() => void onDecideExternalApproval(req.approvalRequestId, "approve-session")}>
+                      本会话连续保存
+                    </Button>
+                  ) : null}
+                  <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => void onDecideExternalApproval(req.approvalRequestId, "reject")}>
+                    拒绝
+                  </Button>
+                </div>
+              </div>
+            ))
+          : null}
 
         {chatNotice ? (
           <div role="status" className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2 text-xs text-emerald-200">
@@ -609,7 +662,13 @@ function ChatBubble({
       <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
         <div className="flex min-w-0 items-center gap-1.5">
           {isUser ? <User className="size-3" aria-hidden="true" /> : <Bot className="size-3 text-blue-400" aria-hidden="true" />}
-          <span>{isUser ? "你" : message.engineId === "claude-cli" ? "Claude CLI" : message.engineId === "codex-cli" ? "Codex CLI" : "FairyGUI 助手"}</span>
+          <span>
+            {isUser
+              ? "你"
+              : (message.engineId && isExternalCliEngineId(message.engineId)
+                ? getExternalCliMeta(message.engineId).shortName
+                : "FairyGUI 助手")}
+          </span>
           {message.contextRef ? (
             <Badge variant="outline" className="h-4 px-1 text-[10px]">
               @{message.contextRef.componentName}{message.contextRef.nodeName ? `/${message.contextRef.nodeName}` : ""}

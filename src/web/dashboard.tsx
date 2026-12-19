@@ -320,7 +320,9 @@ function SessionTable({ data }: { data: Awaited<ReturnType<typeof getSessions>> 
     ...(data?.mcp ?? []).map((session) => ({
       id: session.id ?? "initializing",
       kind: "MCP" as const,
-      name: session.id ?? "Initializing",
+      name: session.clientName
+        ? `${session.clientName}${session.clientVersion ? ` ${session.clientVersion}` : ""}`
+        : (session.id ?? "Initializing"),
       state: session.lastError ?? (session.activeRequests ? "Running" : "Connected"),
       activity: formatTime(session.lastActivityAt),
     })),

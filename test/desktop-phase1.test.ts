@@ -187,16 +187,20 @@ test("mcp-installer configures Claude Code, Codex, and Cursor without clobbering
 
     const cfg = { mcpEndpoint: "http://127.0.0.1:3847/mcp", token: "desktop-test-token-1234567890", homeDir }
     const before = await inspectMcpClients(cfg)
-    assert.equal(before.length, 3)
+    assert.ok(before.length >= 9)
     assert.equal(before.every((item) => !item.configured), true)
 
-    for (const id of ["claude", "codex", "cursor"] as const) {
+    const targetIds = ["claude", "codex", "cursor"] as const
+    for (const id of targetIds) {
       const installed = await installMcpClientConfig(id, cfg)
       assert.equal(installed.ok, true, JSON.stringify(installed))
     }
 
     const after = await inspectMcpClients(cfg)
-    assert.equal(after.every((item) => item.configured && item.endpointMatches), true)
+    for (const id of targetIds) {
+      const item = after.find((c) => c.id === id)
+      assert.ok(item?.configured && item.endpointMatches && item.tokenMatches, `Expected ${id} to be configured and matched`)
+    }
 
     const claudeJson = JSON.parse(await readFile(join(homeDir, ".claude.json"), "utf-8"))
     assert.equal(claudeJson.theme, "dark")

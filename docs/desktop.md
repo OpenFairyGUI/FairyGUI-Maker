@@ -191,10 +191,11 @@ flowchart LR
 
 面向早期试用阶段的游戏 UI 设计师与策划，默认采用 **BYOK（Bring Your Own Key）**：用户在桌面端设置页填入自有 API Key 或公司内网大模型中转 URL 即可开箱使用，无需安装任何终端 CLI 工具。设置页提供 4 个一级预设：
 
-- `Anthropic (Claude)`
-- `Google (Gemini)`
-- `OpenAI`
-- `自定义 OpenAI 兼容`（支持自由填写 `Base URL`、`API Key`、`Model ID` 与「是否支持视觉」开关，无缝适配国内主流模型、OpenRouter 与游戏公司内网网关）
+- **模型提供方（云端 BYOK 与本地模型分页独立管理）**：设置页划分为「云端 API / 本地模型 / 本机 CLI / 应用与更新」四页签主从布局，支持连通性测试与一键 `GET /models` 模型探测：
+  - **云端 API（BYOK）**：官方原生 SDK（`Anthropic`、`OpenAI`、`Google Gemini`，支持原生视觉与可选中转 URL）、云端聚合与国产模型（`OpenRouter`、`DeepSeek`、`阿里云百炼 / 通义千问`、`智谱 GLM`、`Moonshot / Kimi`、`火山方舟 / 豆包`）与 `自定义云端 / 企业网关`（NewAPI / LiteLLM / 内网中转）。
+  - **本地模型（离线免密钥）**：独立页签管理 `Ollama`、`LM Studio`、`vLLM / SGLang`、`llama.cpp / LocalAI` 与 `自定义本地服务`，支持一键探测本机已加载模型列表，密钥项折叠为可选。
+- **外部 MCP 客户端一键接入与 Skill 同步**：支持 **Claude Code、Codex、Cursor、Antigravity (App / IDE / agy CLI)、Windsurf、VS Code (Copilot)、OpenCode、Cline、Roo Code** 共 9 种客户端一键写入、端口/令牌一致性校验、批量同步与安全移除；桌面端 MCP 令牌经 `safeStorage` 持久化加密，重启无需重配；并支持一键安装/更新 `use-fairygui-maker` 全局 Agent Skill（含 `~/.gemini/config/skills` 等）。
+- **可选外部 CLI 引擎适配器**：支持在右栏对话中直接驱动本机 **Claude Code CLI、Codex CLI、Antigravity CLI (`agy`)、OpenCode CLI、Cursor Agent CLI**（异步并行探测、令牌经环境变量零泄露传递、多轮会话续接、参考图附件传递、工具中文步骤归一化与单轮回退）。
 
 所有 API Key 通过 Electron `safeStorage`（Windows DPAPI / macOS Keychain）加密落盘，绝不明文写入工程目录或日志。
 

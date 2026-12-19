@@ -1,11 +1,54 @@
-import { BookOpen, Check, Copy, ExternalLink, FolderOpen, KeyRound, PackageCheck, Plug, RefreshCw, Sparkles, Terminal, TriangleAlert, Upload, X } from "lucide-react"
-import { useEffect, useId, useRef, useState } from "react"
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  Copy,
+  Cpu,
+  ExternalLink,
+  FolderOpen,
+  Info,
+  KeyRound,
+  PackageCheck,
+  Plug,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  Wifi,
+  X,
+} from "lucide-react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { getDesktopApi } from "@/lib/desktop-bridge"
-import type { DesktopAgentEngineChoice, McpClientId, McpClientStatus, SliceTransferFile } from "../../desktop/ipc-contract"
+import {
+  AGENT_PROVIDER_PRESETS,
+  EXTERNAL_CLI_CATALOG,
+  getAgentProviderPreset,
+  getExternalCliMeta,
+  isAgentProviderId,
+  isExternalCliEngineId,
+  type AgentProviderId,
+  type AgentSkillTargetId,
+  type ExternalCliEngineId,
+  type McpClientCategory,
+} from "../../agent-catalog"
+import type {
+  AgentSkillTargetStatus,
+  DesktopAgentEngineChoice,
+  McpClientId,
+  McpClientStatus,
+  SliceTransferFile,
+} from "../../desktop/ipc-contract"
 import type { UpdateCheckResult } from "../../desktop/updater"
+import type { AgentConnectionTestResult } from "../../server/agent-runner"
 import type { DesktopProjectSummary } from "../../server/desktop-projects"
 import type { ExternalCliEngineStatus } from "../../server/external-cli-engine"
 import type { GameExportResult, GameExportTarget } from "../../server/export-game"
@@ -76,92 +119,334 @@ function NativeModal({ open, onClose, title, subtitle, children, widthClass = "m
   )
 }
 
+const CATEGORY_LABELS: Record<McpClientCategory, string> = {
+  ide: "IDE",
+  cli: "终端 CLI",
+  extension: "插件",
+}
+
 export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const desktop = getDesktopApi()
+  const [tab, setTab] = useState<"clients" | "skills" | "manual">("clients")
+  const [categoryFilter, setCategoryFilter] = useState<"all" | McpClientCategory>("all")
   const [clients, setClients] = useState<McpClientStatus[]>([])
-  const [hostInfo, setHostInfo] = useState<{ mcpEndpoint: string; token: string } | null>(null)
-  const [busyId, setBusyId] = useState<McpClientId | null>(null)
+  const [skills, setSkills] = useState<AgentSkillTargetStatus[]>([])
+  const [hostInfo, setHostInfo] = useState<{ mcpEndpoint: string; token: string; tokenPersistent: boolean } | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [expandedSnippetId, setExpandedSnippetId] = useState<string>("")
   const [statusMessage, setStatusMessage] = useState("")
   const [copiedId, setCopiedId] = useState<string>("")
 
   const refresh = async () => {
     if (!desktop) return
-    const [info, list] = await Promise.all([desktop.getHostInfo(), desktop.getMcpClients()])
-    setHostInfo({ mcpEndpoint: info.mcpEndpoint, token: info.token })
+    const [info, list, skillList] = await Promise.all([
+      desktop.getHostInfo(),
+      desktop.getMcpClients(),
+      desktop.getAgentSkills(),
+    ])
+    setHostInfo({ mcpEndpoint: info.mcpEndpoint, token: info.token, tokenPersistent: info.tokenPersistent })
     setClients(list)
+    setSkills(skillList)
   }
 
   useEffect(() => {
     if (open) void refresh()
   }, [open])
 
+  const staleConfiguredCount = useMemo(
+    () => clients.filter((c) => c.configured && (!c.endpointMatches || !c.tokenMatches)).length,
+    [clients],
+  )
+  const readyConfiguredCount = useMemo(
+    () => clients.filter((c) => c.configured && c.endpointMatches && c.tokenMatches).length,
+    [clients],
+  )
+
+  const sortedClients = useMemo(() => {
+    const filtered = categoryFilter === "all" ? clients : clients.filter((c) => c.category === categoryFilter)
+    return [...filtered].sort((a, b) => {
+      const score = (item: McpClientStatus) => (item.configured ? 4 : 0) + (item.detected ? 2 : 0)
+      return score(b) - score(a)
+    })
+  }, [clients, categoryFilter])
+
   const install = async (clientId: McpClientId) => {
     if (!desktop) return
-    setBusyId(clientId)
+    setBusyKey(`install:${clientId}`)
     setStatusMessage("")
     try {
       const result = await desktop.installMcpClient(clientId)
       setStatusMessage(result.ok ? result.message : `写入失败：${result.error}`)
       await refresh()
     } finally {
-      setBusyId(null)
+      setBusyKey(null)
     }
   }
 
-  const copyText = async (id: string, text: string) => {
+  const uninstall = async (clientId: McpClientId) => {
+    if (!desktop) return
+    setBusyKey(`uninstall:${clientId}`)
+    setStatusMessage("")
+    try {
+      const result = await desktop.uninstallMcpClient(clientId)
+      setStatusMessage(result.ok ? result.message : `移除失败：${result.error}`)
+      await refresh()
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const syncAll = async () => {
+    if (!desktop) return
+    setBusyKey("sync-all")
+    setStatusMessage("")
+    try {
+      const result = await desktop.syncMcpClients()
+      setStatusMessage(result.message)
+      await refresh()
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const installSkill = async (targetId: AgentSkillTargetId) => {
+    if (!desktop) return
+    setBusyKey(`skill:${targetId}`)
+    setStatusMessage("")
+    try {
+      const result = await desktop.installAgentSkill(targetId)
+      setStatusMessage(result.ok ? result.message : `安装失败：${result.error}`)
+      await refresh()
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const copyText = async (id: string, text: string, successMessage = "已复制到剪贴板。") => {
     try {
       await navigator.clipboard.writeText(text)
       setCopiedId(id)
-      setStatusMessage("配置片段已复制到剪贴板。")
+      setStatusMessage(successMessage)
       setTimeout(() => setCopiedId((cur) => (cur === id ? "" : cur)), 1500)
     } catch {
       setStatusMessage("复制失败，请手动选中复制。")
     }
   }
 
+  const genericSnippet = hostInfo
+    ? JSON.stringify({
+      mcpServers: {
+        "fairygui-maker": {
+          type: "http",
+          url: hostInfo.mcpEndpoint,
+          headers: { Authorization: `Bearer ${hostInfo.token}` },
+        },
+      },
+    }, null, 2)
+    : ""
+
   return (
-    <NativeModal open={open} onClose={onClose} title="连接外部 AI Agent（MCP）" subtitle="让本机 Claude Code / Codex / Cursor 直接接入当前桌面端工作台与实时画布。">
+    <NativeModal
+      open={open}
+      onClose={onClose}
+      title="连接外部 AI Agent（MCP & Skills）"
+      subtitle="支持 Claude Code、Codex、Cursor、Antigravity (App/IDE/agy)、Windsurf、VS Code、OpenCode、Cline、Roo Code 一键接入与 Skill 同步。"
+      widthClass="max-w-3xl"
+    >
       <div className="space-y-4">
         {hostInfo ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-xs">
-            <div className="min-w-0">
-              <span className="text-muted-foreground">Streamable HTTP Endpoint：</span>
-              <code className="font-mono text-foreground">{hostInfo.mcpEndpoint}</code>
+          <div className="space-y-2 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-muted-foreground">Streamable HTTP Endpoint：</span>
+                <code className="font-mono text-foreground">{hostInfo.mcpEndpoint}</code>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyText("endpoint", hostInfo.mcpEndpoint, "MCP Endpoint 已复制。")}>
+                  {copiedId === "endpoint" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}复制地址
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyText("bearer", `Bearer ${hostInfo.token}`, "Authorization Bearer 请求头值已复制。")}>
+                  {copiedId === "bearer" ? <Check className="size-3.5" /> : <KeyRound className="size-3.5" />}复制 Bearer 令牌
+                </Button>
+                {staleConfiguredCount > 0 ? (
+                  <Button type="button" size="sm" className="h-7 px-2.5 text-xs" disabled={busyKey !== null} onClick={() => void syncAll()}>
+                    <RefreshCw className={`size-3 ${busyKey === "sync-all" ? "animate-spin" : ""}`} />一键同步 {staleConfiguredCount} 个过期配置
+                  </Button>
+                ) : null}
+              </div>
             </div>
-            <Button type="button" size="sm" variant="outline" onClick={() => void copyText("endpoint", hostInfo.mcpEndpoint)}>
-              {copiedId === "endpoint" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}复制地址
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className={`size-3.5 ${hostInfo.tokenPersistent ? "text-emerald-400" : "text-amber-400"}`} aria-hidden="true" />
+                {hostInfo.tokenPersistent
+                  ? "令牌已加密持久化，重启桌面端后已接入的外部 Agent 无需重配。"
+                  : "当前为临时会话令牌，重启桌面端后需点击同步更新外部客户端。"}
+              </span>
+              {readyConfiguredCount > 0 ? (
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">已就绪 {readyConfiguredCount} 个客户端</Badge>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
-        <div className="space-y-3">
-          {clients.map((client) => (
-            <div key={client.id} className="rounded-lg border p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Plug className="size-4 text-blue-400" aria-hidden="true" />
-                  <span className="text-sm font-medium">{client.name}</span>
-                  {client.detected ? <Badge variant="secondary">已检测到</Badge> : <Badge variant="outline">未检测到目录</Badge>}
-                  {client.configured ? (
-                    <Badge variant={client.endpointMatches ? "secondary" : "outline"}>
-                      {client.endpointMatches ? "已接入当前端口" : "端口需更新"}
-                    </Badge>
+        {/* Sub-navigation tabs */}
+        <div role="tablist" aria-label="外部 Agent 接入选项卡" className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+          <div className="flex items-center gap-1">
+            {([
+              { id: "clients", label: `客户端一键接入 (${clients.length})` },
+              { id: "skills", label: `Agent Skills (${skills.filter((s) => s.installed).length}/${skills.length})` },
+              { id: "manual", label: "通用手动接入" },
+            ] as const).map((item) => (
+              <button
+                key={item.id}
+                role="tab"
+                type="button"
+                aria-selected={tab === item.id}
+                onClick={() => setTab(item.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${tab === item.id ? "bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {tab === "clients" ? (
+            <div className="flex items-center gap-1 text-[11px]">
+              {(["all", "ide", "cli", "extension"] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`rounded px-2 py-0.5 transition-colors ${categoryFilter === cat ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  {cat === "all" ? "全部" : CATEGORY_LABELS[cat]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {tab === "clients" ? (
+          <div className="space-y-2.5">
+            {sortedClients.map((client) => {
+              const isReady = client.configured && client.endpointMatches && client.tokenMatches
+              const needsSync = client.configured && (!client.endpointMatches || !client.tokenMatches)
+              const expanded = expandedSnippetId === client.id
+              return (
+                <div key={client.id} className="rounded-lg border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <Plug className={`size-3.5 shrink-0 ${isReady ? "text-emerald-400" : "text-blue-400"}`} aria-hidden="true" />
+                      <span className="text-sm font-medium">{client.name}</span>
+                      <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{CATEGORY_LABELS[client.category]}</Badge>
+                      {client.detected ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">已检测到</Badge> : null}
+                      {isReady ? (
+                        <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">已连接就绪</Badge>
+                      ) : needsSync ? (
+                        <Badge variant="outline" className="h-4 border-amber-500/50 bg-amber-500/15 px-1.5 text-[10px] text-amber-300">
+                          {!client.endpointMatches ? "端口需同步" : "令牌需同步"}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs text-muted-foreground"
+                        onClick={() => setExpandedSnippetId((cur) => (cur === client.id ? "" : client.id))}
+                      >
+                        {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}片段
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyText(client.id, client.previewSnippet, `${client.name} 配置片段已复制。`)}>
+                        {copiedId === client.id ? <Check className="size-3" /> : <Copy className="size-3" />}复制
+                      </Button>
+                      <Button type="button" size="sm" className="h-7 px-2.5 text-xs" onClick={() => void install(client.id)} disabled={busyKey !== null}>
+                        {busyKey === `install:${client.id}` ? "写入中…" : isReady ? "重新写入" : client.configured ? "同步更新" : "一键写入"}
+                      </Button>
+                      {client.configured ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-1.5 text-xs text-muted-foreground hover:text-destructive"
+                          title={`从 ${client.name} 移除 FairyGUI Maker MCP 配置`}
+                          aria-label={`移除 ${client.name} 配置`}
+                          disabled={busyKey !== null}
+                          onClick={() => void uninstall(client.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="truncate font-mono">{client.configPath}</span>
+                    <span className="shrink-0 opacity-80">{client.transportNote}</span>
+                  </div>
+                  {expanded ? (
+                    <pre className="mt-2 overflow-x-auto rounded-md bg-muted/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">{client.previewSnippet}</pre>
                   ) : null}
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => void copyText(client.id, client.previewSnippet)}>
-                    {copiedId === client.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}复制片段
-                  </Button>
-                  <Button type="button" size="sm" onClick={() => void install(client.id)} disabled={busyId !== null}>
-                    {busyId === client.id ? "写入中…" : client.configured ? "更新配置" : "一键写入配置"}
-                  </Button>
+              )
+            })}
+          </div>
+        ) : tab === "skills" ? (
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              将内置的 <code className="font-mono text-foreground">use-fairygui-maker</code> Skill（含 UAM 事务、Controller/Relations 规范与 Player 验收流程）安装到本机 Agent 全局 Skill 目录，让外部 Agent 显著减少试错。
+            </p>
+            <div className="space-y-2.5">
+              {skills.map((skill) => (
+                <div key={skill.id} className="rounded-lg border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <BookOpen className="size-3.5 text-blue-400" aria-hidden="true" />
+                      <span className="text-sm font-medium">{skill.name}</span>
+                      {skill.detected ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">已检测到目录</Badge> : null}
+                      {skill.installed ? (
+                        <Badge
+                          variant={skill.upToDate ? "secondary" : "outline"}
+                          className={`h-4 px-1.5 text-[10px] ${skill.upToDate ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-amber-500/50 bg-amber-500/15 text-amber-300"}`}
+                        >
+                          {skill.upToDate ? "已安装且最新" : "已安装（可更新）"}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <Button type="button" size="sm" className="h-7 px-2.5 text-xs" disabled={busyKey !== null} onClick={() => void installSkill(skill.id)}>
+                      {busyKey === `skill:${skill.id}` ? "安装中…" : skill.installed ? "同步更新 Skill" : "一键安装 Skill"}
+                    </Button>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{skill.description}</p>
+                  <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground/80">{skill.targetDir}</p>
                 </div>
-              </div>
-              <p className="mt-1.5 truncate text-[11px] text-muted-foreground">{client.configPath}</p>
-              <pre className="mt-2 overflow-x-auto rounded-md bg-muted/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">{client.previewSnippet}</pre>
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <div className="space-y-3 text-xs">
+            <p className="text-muted-foreground">
+              任意支持标准 <strong>MCP Streamable HTTP</strong> 的客户端（如 Trae、Zed、JetBrains AI、Goose、Cherry Studio 或自研 Agent）均可使用以下端点和请求头直接接入：
+            </p>
+            {hostInfo ? (
+              <>
+                <div className="rounded-lg border bg-muted/40 p-3 space-y-1.5 font-mono text-[11px]">
+                  <div><span className="text-muted-foreground">Transport: </span>Streamable HTTP</div>
+                  <div><span className="text-muted-foreground">URL: </span>{hostInfo.mcpEndpoint}</div>
+                  <div><span className="text-muted-foreground">Header: </span>Authorization: Bearer {hostInfo.token}</div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-muted-foreground">标准 mcpServers JSON 片段</span>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyText("generic", genericSnippet, "通用 MCP JSON 已复制。")}>
+                      {copiedId === "generic" ? <Check className="size-3" /> : <Copy className="size-3" />}复制 JSON
+                    </Button>
+                  </div>
+                  <pre className="overflow-x-auto rounded-md bg-muted/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">{genericSnippet}</pre>
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
 
         <p role="status" className="min-h-5 text-xs text-muted-foreground">{statusMessage}</p>
       </div>
@@ -454,82 +739,341 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
 
 const BYOK_PREFS_KEY = "fairygui-maker.desktop.byok.v1"
 
+export type ProviderProfile = {
+  model: string
+  baseUrl: string
+  visionEnabled: boolean
+}
+
+export type ExternalCliProfile = {
+  command: string
+  model: string
+}
+
 export type ByokPreferences = {
   engine: DesktopAgentEngineChoice
-  provider: "anthropic" | "google" | "openai" | "openai-compatible"
+  provider: AgentProviderId
   baseUrl: string
   model: string
   visionEnabled: boolean
+  providerProfiles: Partial<Record<AgentProviderId, ProviderProfile>>
+  cliProfiles: Partial<Record<ExternalCliEngineId, ExternalCliProfile>>
 }
 
 export function loadByokPreferences(): ByokPreferences {
   try {
     const parsed = JSON.parse(localStorage.getItem(BYOK_PREFS_KEY) ?? "null")
     if (parsed && typeof parsed === "object") {
-      const engine: DesktopAgentEngineChoice = parsed.engine === "claude-cli" || parsed.engine === "codex-cli"
-        ? parsed.engine
-        : "builtin-api"
+      const engine: DesktopAgentEngineChoice = isExternalCliEngineId(parsed.engine) ? parsed.engine : "builtin-api"
+      const provider: AgentProviderId = isAgentProviderId(parsed.provider) ? parsed.provider : "anthropic"
+      const preset = getAgentProviderPreset(provider)
+      const providerProfiles = (parsed.providerProfiles && typeof parsed.providerProfiles === "object")
+        ? (parsed.providerProfiles as Partial<Record<AgentProviderId, ProviderProfile>>)
+        : {}
+      const cliProfiles = (parsed.cliProfiles && typeof parsed.cliProfiles === "object")
+        ? (parsed.cliProfiles as Partial<Record<ExternalCliEngineId, ExternalCliProfile>>)
+        : {}
+      const activeProfile = providerProfiles[provider]
       return {
         engine,
-        provider: parsed.provider ?? "anthropic",
-        baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : "",
-        model: typeof parsed.model === "string" ? parsed.model : "claude-sonnet-4-5",
-        visionEnabled: parsed.visionEnabled !== false,
+        provider,
+        baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : (activeProfile?.baseUrl ?? preset.defaultBaseUrl),
+        model: typeof parsed.model === "string" ? parsed.model : (activeProfile?.model ?? preset.defaultModel),
+        visionEnabled: typeof parsed.visionEnabled === "boolean" ? parsed.visionEnabled : (activeProfile?.visionEnabled ?? preset.defaultVision),
+        providerProfiles,
+        cliProfiles,
       }
     }
   } catch {
     // Ignore malformed preferences.
   }
-  return { engine: "builtin-api", provider: "anthropic", baseUrl: "", model: "claude-sonnet-4-5", visionEnabled: true }
+  return {
+    engine: "builtin-api",
+    provider: "anthropic",
+    baseUrl: "",
+    model: "claude-sonnet-4-5",
+    visionEnabled: true,
+    providerProfiles: {},
+    cliProfiles: {},
+  }
+}
+
+type SettingsTabId = "cloud" | "local" | "cli" | "about"
+
+const CLOUD_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category !== "local")
+const LOCAL_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category === "local")
+
+function tabForPreferences(prefs: ByokPreferences): SettingsTabId {
+  if (isExternalCliEngineId(prefs.engine)) return "cli"
+  return getAgentProviderPreset(prefs.provider).category === "local" ? "local" : "cloud"
 }
 
 export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const desktop = getDesktopApi()
   const [prefs, setPrefs] = useState<ByokPreferences>(loadByokPreferences)
-  const [apiKey, setApiKey] = useState("")
-  const [hasSavedKey, setHasSavedKey] = useState(false)
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(() => tabForPreferences(loadByokPreferences()))
+  const [editingCloudProvider, setEditingCloudProvider] = useState<AgentProviderId>(() => {
+    const initial = loadByokPreferences()
+    return getAgentProviderPreset(initial.provider).category !== "local" ? initial.provider : "anthropic"
+  })
+  const [editingLocalProvider, setEditingLocalProvider] = useState<AgentProviderId>(() => {
+    const initial = loadByokPreferences()
+    return getAgentProviderPreset(initial.provider).category === "local" ? initial.provider : "ollama"
+  })
+  const [editingCliId, setEditingCliId] = useState<ExternalCliEngineId>(() => {
+    const initial = loadByokPreferences()
+    return isExternalCliEngineId(initial.engine) ? initial.engine : "claude-cli"
+  })
+  const [cloudQuery, setCloudQuery] = useState("")
+  const [apiKeyDraft, setApiKeyDraft] = useState("")
+  const [savedKeys, setSavedKeys] = useState<Partial<Record<AgentProviderId, boolean>>>({})
   const [status, setStatus] = useState("")
   const [externalClis, setExternalClis] = useState<ExternalCliEngineStatus[]>([])
+  const [detectingClis, setDetectingClis] = useState(false)
+  const [testingConn, setTestingConn] = useState(false)
+  const [testResult, setTestResult] = useState<AgentConnectionTestResult | null>(null)
+  const [probingModels, setProbingModels] = useState(false)
+  const [discoveredModels, setDiscoveredModels] = useState<Partial<Record<AgentProviderId, string[]>>>({})
+  const [probeError, setProbeError] = useState("")
   const [appVersion, setAppVersion] = useState("")
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
-  const secretKeyName = `byok.${prefs.provider}.apiKey`
+
+  const selectedProvider: AgentProviderId = activeTab === "local" ? editingLocalProvider : editingCloudProvider
+  const selectedPreset = getAgentProviderPreset(selectedProvider)
+  const secretKeyName = `byok.${selectedProvider}.apiKey`
+  const hasSavedKey = Boolean(savedKeys[selectedProvider])
+
+  const readProviderForm = (providerId: AgentProviderId): ProviderProfile => {
+    const preset = getAgentProviderPreset(providerId)
+    const saved = prefs.providerProfiles[providerId]
+    if (saved) return saved
+    if (prefs.provider === providerId) {
+      return { model: prefs.model, baseUrl: prefs.baseUrl, visionEnabled: prefs.visionEnabled }
+    }
+    return {
+      model: preset.defaultModel,
+      baseUrl: preset.defaultBaseUrl,
+      visionEnabled: preset.defaultVision,
+    }
+  }
+
+  const updateProviderForm = (providerId: AgentProviderId, patch: Partial<ProviderProfile>) => {
+    const current = readProviderForm(providerId)
+    const nextProfile: ProviderProfile = { ...current, ...patch }
+    setPrefs((prev) => ({
+      ...prev,
+      ...(prev.provider === providerId
+        ? { model: nextProfile.model, baseUrl: nextProfile.baseUrl, visionEnabled: nextProfile.visionEnabled }
+        : {}),
+      providerProfiles: {
+        ...prev.providerProfiles,
+        [providerId]: nextProfile,
+      },
+    }))
+  }
+
+  const currentForm = readProviderForm(selectedProvider)
+  const selectedCliMeta = getExternalCliMeta(editingCliId)
+  const selectedCliProfile = prefs.cliProfiles[editingCliId] ?? { command: "", model: "" }
+  const selectedCliStatus = externalClis.find((c) => c.id === editingCliId)
+
+  const isViewingActiveTarget = (
+    (activeTab === "cloud" && prefs.engine === "builtin-api" && prefs.provider === editingCloudProvider)
+    || (activeTab === "local" && prefs.engine === "builtin-api" && prefs.provider === editingLocalProvider)
+    || (activeTab === "cli" && prefs.engine === editingCliId)
+  )
+
+  const refreshSavedKeyStatuses = async () => {
+    if (!desktop) return
+    const entries = await Promise.all(
+      AGENT_PROVIDER_PRESETS.map(async (preset) => [
+        preset.id,
+        await desktop.getSecretStatus(`byok.${preset.id}.apiKey`).catch(() => false),
+      ] as const),
+    )
+    setSavedKeys(Object.fromEntries(entries))
+  }
+
+  const refreshExternalClis = async (profiles?: Partial<Record<ExternalCliEngineId, ExternalCliProfile>>) => {
+    if (!desktop) return
+    setDetectingClis(true)
+    try {
+      const source = profiles ?? prefs.cliProfiles
+      const customCommands: Partial<Record<ExternalCliEngineId, string>> = {}
+      for (const item of EXTERNAL_CLI_CATALOG) {
+        const custom = source[item.id]?.command?.trim()
+        if (custom) customCommands[item.id] = custom
+      }
+      const list = await desktop.detectExternalClis(Object.keys(customCommands).length ? customCommands : undefined)
+      setExternalClis(list)
+    } catch {
+      setExternalClis([])
+    } finally {
+      setDetectingClis(false)
+    }
+  }
 
   useEffect(() => {
     if (!open || !desktop) return
+    const loaded = loadByokPreferences()
+    setPrefs(loaded)
+    const nextTab = tabForPreferences(loaded)
+    setActiveTab(nextTab)
+    if (getAgentProviderPreset(loaded.provider).category === "local") {
+      setEditingLocalProvider(loaded.provider)
+    } else {
+      setEditingCloudProvider(loaded.provider)
+    }
+    if (isExternalCliEngineId(loaded.engine)) {
+      setEditingCliId(loaded.engine)
+    }
     setStatus("")
-    setApiKey("")
-    void desktop.getSecretStatus(secretKeyName).then(setHasSavedKey)
-  }, [open, desktop, secretKeyName])
-
-  useEffect(() => {
-    if (!open || !desktop) return
-    void desktop.detectExternalClis().then(setExternalClis).catch(() => setExternalClis([]))
+    setApiKeyDraft("")
+    setTestResult(null)
+    setProbeError("")
+    void refreshSavedKeyStatuses()
+    void refreshExternalClis(loaded.cliProfiles)
     void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
   }, [open, desktop])
 
-  const save = async () => {
-    localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(prefs))
-    if (prefs.engine === "builtin-api" && desktop && apiKey.trim()) {
-      try {
-        await desktop.setSecret(secretKeyName, apiKey.trim())
-        setHasSavedKey(true)
-        setApiKey("")
-        setStatus("模型配置已保存，API Key 已通过系统安全存储加密落盘。")
-        return
-      } catch (err) {
-        setStatus(err instanceof Error ? err.message : "密钥加密保存失败。")
+  useEffect(() => {
+    setApiKeyDraft("")
+    setTestResult(null)
+    setProbeError("")
+  }, [activeTab, selectedProvider, editingCliId])
+
+  const updateCliProfile = (engineId: ExternalCliEngineId, patch: Partial<ExternalCliProfile>) => {
+    setPrefs((prev) => ({
+      ...prev,
+      cliProfiles: {
+        ...prev.cliProfiles,
+        [engineId]: {
+          command: prev.cliProfiles[engineId]?.command ?? "",
+          model: prev.cliProfiles[engineId]?.model ?? "",
+          ...patch,
+        },
+      },
+    }))
+  }
+
+  const saveConfig = async (activateCurrent: boolean) => {
+    setStatus("")
+    let nextPrefs: ByokPreferences = { ...prefs }
+
+    if (activeTab === "cloud" || activeTab === "local") {
+      const form = readProviderForm(selectedProvider)
+      const nextProfiles: Partial<Record<AgentProviderId, ProviderProfile>> = {
+        ...nextPrefs.providerProfiles,
+        [selectedProvider]: form,
+      }
+      nextPrefs = {
+        ...nextPrefs,
+        providerProfiles: nextProfiles,
+        ...(activateCurrent
+          ? {
+            engine: "builtin-api",
+            provider: selectedProvider,
+            model: form.model,
+            baseUrl: form.baseUrl,
+            visionEnabled: form.visionEnabled,
+          }
+          : {}),
+      }
+
+      if (desktop && apiKeyDraft.trim()) {
+        try {
+          await desktop.setSecret(secretKeyName, apiKeyDraft.trim())
+          setSavedKeys((prev) => ({ ...prev, [selectedProvider]: true }))
+          setApiKeyDraft("")
+        } catch (err) {
+          setStatus(err instanceof Error ? err.message : "密钥加密保存失败。")
+          return
+        }
+      }
+
+      setPrefs(nextPrefs)
+      localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(nextPrefs))
+      setStatus(
+        activateCurrent
+          ? `已保存并启用「${selectedPreset.name}」${form.model ? `（${form.model}）` : ""}。`
+          : `已保存「${selectedPreset.name}」的配置（当前生效引擎未变更）。`,
+      )
+      return
+    }
+
+    if (activeTab === "cli") {
+      nextPrefs = {
+        ...nextPrefs,
+        ...(activateCurrent ? { engine: editingCliId } : {}),
+      }
+      setPrefs(nextPrefs)
+      localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(nextPrefs))
+      void refreshExternalClis(nextPrefs.cliProfiles)
+      setStatus(
+        activateCurrent
+          ? `已切换协作引擎为 ${selectedCliMeta.name}。`
+          : `已保存 ${selectedCliMeta.name} 的路径与模型覆写配置。`,
+      )
+    }
+  }
+
+  const testConnection = async () => {
+    if (!desktop) return
+    setTestingConn(true)
+    setTestResult(null)
+    try {
+      const res = await desktop.testAgentConnection({
+        provider: selectedProvider,
+        model: currentForm.model.trim() || selectedPreset.defaultModel,
+        baseUrl: currentForm.baseUrl.trim() || undefined,
+        visionEnabled: currentForm.visionEnabled,
+        apiKeyOverride: apiKeyDraft.trim() || undefined,
+      })
+      setTestResult(res)
+    } catch (error) {
+      setTestResult({
+        ok: false,
+        latencyMs: 0,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      setTestingConn(false)
+    }
+  }
+
+  const probeModels = async () => {
+    if (!desktop) return
+    setProbingModels(true)
+    setProbeError("")
+    try {
+      const res = await desktop.listProviderModels({
+        provider: selectedProvider,
+        baseUrl: currentForm.baseUrl.trim() || undefined,
+        apiKeyOverride: apiKeyDraft.trim() || undefined,
+      })
+      if (!res.ok) {
+        setProbeError(res.error)
         return
       }
+      setDiscoveredModels((prev) => ({ ...prev, [selectedProvider]: res.models }))
+      if (res.models.length === 0) {
+        setProbeError("已连上服务，但返回的模型列表为空（请确认已拉取或加载模型）。")
+      } else if (!currentForm.model.trim()) {
+        updateProviderForm(selectedProvider, { model: res.models[0]! })
+      }
+    } catch (error) {
+      setProbeError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setProbingModels(false)
     }
-    setStatus(prefs.engine === "builtin-api" ? "模型配置已保存。" : `已切换协作引擎为 ${prefs.engine === "claude-cli" ? "Claude Code CLI" : "Codex CLI"}。`)
   }
 
   const clearKey = async () => {
     if (!desktop) return
     await desktop.deleteSecret(secretKeyName)
-    setHasSavedKey(false)
-    setStatus("已清除该提供方的加密 API Key。")
+    setSavedKeys((prev) => ({ ...prev, [selectedProvider]: false }))
+    setStatus(`已清除 ${selectedPreset.name} 的加密 API Key。`)
   }
 
   const checkUpdates = async () => {
@@ -543,161 +1087,553 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     }
   }
 
+  const filteredCloudProviders = useMemo(() => {
+    const q = cloudQuery.trim().toLowerCase()
+    if (!q) return CLOUD_PROVIDERS
+    return CLOUD_PROVIDERS.filter((p) =>
+      p.name.toLowerCase().includes(q)
+      || p.shortName.toLowerCase().includes(q)
+      || p.id.toLowerCase().includes(q),
+    )
+  }, [cloudQuery])
+
+  const activeEngineSummary = useMemo(() => {
+    if (isExternalCliEngineId(prefs.engine)) {
+      const meta = getExternalCliMeta(prefs.engine)
+      const cliModel = prefs.cliProfiles[prefs.engine]?.model?.trim()
+      const ready = externalClis.find((c) => c.id === prefs.engine)?.available
+      return {
+        categoryLabel: "本机 CLI",
+        detail: `${meta.shortName}${cliModel ? ` · ${cliModel}` : ""}`,
+        ready: Boolean(ready),
+      }
+    }
+    const preset = getAgentProviderPreset(prefs.provider)
+    const isLocal = preset.category === "local"
+    const keyOk = !preset.requiresApiKey || Boolean(savedKeys[prefs.provider])
+    return {
+      categoryLabel: isLocal ? "本地模型" : "云端 BYOK",
+      detail: `${preset.shortName}${prefs.model ? ` · ${prefs.model}` : ""}`,
+      ready: keyOk,
+    }
+  }, [prefs, externalClis, savedKeys])
+
+  const availableCliCount = externalClis.filter((c) => c.available).length
+  const probedModelList = discoveredModels[selectedProvider] ?? []
+  const quickPickModels = probedModelList.length > 0 ? probedModelList : [...selectedPreset.suggestedModels]
+
   return (
-    <NativeModal open={open} onClose={onClose} title="模型、引擎与版本设置" subtitle="默认使用内置 BYOK 引擎（API Key 加密存储，不写工程目录）；高级用户可选切外部 CLI 引擎。" widthClass="max-w-xl">
-      <div className="space-y-4">
-        {/* Agent Engine Selector */}
-        <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold">AI 对话驱动引擎</span>
-            <Badge variant="outline" className="text-[10px]">
-              {prefs.engine === "builtin-api" ? "内置 BYOK（推荐）" : "外部 CLI 适配"}
-            </Badge>
+    <NativeModal
+      open={open}
+      onClose={onClose}
+      title="AI 模型与 Agent 设置"
+      subtitle="云端 API、本地离线模型与本机 CLI 分页独立管理，每个提供方独立保留配置，扩展更多模型也不拥挤。"
+      widthClass="max-w-3xl"
+    >
+      <div className="space-y-3.5">
+        {/* Current Active Engine Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className={`size-2 shrink-0 rounded-full ${activeEngineSummary.ready ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
+            <span className="text-muted-foreground">当前对话生效引擎：</span>
+            <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">{activeEngineSummary.categoryLabel}</Badge>
+            <span className="truncate font-medium text-foreground">{activeEngineSummary.detail}</span>
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPrefs((prev) => ({ ...prev, engine: "builtin-api" }))}
-              className={`rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${prefs.engine === "builtin-api" ? "border-primary bg-primary/10 font-medium text-foreground" : "bg-background text-muted-foreground hover:text-foreground"}`}
-            >
-              <div>内置 BYOK</div>
-              <div className="mt-0.5 text-[10px] opacity-75">开箱即用 · 多模态截图</div>
-            </button>
-            {(["claude-cli", "codex-cli"] as const).map((cliId) => {
-              const info = externalClis.find((c) => c.id === cliId)
-              const selected = prefs.engine === cliId
-              return (
-                <button
-                  key={cliId}
-                  type="button"
-                  onClick={() => setPrefs((prev) => ({ ...prev, engine: cliId }))}
-                  className={`rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${selected ? "border-primary bg-primary/10 font-medium text-foreground" : "bg-background text-muted-foreground hover:text-foreground"}`}
-                >
-                  <div className="flex items-center gap-1">
-                    <Terminal className="size-3" aria-hidden="true" />
-                    <span>{cliId === "claude-cli" ? "Claude CLI" : "Codex CLI"}</span>
-                  </div>
-                  <div className="mt-0.5 truncate text-[10px] opacity-75">
-                    {info?.available ? `已就绪${info.version ? ` · ${info.version.slice(0, 18)}` : ""}` : "未检测到本机命令"}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
+          {!activeEngineSummary.ready ? (
+            <span className="text-[11px] text-amber-300">尚未就绪（请补充密钥或检查命令）</span>
+          ) : (
+            <span className="text-[11px] text-emerald-400">已就绪</span>
+          )}
         </div>
 
-        {prefs.engine === "builtin-api" ? (
-          <>
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">模型提供方</span>
-              <select
-                value={prefs.provider}
-                onChange={(event) => {
-                  const provider = event.target.value as ByokPreferences["provider"]
-                  const defaultModel = provider === "anthropic" ? "claude-sonnet-4-5" : provider === "google" ? "gemini-2.5-pro" : provider === "openai" ? "gpt-5" : ""
-                  setPrefs((prev) => ({ ...prev, provider, model: defaultModel || prev.model }))
-                }}
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+        {/* 4-Category Navigation Tabs */}
+        <div role="tablist" aria-label="设置分类" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/25 p-1 sm:grid-cols-4">
+          {([
+            { id: "cloud", label: "云端 API", count: CLOUD_PROVIDERS.length, Icon: Cloud },
+            { id: "local", label: "本地模型", count: LOCAL_PROVIDERS.length, Icon: Cpu },
+            { id: "cli", label: "本机 CLI", count: EXTERNAL_CLI_CATALOG.length, Icon: Terminal },
+            { id: "about", label: "应用与更新", count: null, Icon: Info },
+          ] as const).map(({ id, label, count, Icon }) => {
+            const selected = activeTab === id
+            return (
+              <button
+                key={id}
+                role="tab"
+                type="button"
+                aria-selected={selected}
+                onClick={() => setActiveTab(id)}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${selected ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
               >
-                <option value="anthropic">Anthropic (Claude)</option>
-                <option value="google">Google (Gemini)</option>
-                <option value="openai">OpenAI</option>
-                <option value="openai-compatible">自定义 OpenAI 兼容（公司中转 / 国产模型）</option>
-              </select>
-            </label>
+                <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
+                {count !== null ? <span className="text-[10px] opacity-65">({count})</span> : null}
+              </button>
+            )
+          })}
+        </div>
 
-            {prefs.provider === "openai-compatible" ? (
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-muted-foreground">Base URL</span>
-                <input
-                  value={prefs.baseUrl}
-                  onChange={(event) => setPrefs((prev) => ({ ...prev, baseUrl: event.target.value }))}
-                  placeholder="例如：https://api.studio.internal/v1"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                />
-              </label>
-            ) : null}
+        {/* Tab 1 & 2: Cloud BYOK / Local Models (Master-Detail Layout) */}
+        {(activeTab === "cloud" || activeTab === "local") ? (
+          <div className="grid gap-3 md:grid-cols-[215px_minmax(0,1fr)]">
+            {/* Left Provider List */}
+            <div className="flex flex-col rounded-lg border bg-muted/15 p-2">
+              {activeTab === "cloud" ? (
+                <div className="relative mb-2">
+                  <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <input
+                    value={cloudQuery}
+                    onChange={(event) => setCloudQuery(event.target.value)}
+                    placeholder="筛选云端提供方…"
+                    aria-label="筛选云端提供方"
+                    className="h-7 w-full rounded-md border bg-background pr-2 pl-7 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </div>
+              ) : (
+                <div className="mb-2 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+                  <span>离线 / 局域网运行时</span>
+                  <Badge variant="outline" className="h-4 px-1 text-[9px]">免密钥</Badge>
+                </div>
+              )}
 
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">模型 ID</span>
-              <input
-                value={prefs.model}
-                onChange={(event) => setPrefs((prev) => ({ ...prev, model: event.target.value }))}
-                placeholder="例如：claude-sonnet-4-5"
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </label>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-muted-foreground" htmlFor="byok-api-key">API Key</label>
-                {hasSavedKey ? (
-                  <div className="flex items-center gap-2 text-[11px] text-emerald-400">
-                    <KeyRound className="size-3.5" aria-hidden="true" />已安全保存
-                    <button type="button" onClick={() => void clearKey()} className="text-muted-foreground underline hover:text-destructive">清除</button>
-                  </div>
-                ) : null}
+              <div className="max-h-[310px] space-y-1 overflow-y-auto pr-0.5">
+                {(activeTab === "cloud" ? filteredCloudProviders : LOCAL_PROVIDERS).map((item) => {
+                  const isSelected = selectedProvider === item.id
+                  const isActive = prefs.engine === "builtin-api" && prefs.provider === item.id
+                  const hasKey = Boolean(savedKeys[item.id])
+                  const savedProfile = prefs.providerProfiles[item.id]
+                  const subtitle = activeTab === "local"
+                    ? (savedProfile?.baseUrl || item.defaultBaseUrl || "自定义地址").replace(/^https?:\/\//, "")
+                    : (item.category === "official" ? "官方原生 SDK" : (item.id === "openai-compatible" ? "兼容接口" : "云端 API"))
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (activeTab === "local") setEditingLocalProvider(item.id)
+                        else setEditingCloudProvider(item.id)
+                      }}
+                      className={`w-full rounded-md border px-2.5 py-2 text-left transition-colors ${isSelected ? "border-primary bg-primary/10 text-foreground" : "border-transparent hover:bg-accent/70 text-muted-foreground hover:text-foreground"}`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate text-xs font-medium">{item.shortName}</span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {isActive ? (
+                            <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-medium text-emerald-300">使用中</span>
+                          ) : null}
+                          {activeTab === "cloud" ? (
+                            <span
+                              title={hasKey ? "已保存 API Key" : (item.requiresApiKey ? "未配置 API Key" : "可选密钥")}
+                              className={`size-1.5 rounded-full ${hasKey ? "bg-emerald-500" : "bg-muted-foreground/35"}`}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </div>
+                      </div>
+                      <p className="mt-0.5 truncate font-mono text-[10px] opacity-70">{subtitle}</p>
+                    </button>
+                  )
+                })}
               </div>
-              <input
-                id="byok-api-key"
-                type="password"
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-                placeholder={hasSavedKey ? "留空则保留已保存的加密密钥，输入新值可覆盖" : "输入 API Key"}
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-              />
             </div>
 
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={prefs.visionEnabled} onChange={(event) => setPrefs((prev) => ({ ...prev, visionEnabled: event.target.checked }))} />
-              <span>启用画布视觉自检（向模型发送画布渲染截图，纯文本模型可关闭）</span>
-            </label>
-          </>
+            {/* Right Provider Detail Form */}
+            <div className="space-y-3 rounded-lg border bg-card/50 p-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-2.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="text-sm font-semibold">{selectedPreset.name}</h2>
+                    <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                      {selectedPreset.visionTransport === "native" ? "原生视觉" : "桥接视觉"}
+                    </Badge>
+                    {!selectedPreset.requiresApiKey ? (
+                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">免 API Key</Badge>
+                    ) : null}
+                    {isViewingActiveTarget ? (
+                      <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">当前生效</Badge>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{selectedPreset.note}</p>
+                </div>
+              </div>
+
+              {activeTab === "local" ? (
+                <>
+                  {/* Local Model Primary Flow: Base URL + Discover Models + Model ID */}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="local-base-url">
+                      服务地址 (Base URL)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="local-base-url"
+                        value={currentForm.baseUrl}
+                        onChange={(event) => updateProviderForm(selectedProvider, { baseUrl: event.target.value })}
+                        placeholder={selectedPreset.baseUrlPlaceholder}
+                        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs"
+                      />
+                      <Button type="button" variant="outline" className="h-9 shrink-0 px-2.5 text-xs" disabled={probingModels} onClick={() => void probeModels()}>
+                        <RefreshCw className={`size-3.5 ${probingModels ? "animate-spin" : ""}`} />
+                        {probingModels ? "探测中…" : "探测模型"}
+                      </Button>
+                    </div>
+                    {probeError ? <p role="alert" className="text-[11px] text-amber-300">{probeError}</p> : null}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="local-model-id">
+                      模型 ID
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="local-model-id"
+                        value={currentForm.model}
+                        onChange={(event) => updateProviderForm(selectedProvider, { model: event.target.value })}
+                        placeholder={selectedPreset.modelPlaceholder}
+                        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs"
+                      />
+                      <Button type="button" variant="outline" className="h-9 shrink-0 px-2.5 text-xs" disabled={testingConn} onClick={() => void testConnection()}>
+                        {testingConn ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
+                        {testingConn ? "测试中…" : "测试连接"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {quickPickModels.length > 0 ? (
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-muted-foreground">
+                        {probedModelList.length > 0 ? `已探测到 ${probedModelList.length} 个本机模型（点击选用）：` : "常用模型快捷选择："}
+                      </span>
+                      <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto text-[11px]">
+                        {quickPickModels.map((modelName) => (
+                          <button
+                            key={modelName}
+                            type="button"
+                            onClick={() => updateProviderForm(selectedProvider, { model: modelName })}
+                            className={`rounded border px-2 py-0.5 font-mono transition-colors ${currentForm.model === modelName ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+                          >
+                            {modelName}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={currentForm.visionEnabled}
+                      onChange={(event) => updateProviderForm(selectedProvider, { visionEnabled: event.target.checked })}
+                    />
+                    <span>启用画布视觉自检（仅视觉多模态模型如 Qwen-VL / Llama-Vision 开启）</span>
+                  </label>
+
+                  {/* Optional Access Token tucked neatly out of the way */}
+                  <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
+                    <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">
+                      可选访问令牌（大多数本机服务无需填写{hasSavedKey ? " · 已保存" : ""}）
+                    </summary>
+                    <div className="mt-2 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] text-muted-foreground" htmlFor="local-optional-key">Bearer Token</label>
+                        {hasSavedKey ? (
+                          <button type="button" onClick={() => void clearKey()} className="text-[11px] text-muted-foreground underline hover:text-destructive">清除已存令牌</button>
+                        ) : null}
+                      </div>
+                      <input
+                        id="local-optional-key"
+                        type="password"
+                        value={apiKeyDraft}
+                        onChange={(event) => setApiKeyDraft(event.target.value)}
+                        placeholder={hasSavedKey ? "留空则保留已保存令牌" : "留空即可；若服务启用了 --api-key 请填写"}
+                        className="h-8 w-full rounded-md border bg-background px-2.5 text-xs"
+                      />
+                    </div>
+                  </details>
+                </>
+              ) : (
+                <>
+                  {/* Cloud BYOK Form */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-medium text-muted-foreground" htmlFor="byok-api-key">
+                        API Key {!selectedPreset.requiresApiKey ? "（内网免鉴权可留空）" : ""}
+                      </label>
+                      {hasSavedKey ? (
+                        <div className="flex items-center gap-2 text-[11px] text-emerald-400">
+                          <KeyRound className="size-3.5" aria-hidden="true" />已加密保存
+                          <button type="button" onClick={() => void clearKey()} className="text-muted-foreground underline hover:text-destructive">清除</button>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        id="byok-api-key"
+                        type="password"
+                        value={apiKeyDraft}
+                        onChange={(event) => setApiKeyDraft(event.target.value)}
+                        placeholder={
+                          hasSavedKey
+                            ? "留空保留已保存的加密密钥，输入新值可覆盖"
+                            : selectedPreset.requiresApiKey
+                              ? "输入 API Key（经系统 safeStorage 加密保存）"
+                              : "输入 API Key，或免鉴权网关留空"
+                        }
+                        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm"
+                      />
+                      <Button type="button" variant="outline" className="h-9 shrink-0 px-2.5 text-xs" disabled={testingConn} onClick={() => void testConnection()}>
+                        {testingConn ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
+                        {testingConn ? "测试中…" : "测试连接"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">模型 ID</span>
+                      <input
+                        value={currentForm.model}
+                        onChange={(event) => updateProviderForm(selectedProvider, { model: event.target.value })}
+                        placeholder={selectedPreset.modelPlaceholder}
+                        className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Base URL {selectedPreset.category === "official" ? "（可选中转）" : selectedPreset.id === "openai-compatible" ? "（必填）" : "（可覆盖）"}
+                      </span>
+                      <div className="flex gap-1.5">
+                        <input
+                          value={currentForm.baseUrl}
+                          onChange={(event) => updateProviderForm(selectedProvider, { baseUrl: event.target.value })}
+                          placeholder={selectedPreset.baseUrlPlaceholder}
+                          className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2.5 font-mono text-xs"
+                        />
+                        {selectedPreset.sdk === "openai-compatible" ? (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="outline"
+                            className="size-9 shrink-0"
+                            title="从网关 GET /models 探测模型列表"
+                            aria-label="探测模型列表"
+                            disabled={probingModels}
+                            onClick={() => void probeModels()}
+                          >
+                            <RefreshCw className={`size-3.5 ${probingModels ? "animate-spin" : ""}`} />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </label>
+                  </div>
+
+                  {probeError ? <p role="alert" className="text-[11px] text-amber-300">{probeError}</p> : null}
+
+                  {quickPickModels.length > 0 ? (
+                    <div className="flex max-h-16 flex-wrap items-center gap-1.5 overflow-y-auto text-[11px]">
+                      <span className="text-muted-foreground">{probedModelList.length > 0 ? "已探测：" : "快捷选择："}</span>
+                      {quickPickModels.map((modelName) => (
+                        <button
+                          key={modelName}
+                          type="button"
+                          onClick={() => updateProviderForm(selectedProvider, { model: modelName })}
+                          className={`rounded border px-2 py-0.5 font-mono transition-colors ${currentForm.model === modelName ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+                        >
+                          {modelName}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={currentForm.visionEnabled}
+                      onChange={(event) => updateProviderForm(selectedProvider, { visionEnabled: event.target.checked })}
+                    />
+                    <span>
+                      启用画布视觉自检（{selectedPreset.visionTransport === "native" ? "原生多模态工具结果" : "视觉消息桥接模式"}；纯文本模型可关闭）
+                    </span>
+                  </label>
+                </>
+              )}
+
+              {testResult ? (
+                <div
+                  role="status"
+                  className={`rounded-md border px-2.5 py-1.5 text-[11px] ${testResult.ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
+                >
+                  {testResult.ok
+                    ? `连接成功（${testResult.latencyMs}ms）：${testResult.replyPreview}`
+                    : `连接失败：${testResult.error}`}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : activeTab === "cli" ? (
+          /* Tab 3: Local CLI Agents (Master-Detail Layout) */
+          <div className="grid gap-3 md:grid-cols-[215px_minmax(0,1fr)]">
+            <div className="flex flex-col rounded-lg border bg-muted/15 p-2">
+              <div className="mb-2 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+                <span>已就绪 {availableCliCount}/{EXTERNAL_CLI_CATALOG.length}</span>
+                <button
+                  type="button"
+                  disabled={detectingClis}
+                  onClick={() => void refreshExternalClis()}
+                  className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  <RefreshCw className={`size-3 ${detectingClis ? "animate-spin" : ""}`} />重检
+                </button>
+              </div>
+              <div className="max-h-[310px] space-y-1 overflow-y-auto pr-0.5">
+                {EXTERNAL_CLI_CATALOG.map((cli) => {
+                  const info = externalClis.find((c) => c.id === cli.id)
+                  const isSelected = editingCliId === cli.id
+                  const isActive = prefs.engine === cli.id
+                  return (
+                    <button
+                      key={cli.id}
+                      type="button"
+                      onClick={() => setEditingCliId(cli.id)}
+                      className={`w-full rounded-md border px-2.5 py-2 text-left transition-colors ${isSelected ? "border-primary bg-primary/10 text-foreground" : "border-transparent hover:bg-accent/70 text-muted-foreground hover:text-foreground"}`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="flex items-center gap-1.5 truncate text-xs font-medium">
+                          <Terminal className="size-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{cli.shortName}</span>
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {isActive ? (
+                            <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-medium text-emerald-300">使用中</span>
+                          ) : null}
+                          <span className={`size-1.5 rounded-full ${info?.available ? "bg-emerald-500" : "bg-muted-foreground/35"}`} aria-hidden="true" />
+                        </div>
+                      </div>
+                      <p className="mt-0.5 truncate font-mono text-[10px] opacity-70">
+                        {detectingClis && !info
+                          ? "检测中…"
+                          : info?.available
+                            ? (info.version?.slice(0, 22) || info.command)
+                            : `未检测到 ${cli.defaultCommand}`}
+                      </p>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border bg-card/50 p-3.5">
+              <div className="space-y-1.5 border-b pb-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="text-sm font-semibold">{selectedCliMeta.name}</h2>
+                    {isViewingActiveTarget ? (
+                      <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">当前生效</Badge>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                      {selectedCliMeta.supportsDynamicMcp ? "动态注入 MCP" : "复用外部 MCP 配置"}
+                    </Badge>
+                    {selectedCliMeta.supportsResume ? (
+                      <Badge variant="outline" className="h-4 px-1.5 text-[10px]">多轮续接</Badge>
+                    ) : null}
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">{selectedCliMeta.note}</p>
+              </div>
+
+              <div className={`rounded-md border px-3 py-2 text-xs ${selectedCliStatus?.available ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200" : "border-amber-500/35 bg-amber-500/10 text-amber-200"}`}>
+                {selectedCliStatus?.available ? (
+                  <p className="truncate font-mono text-[11px]">
+                    已就绪：{selectedCliStatus.resolvedCommand ?? selectedCliStatus.command}
+                    {selectedCliStatus.version ? ` (${selectedCliStatus.version})` : ""}
+                  </p>
+                ) : (
+                  <p className="text-[11px]">
+                    当前 PATH 中未检测到 `{selectedCliStatus?.command ?? selectedCliMeta.defaultCommand}`，请先安装对应 CLI 或在下方指定可执行路径。
+                  </p>
+                )}
+                {!selectedCliMeta.supportsDynamicMcp ? (
+                  <p className="mt-1 text-[11px] opacity-85">
+                    提示：请先在顶栏「外部 MCP」中点击一键写入 {selectedCliMeta.shortName.replace(" CLI", "")} 配置，此引擎将自动复用。
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">可选模型覆盖（--model）</span>
+                  <input
+                    value={selectedCliProfile.model}
+                    onChange={(event) => updateCliProfile(editingCliId, { model: event.target.value })}
+                    placeholder={selectedCliMeta.modelPlaceholder}
+                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">自定义可执行路径（可选）</span>
+                  <input
+                    value={selectedCliProfile.command}
+                    onChange={(event) => updateCliProfile(editingCliId, { command: event.target.value })}
+                    placeholder={`留空自动查找 ${selectedCliMeta.commands.join(" / ")}`}
+                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
         ) : (
-          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
-            <p className="font-medium">外部 CLI 适配器已选择：{prefs.engine === "claude-cli" ? "Claude Code CLI" : "Codex CLI"}</p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              发起对话时，桌面端会自动把当前工程上下文、UI 规范卡和本地 MCP 凭据临时挂载给本机 CLI 进程；无需填写 BYOK API Key，也共享单轮草稿检查点回退与保存审批门禁。
+          /* Tab 4: App Version & Updates */
+          <div className="space-y-3 rounded-lg border bg-card/50 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">FairyGUI Maker Desktop</p>
+                <p className="mt-0.5 font-mono text-muted-foreground">当前版本：v{appVersion || "0.1.2"}</p>
+              </div>
+              <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs" disabled={checkingUpdate} onClick={() => void checkUpdates()}>
+                <RefreshCw className={`size-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />检查更新
+              </Button>
+            </div>
+            {updateResult ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
+                {updateResult.status === "update-available" ? (
+                  <>
+                    <span className="text-emerald-400">发现新版本 v{updateResult.latestVersion}（当前 v{updateResult.currentVersion}）</span>
+                    {updateResult.releaseUrl ? (
+                      <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => void desktop?.openExternalUrl(updateResult.releaseUrl!)}>
+                        <ExternalLink className="size-3.5" />前往发布页下载
+                      </Button>
+                    ) : null}
+                  </>
+                ) : updateResult.status === "up-to-date" ? (
+                  <span className="text-muted-foreground">当前已是最新版本（v{updateResult.currentVersion}）。</span>
+                ) : (
+                  <span className="text-amber-300">更新检查未完成：{updateResult.error}</span>
+                )}
+              </div>
+            ) : null}
+            <p className="border-t pt-3 text-[11px] text-muted-foreground">
+              所有 BYOK API Key 与桌面端 MCP 令牌均经操作系统安全存储（Windows DPAPI / macOS Keychain）加密保存于应用私有数据目录，绝不写入用户工程目录。
             </p>
           </div>
         )}
 
-        {/* Version & Update Checker */}
-        <div className="rounded-lg border bg-muted/20 p-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="font-medium">应用版本：</span>
-              <span className="font-mono text-muted-foreground">v{appVersion || "0.1.2"}</span>
-            </div>
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={checkingUpdate} onClick={() => void checkUpdates()}>
-              <RefreshCw className={`size-3 ${checkingUpdate ? "animate-spin" : ""}`} />检查更新
-            </Button>
-          </div>
-          {updateResult ? (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-[11px]">
-              {updateResult.status === "update-available" ? (
-                <>
-                  <span className="text-emerald-400">发现新版本 v{updateResult.latestVersion}（当前 v{updateResult.currentVersion}）</span>
-                  {updateResult.releaseUrl ? (
-                    <Button type="button" size="sm" variant="secondary" className="h-6 px-2 text-[10px]" onClick={() => void desktop?.openExternalUrl(updateResult.releaseUrl!)}>
-                      <ExternalLink className="size-3" />前往发布页下载
-                    </Button>
-                  ) : null}
-                </>
-              ) : updateResult.status === "up-to-date" ? (
-                <span className="text-muted-foreground">当前已是最新版本（v{updateResult.currentVersion}）。</span>
-              ) : (
-                <span className="text-amber-300">更新检查未完成：{updateResult.error}</span>
-              )}
-            </div>
-          ) : null}
-        </div>
-
         <p role="status" className="min-h-5 text-xs text-muted-foreground">{status}</p>
 
-        <div className="flex justify-end gap-2 border-t pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
-          <Button type="button" onClick={() => void save()}>保存设置</Button>
+          {activeTab !== "about" ? (
+            <>
+              {!isViewingActiveTarget ? (
+                <Button type="button" variant="secondary" onClick={() => void saveConfig(false)}>
+                  仅保存配置
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => void saveConfig(true)}>
+                {isViewingActiveTarget ? "保存配置" : "保存并设为当前引擎"}
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
     </NativeModal>

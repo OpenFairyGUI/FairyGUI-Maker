@@ -10,6 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import {
+  generateText,
   isStepCount,
   jsonSchema,
   streamText,
@@ -22,7 +23,14 @@ import {
 import sharp from "sharp"
 import { z } from "zod"
 
-export type AgentProviderId = "anthropic" | "google" | "openai" | "openai-compatible"
+import {
+  AGENT_TOOL_LABELS,
+  getAgentProviderPreset,
+  type AgentProviderId,
+  type ExternalCliEngineId,
+} from "../agent-catalog"
+
+export type { AgentProviderId }
 
 export type AgentModelConfig = {
   provider: AgentProviderId
@@ -83,6 +91,7 @@ export type ChatThreadSummary = {
 
 export type ChatThread = ChatThreadSummary & {
   messages: ChatMessage[]
+  cliSessions?: Partial<Record<ExternalCliEngineId, string>>
 }
 
 export type AgentCanvasSyncEvent = {
@@ -129,8 +138,18 @@ export type ChatTurnInput = {
   contextRef?: AgentContextRef | null
   attachments?: AgentAttachment[]
   uiSpecMarkdown?: string
+  cliExecutable?: string
+  cliModel?: string
   modelConfig: AgentModelConfig
 }
+
+export type AgentConnectionTestResult =
+  | { ok: true; latencyMs: number; replyPreview: string }
+  | { ok: false; latencyMs: number; error: string }
+
+export type AgentProviderModelsResult =
+  | { ok: true; models: string[] }
+  | { ok: false; error: string }
 
 export interface AgentEngine {
   readonly id: string
@@ -143,37 +162,7 @@ const MAX_AGENT_STEPS = 24
 const MAX_KEPT_HISTORY_IMAGES = 2
 const MAX_SCREENSHOT_EDGE = 1280
 
-const TOOL_LABELS: Record<string, string> = {
-  openfairygui_backend_get_capabilities: "读取后端能力清单",
-  openfairygui_backend_open_session: "打开工程会话",
-  openfairygui_backend_get_session: "读取会话状态",
-  openfairygui_backend_get_project_outline: "读取工程包与组件目录",
-  openfairygui_backend_query_entity: "查询组件与节点属性",
-  openfairygui_backend_read_session_state: "读取完整工程模型",
-  openfairygui_backend_validate_session: "校验工程结构完整性",
-  openfairygui_backend_preflight_transaction: "预检修改事务影响",
-  openfairygui_backend_apply_transaction: "修改工程草稿",
-  openfairygui_backend_save_session: "保存工程到磁盘",
-  openfairygui_backend_materialize_session: "物化工程目录",
-  openfairygui_backend_close_session: "关闭工程会话",
-  open_session_preview: "同步草稿预览",
-  list_viewer_components: "获取画布组件列表",
-  render_component_preview: "渲染编辑预览画布",
-  publish_artifact: "发布原生 .fui 验收产物",
-  list_artifact_components: "获取发布包组件列表",
-  open_artifact_player: "打开原生 Player",
-  render_artifact_component: "在原生 Player 渲染验收",
-  update_render_session: "更新画布交互状态",
-  set_render_view: "调整画布视口与缩放",
-  get_render_observation: "读取画布对象树与状态",
-  capture_render_screenshot: "捕获画布截图",
-  run_ui_scenario: "执行连续 UI 交互验收",
-  inspect_project_assets: "检查工程资源健康度",
-  save_visual_baseline: "保存视觉回归基线",
-  compare_visual_baseline: "比对视觉回归基线",
-  list_visual_baselines: "查看视觉基线列表",
-  read_ui_authoring_guide: "查阅 FairyGUI UI 制作规范",
-}
+const TOOL_LABELS = AGENT_TOOL_LABELS
 
 const DESKTOP_HIDDEN_TOOLS = new Set([
   "openfairygui_backend_open_session",
@@ -234,21 +223,138 @@ async function readAuthoringGuide(): Promise<string> {
 }
 
 export function createLanguageModelFromConfig(config: AgentModelConfig): LanguageModel {
+  const preset = getAgentProviderPreset(config.provider)
   const apiKey = config.apiKey.trim()
-  if (!apiKey) throw new Error("请先在右上角「模型设置」中配置 API Key。")
-  const modelId = config.model.trim()
+  if (preset.requiresApiKey && !apiKey) {
+    throw new Error(`请先在右上角「模型设置」中配置 ${preset.name} 的 API Key。`)
+  }
+  const modelId = config.model.trim() || preset.defaultModel
   if (!modelId) throw new Error("请先在「模型设置」中填写模型 ID。")
-  switch (config.provider) {
+  const baseURL = config.baseUrl?.trim() || preset.defaultBaseUrl || undefined
+  switch (preset.sdk) {
     case "anthropic":
-      return createAnthropic({ apiKey, baseURL: config.baseUrl?.trim() || undefined })(modelId)
+      return createAnthropic({ apiKey, baseURL })(modelId)
     case "google":
-      return createGoogleGenerativeAI({ apiKey, baseURL: config.baseUrl?.trim() || undefined })(modelId)
+      return createGoogleGenerativeAI({ apiKey, baseURL })(modelId)
     case "openai":
-      return createOpenAI({ apiKey, baseURL: config.baseUrl?.trim() || undefined })(modelId)
+      return createOpenAI({ apiKey, baseURL })(modelId)
     case "openai-compatible": {
-      const baseURL = config.baseUrl?.trim()
-      if (!baseURL) throw new Error("使用自定义 OpenAI 兼容模型时，请先填写 Base URL。")
-      return createOpenAICompatible({ name: "custom-openai", apiKey, baseURL }).chatModel(modelId)
+      if (!baseURL) throw new Error(`使用 ${preset.name} 时，请先填写 Base URL。`)
+      const headers = config.provider === "openrouter"
+        ? {
+          "HTTP-Referer": "https://github.com/OpenFairyGUI/FairyGUI-Maker",
+          "X-Title": "FairyGUI Maker",
+        }
+        : undefined
+      return createOpenAICompatible({
+        name: config.provider,
+        apiKey: apiKey || "not-required",
+        baseURL,
+        ...(headers ? { headers } : {}),
+      }).chatModel(modelId)
+    }
+  }
+}
+
+export async function listAgentProviderModels(
+  input: { provider: AgentProviderId; baseUrl?: string; apiKey?: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<AgentProviderModelsResult> {
+  const preset = getAgentProviderPreset(input.provider)
+  const rawBase = (input.baseUrl?.trim() || preset.defaultBaseUrl || "").replace(/\/+$/, "")
+  if (!rawBase) {
+    return { ok: false, error: "请先填写服务地址（Base URL）再探测可用模型。" }
+  }
+  let parsedBase: URL
+  try {
+    parsedBase = new URL(rawBase)
+    if (parsedBase.protocol !== "http:" && parsedBase.protocol !== "https:") {
+      return { ok: false, error: "仅支持 http:// 或 https:// 协议的服务地址。" }
+    }
+  } catch {
+    return { ok: false, error: "Base URL 格式无效，请检查后重试。" }
+  }
+
+  const headers: Record<string, string> = { Accept: "application/json" }
+  const trimmedKey = input.apiKey?.trim()
+  if (trimmedKey) headers.Authorization = `Bearer ${trimmedKey}`
+
+  const extractIds = (payload: unknown): string[] => {
+    if (!payload || typeof payload !== "object") return []
+    const record = payload as { data?: unknown; models?: unknown }
+    const ids = new Set<string>()
+    if (Array.isArray(record.data)) {
+      for (const item of record.data) {
+        if (item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string") {
+          const id = (item as { id: string }).id.trim()
+          if (id) ids.add(id)
+        }
+      }
+    }
+    if (Array.isArray(record.models)) {
+      for (const item of record.models) {
+        if (item && typeof item === "object") {
+          const entry = item as { name?: unknown; model?: unknown; id?: unknown }
+          const name = typeof entry.name === "string"
+            ? entry.name.trim()
+            : (typeof entry.model === "string" ? entry.model.trim() : (typeof entry.id === "string" ? entry.id.trim() : ""))
+          if (name) ids.add(name)
+        }
+      }
+    }
+    return [...ids].slice(0, 120)
+  }
+
+  const endpoints = [`${rawBase}/models`]
+  if (input.provider === "ollama") {
+    endpoints.push(`${parsedBase.origin}/api/tags`)
+  }
+
+  let lastError = "未获取到模型列表。"
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetchImpl(endpoint, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(5_000),
+      })
+      if (!response.ok) {
+        lastError = `HTTP ${response.status}（${endpoint}）`
+        continue
+      }
+      const json = await response.json()
+      const models = extractIds(json)
+      return { ok: true, models }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error)
+    }
+  }
+  return { ok: false, error: `无法连接模型服务：${lastError}` }
+}
+
+export async function testAgentModelConnection(
+  config: AgentModelConfig,
+  createModel: (config: AgentModelConfig) => LanguageModel = createLanguageModelFromConfig,
+): Promise<AgentConnectionTestResult> {
+  const started = Date.now()
+  try {
+    const model = createModel(config)
+    const response = await generateText({
+      model,
+      prompt: "Reply with OK.",
+      maxOutputTokens: 16,
+      abortSignal: AbortSignal.timeout(15_000),
+    })
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      replyPreview: response.text.trim().slice(0, 80) || "OK",
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      error: error instanceof Error ? error.message : String(error),
     }
   }
 }
@@ -337,6 +443,7 @@ const chatThreadSchema = z.object({
   updatedAt: z.string(),
   messageCount: z.number().int().nonnegative(),
   messages: z.array(z.any()),
+  cliSessions: z.record(z.string(), z.string()).optional(),
 })
 
 export class DesktopAgentService implements AgentEngine {
@@ -450,6 +557,14 @@ export class DesktopAgentService implements AgentEngine {
     }
   }
 
+  async testConnection(config: AgentModelConfig): Promise<AgentConnectionTestResult> {
+    return await testAgentModelConnection(config, this.deps.createModel ?? createLanguageModelFromConfig)
+  }
+
+  async listProviderModels(input: { provider: AgentProviderId; baseUrl?: string; apiKey?: string }): Promise<AgentProviderModelsResult> {
+    return await listAgentProviderModels(input)
+  }
+
   abortTurn(threadId: string) {
     const controller = this.activeTurns.get(threadId)
     if (controller) {
@@ -560,8 +675,9 @@ export class DesktopAgentService implements AgentEngine {
     try {
       await Promise.all([mcpServer.connect(serverTransport), mcpClient.connect(clientTransport)])
       const listedTools = await mcpClient.listTools()
-      const useNativeToolImages = input.modelConfig.visionEnabled && input.modelConfig.provider !== "openai-compatible"
-      const useBridgeImages = input.modelConfig.visionEnabled && input.modelConfig.provider === "openai-compatible"
+      const preset = getAgentProviderPreset(input.modelConfig.provider)
+      const useNativeToolImages = input.modelConfig.visionEnabled && preset.visionTransport === "native"
+      const useBridgeImages = input.modelConfig.visionEnabled && preset.visionTransport === "bridge"
 
       const tools: ToolSet = {
         read_ui_authoring_guide: tool({

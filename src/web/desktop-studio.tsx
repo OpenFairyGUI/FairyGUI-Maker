@@ -1832,7 +1832,9 @@ function DesktopStudioWorkspace({
                     componentName: rendered.componentName,
                   } : null)}
                   onClearContext={() => { setPinnedContext(null); setSelectedNode(null) }}
-                  externalBusy={(sessionsQuery.data?.mcp.some((item) => item.activeRequests > 0) ?? false)}
+                  externalBusy={(sessionsQuery.data?.mcp.some((item) => !item.internalCli && item.activeRequests > 0) ?? false)}
+                  externalPendingApprovals={pendingApprovals}
+                  onDecideExternalApproval={handleApprovalDecision}
                   injectedAttachment={injectedChatAttachment}
                   onConsumeInjectedAttachment={() => setInjectedChatAttachment(null)}
                   injectedPrompt={injectedPrompt}
@@ -1900,9 +1902,29 @@ function DesktopStudioWorkspace({
                 {/* External Agent Live Activity Feed */}
                 <section className="rounded-lg border bg-card p-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-semibold">实时工程活动</h2>
+                    <h2 className="text-xs font-semibold">实时工程活动与已连 Agent</h2>
                     <span className="text-[11px] text-muted-foreground">{sessionsQuery.data?.mcp.length ?? 0} 个 MCP 连接</span>
                   </div>
+                  {sessionsQuery.data?.mcp.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {sessionsQuery.data.mcp.map((session, idx) => {
+                        const label = session.clientName
+                          ? `${session.clientName}${session.clientVersion ? ` ${session.clientVersion}` : ""}`
+                          : (session.internalCli ?? "MCP Agent")
+                        return (
+                          <Badge
+                            key={session.id ?? idx}
+                            variant={session.activeRequests > 0 ? "default" : "secondary"}
+                            className="h-5 gap-1 px-2 text-[10px]"
+                          >
+                            <span className={`size-1.5 rounded-full ${session.activeRequests > 0 ? "bg-emerald-300 animate-pulse" : "bg-emerald-500"}`} aria-hidden="true" />
+                            <span>{label}</span>
+                            {session.internalCli ? <span className="opacity-70">(内置 CLI)</span> : null}
+                          </Badge>
+                        )
+                      })}
+                    </div>
+                  ) : null}
                   {recentActivity.length > 0 ? (
                     <ul className="mt-2 space-y-1.5 text-[11px]">
                       {recentActivity.map((item, idx) => (

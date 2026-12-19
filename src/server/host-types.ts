@@ -27,6 +27,9 @@ export type McpSession = {
   lastActivityAt: string
   lastError: string | null
   activeRequests: number
+  clientName: string | null
+  clientVersion: string | null
+  internalCli: string | null
   transport: WebStandardStreamableHTTPServerTransport
   server: McpServer
 }
