@@ -83,6 +83,36 @@ for (const mode of ["Viewer", "Player"] as const) {
     r.reply({ kind: "response", requestId: syncCommand.requestId, ok: true, value: { sourceRevision: "revision-2" }, runtimeEventSeq: 0 })
     assert.deepEqual(await synced, { sourceRevision: "revision-2", runtimeEventSeq: 0 })
 
+    // Verify persistent selected highlight, stage display (pan/checkerboard), and wheel/pan gesture events
+    const zoomDeltas: number[] = []
+    const pans: Array<{ panX: number; panY: number }> = []
+    frame.setWheelZoomHandler((delta) => zoomDeltas.push(delta))
+    frame.setPanChangedHandler((pan) => pans.push(pan))
+
+    received = r.command()
+    const selReq = frame.setSelectedTarget("/pkg/comp/n1")
+    const selCmd = await received
+    assert.equal(selCmd.kind, "set-selected-target")
+    if (selCmd.kind !== "set-selected-target") assert.fail("wrong command")
+    assert.equal(selCmd.targetId, "/pkg/comp/n1")
+    r.reply({ kind: "response", requestId: selCmd.requestId, ok: true, value: { targetId: "/pkg/comp/n1" }, runtimeEventSeq: 0 })
+    assert.deepEqual(await selReq, { targetId: "/pkg/comp/n1", runtimeEventSeq: 0 })
+
+    received = r.command()
+    const dispReq = frame.setStageDisplay({ panX: 30, panY: -20, checkerboard: true })
+    const dispCmd = await received
+    assert.equal(dispCmd.kind, "set-stage-display")
+    if (dispCmd.kind !== "set-stage-display") assert.fail("wrong command")
+    assert.equal(dispCmd.panX, 30)
+    assert.equal(dispCmd.panY, -20)
+    assert.equal(dispCmd.checkerboard, true)
+    r.reply({ kind: "wheel-zoom", deltaZoom: 0.15 })
+    r.reply({ kind: "pan-changed", panX: 45, panY: -10 })
+    r.reply({ kind: "response", requestId: dispCmd.requestId, ok: true, value: { panX: 30, panY: -20, checkerboard: true }, runtimeEventSeq: 0 })
+    assert.deepEqual(await dispReq, { panX: 30, panY: -20, checkerboard: true, runtimeEventSeq: 0 })
+    assert.deepEqual(zoomDeltas, [0.15])
+    assert.deepEqual(pans, [{ panX: 45, panY: -10 }])
+
     frame.destroy()
     frame.destroy()
     await assert.rejects(frame.observe(), /session closed/)

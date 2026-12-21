@@ -558,10 +558,11 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
   )
 }
 
-export function GameExportDialog({ open, onClose, summary, onExported }: {
+export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, onExported }: {
   open: boolean
   onClose: () => void
   summary: DesktopProjectSummary
+  onSaveBeforeExport?: () => Promise<DesktopProjectSummary | null>
   onExported: (result: Extract<GameExportResult, { ok: true }>) => void
 }) {
   const desktop = getDesktopApi()
@@ -569,7 +570,7 @@ export function GameExportDialog({ open, onClose, summary, onExported }: {
   const [targetType, setTargetType] = useState<GameExportTarget>(summary.exportProfile?.targetType ?? "project")
   const [onlyChanged, setOnlyChanged] = useState(true)
   const [exportOnSave, setExportOnSave] = useState(summary.exportProfile?.exportOnSave ?? false)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<"export" | "save-export" | null>(null)
   const [result, setResult] = useState<GameExportResult | null>(null)
 
   useEffect(() => {
@@ -586,24 +587,42 @@ export function GameExportDialog({ open, onClose, summary, onExported }: {
     if (picked) setOutputDir(picked)
   }
 
+  const runExportWithSummary = async (activeSummary: DesktopProjectSummary) => {
+    if (!desktop || !outputDir.trim()) return
+    const exported = await desktop.exportToGame({
+      sessionId: activeSummary.session.sessionId,
+      expectedRevision: activeSummary.session.revision,
+      outputDir: outputDir.trim(),
+      targetType,
+      onlyChangedPackages: onlyChanged && activeSummary.changedPackages.length > 0,
+      saveProfile: true,
+      exportOnSave,
+    })
+    setResult(exported)
+    if (exported.ok) onExported(exported)
+  }
+
   const runExport = async () => {
     if (!desktop || !outputDir.trim()) return
-    setBusy(true)
+    setBusy("export")
     setResult(null)
     try {
-      const exported = await desktop.exportToGame({
-        sessionId: summary.session.sessionId,
-        expectedRevision: summary.session.revision,
-        outputDir: outputDir.trim(),
-        targetType,
-        onlyChangedPackages: onlyChanged && summary.changedPackages.length > 0,
-        saveProfile: true,
-        exportOnSave,
-      })
-      setResult(exported)
-      if (exported.ok) onExported(exported)
+      await runExportWithSummary(summary)
     } finally {
-      setBusy(false)
+      setBusy(null)
+    }
+  }
+
+  const runSaveAndExport = async () => {
+    if (!desktop || !outputDir.trim() || !onSaveBeforeExport) return
+    setBusy("save-export")
+    setResult(null)
+    try {
+      const savedSummary = await onSaveBeforeExport()
+      if (!savedSummary) return
+      await runExportWithSummary(savedSummary)
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -613,7 +632,11 @@ export function GameExportDialog({ open, onClose, summary, onExported }: {
         {summary.session.dirty ? (
           <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden="true" />
-            <span>当前工程存在未保存改动。请先点击顶栏「保存」后再导出，确保导出的 `.fui` 与磁盘版本一致。</span>
+            <span>
+              {onSaveBeforeExport
+                ? "当前工程存在未保存改动。可直接点击下方「保存并立即导出」，一键写入磁盘并同步导出最新 `.fui`。"
+                : "当前工程存在未保存改动。请先点击顶栏「保存」后再导出，确保导出的 `.fui` 与磁盘版本一致。"}
+            </span>
           </div>
         ) : null}
 
@@ -686,10 +709,17 @@ export function GameExportDialog({ open, onClose, summary, onExported }: {
 
         <div className="flex justify-end gap-2 border-t pt-3">
           <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
-          <Button type="button" onClick={() => void runExport()} disabled={busy || !outputDir.trim() || summary.session.dirty}>
-            {busy ? <RefreshCw className="size-4 animate-spin" /> : <Upload className="size-4" />}
-            {busy ? "正在导出…" : "立即导出到游戏目录"}
-          </Button>
+          {summary.session.dirty && onSaveBeforeExport ? (
+            <Button type="button" onClick={() => void runSaveAndExport()} disabled={Boolean(busy) || !outputDir.trim()}>
+              {busy === "save-export" ? <RefreshCw className="size-4 animate-spin" /> : <Upload className="size-4" />}
+              {busy === "save-export" ? "正在保存并导出…" : "保存并立即导出"}
+            </Button>
+          ) : (
+            <Button type="button" onClick={() => void runExport()} disabled={Boolean(busy) || !outputDir.trim() || summary.session.dirty}>
+              {busy === "export" ? <RefreshCw className="size-4 animate-spin" /> : <Upload className="size-4" />}
+              {busy === "export" ? "正在导出…" : "立即导出到游戏目录"}
+            </Button>
+          )}
         </div>
       </div>
     </NativeModal>
@@ -707,9 +737,11 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
   const desktop = getDesktopApi()
   const [packageId, setPackageId] = useState(initialPackageId || summary.packages[0]?.id || "")
   const [folderPath, setFolderPath] = useState("/")
+  const [debouncedFolderPath, setDebouncedFolderPath] = useState("/")
   const [replaceExisting, setReplaceExisting] = useState(true)
   const [skipDuplicates, setSkipDuplicates] = useState(false)
   const [preview, setPreview] = useState<SliceImportPreviewResult | null>(null)
+  const [thumbUrls, setThumbUrls] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
@@ -719,8 +751,33 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
       ? initialPackageId
       : (summary.packages[0]?.id ?? "")
     setPackageId(nextPkg)
+    setDebouncedFolderPath(folderPath)
     setError("")
   }, [open, initialPackageId, summary.packages])
+
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => {
+      setDebouncedFolderPath(folderPath)
+    }, 280)
+    return () => window.clearTimeout(timer)
+  }, [open, folderPath])
+
+  useEffect(() => {
+    if (!open || files.length === 0) {
+      setThumbUrls([])
+      return
+    }
+    const created = files.map((file) => {
+      const ext = file.name.split(".").pop()?.toLowerCase()
+      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png"
+      return URL.createObjectURL(new Blob([Uint8Array.from(file.bytes)], { type: mime }))
+    })
+    setThumbUrls(created)
+    return () => {
+      for (const url of created) URL.revokeObjectURL(url)
+    }
+  }, [open, files])
 
   useEffect(() => {
     if (!open || !desktop || !packageId || files.length === 0) return
@@ -731,7 +788,7 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
       sessionId: summary.session.sessionId,
       expectedRevision: summary.session.revision,
       packageId,
-      folderPath,
+      folderPath: debouncedFolderPath,
       files,
     }).then((result) => {
       if (!cancelled) setPreview(result)
@@ -741,7 +798,7 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
       if (!cancelled) setBusy(false)
     })
     return () => { cancelled = true }
-  }, [open, desktop, packageId, folderPath, files, summary.session.sessionId, summary.session.revision])
+  }, [open, desktop, packageId, debouncedFolderPath, files, summary.session.sessionId, summary.session.revision])
 
   const commit = async () => {
     if (!desktop || !packageId || files.length === 0) return
@@ -799,30 +856,48 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
 
         {preview && preview.ok ? (
           <div className="max-h-64 divide-y overflow-y-auto rounded-lg border text-xs">
-            {preview.items.map((item, idx) => (
+            {preview.items.map((item, idx) => {
+              const thumbSrc = thumbUrls[idx]
+              return (
               <div key={`${item.name}:${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate font-medium">{item.name}</span>
-                    {item.width && item.height ? <span className="text-[11px] text-muted-foreground">{item.width}×{item.height}</span> : null}
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {thumbSrc ? (
+                    <div
+                      className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded border border-white/10"
+                      style={{
+                        backgroundImage: "linear-gradient(45deg, #222631 25%, transparent 25%), linear-gradient(-45deg, #222631 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #222631 75%), linear-gradient(-45deg, transparent 75%, #222631 75%)",
+                        backgroundSize: "10px 10px",
+                        backgroundPosition: "0 0, 0 5px, 5px -5px, -5px 0",
+                        backgroundColor: "#171a22",
+                      }}
+                    >
+                      <img src={thumbSrc} alt={item.name} className="max-h-full max-w-full object-contain" />
+                    </div>
+                  ) : null}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-medium">{item.name}</span>
+                      {item.width && item.height ? <span className="text-[11px] text-muted-foreground">{item.width}×{item.height}</span> : null}
+                    </div>
+                    {item.error ? <p className="mt-0.5 text-[11px] text-destructive">{item.error}</p> : null}
+                    {item.dimensionChanged ? (
+                      <p className="mt-0.5 text-[11px] text-amber-400">
+                        尺寸变化预警：原 {item.previousWidth ?? "?"}×{item.previousHeight ?? "?"} → 新 {item.width}×{item.height}（请检查九宫格与布局）
+                      </p>
+                    ) : null}
+                    {item.duplicateOf ? (
+                      <p className="mt-0.5 text-[11px] text-blue-400">
+                        发现重复资源：与 {item.duplicateOf.packageName}/{item.duplicateOf.name}（{item.duplicateOf.resourceId}）字节完全一致
+                      </p>
+                    ) : null}
                   </div>
-                  {item.error ? <p className="mt-0.5 text-[11px] text-destructive">{item.error}</p> : null}
-                  {item.dimensionChanged ? (
-                    <p className="mt-0.5 text-[11px] text-amber-400">
-                      尺寸变化预警：原 {item.previousWidth ?? "?"}×{item.previousHeight ?? "?"} → 新 {item.width}×{item.height}（请检查九宫格与布局）
-                    </p>
-                  ) : null}
-                  {item.duplicateOf ? (
-                    <p className="mt-0.5 text-[11px] text-blue-400">
-                      发现重复资源：与 {item.duplicateOf.packageName}/{item.duplicateOf.name}（{item.duplicateOf.resourceId}）字节完全一致
-                    </p>
-                  ) : null}
                 </div>
                 <Badge variant={item.action === "invalid" ? "destructive" : item.action === "replace" ? "secondary" : "outline"}>
                   {item.action === "invalid" ? "无效" : item.action === "replace" ? "同名替换" : "新增切图"}
                 </Badge>
               </div>
-            ))}
+              )
+            })}
           </div>
         ) : preview && !preview.ok ? (
           <p role="alert" className="text-xs text-destructive">{preview.error.message}</p>
@@ -955,6 +1030,19 @@ export type ByokPreferences = {
   cliProfiles: Partial<Record<ExternalCliEngineId, ExternalCliProfile>>
 }
 
+export const BYOK_PREFS_EVENT = "fairygui-maker:byok-prefs-changed"
+
+export function notifyByokPreferencesChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(BYOK_PREFS_EVENT))
+  }
+}
+
+export function saveByokPreferences(next: ByokPreferences): void {
+  localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(next))
+  notifyByokPreferencesChanged()
+}
+
 export function loadByokPreferences(): ByokPreferences {
   try {
     const parsed = JSON.parse(localStorage.getItem(BYOK_PREFS_KEY) ?? "null")
@@ -993,7 +1081,7 @@ export function loadByokPreferences(): ByokPreferences {
   }
 }
 
-type SettingsTabId = "cloud" | "local" | "cli" | "image-gen" | "plugins" | "about"
+export type SettingsTabId = "cloud" | "local" | "cli" | "image-gen" | "plugins" | "about"
 
 const CLOUD_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category !== "local")
 const LOCAL_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category === "local")
@@ -1003,7 +1091,7 @@ function tabForPreferences(prefs: ByokPreferences): SettingsTabId {
   return getAgentProviderPreset(prefs.provider).category === "local" ? "local" : "cloud"
 }
 
-export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SettingsDialog({ open, initialTab = null, onClose }: { open: boolean; initialTab?: SettingsTabId | null; onClose: () => void }) {
   const desktop = getDesktopApi()
   const [prefs, setPrefs] = useState<ByokPreferences>(loadByokPreferences)
   const [activeTab, setActiveTab] = useState<SettingsTabId>(() => tabForPreferences(loadByokPreferences()))
@@ -1139,7 +1227,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     setImagePrefs(loadImageGenPreferences())
     setImageApiKeyDraft("")
     setImageTestResult(null)
-    const nextTab = tabForPreferences(loaded)
+    const nextTab = initialTab ?? tabForPreferences(loaded)
     setActiveTab(nextTab)
     if (getAgentProviderPreset(loaded.provider).category === "local") {
       setEditingLocalProvider(loaded.provider)
@@ -1160,7 +1248,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     void desktop.getMcpClients().then(setMcpClients).catch(() => setMcpClients([]))
     void refreshExternalClis(loaded.cliProfiles)
     void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
-  }, [open, desktop])
+  }, [open, initialTab, desktop])
 
   useEffect(() => {
     setApiKeyDraft("")
@@ -1218,7 +1306,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       }
 
       setPrefs(nextPrefs)
-      localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(nextPrefs))
+      saveByokPreferences(nextPrefs)
       if (desktop) {
         void desktop.syncImageGenConfig(toDesktopImageGenClientConfig(loadImageGenPreferences(), nextPrefs))
       }
@@ -1236,7 +1324,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         ...(activateCurrent ? { engine: editingCliId } : {}),
       }
       setPrefs(nextPrefs)
-      localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(nextPrefs))
+      saveByokPreferences(nextPrefs)
       void refreshExternalClis(nextPrefs.cliProfiles)
       setStatus(
         activateCurrent
@@ -1370,6 +1458,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     if (!desktop) return
     await desktop.deleteSecret(secretKeyName)
     setSavedKeys((prev) => ({ ...prev, [selectedProvider]: false }))
+    notifyByokPreferencesChanged()
     setStatus(`已清除 ${selectedPreset.name} 的加密 API Key。`)
   }
 

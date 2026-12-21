@@ -300,6 +300,10 @@ export type ViewerRendererHandle = {
   renderSessionId: string
   setPickMode: (enabled: boolean) => Promise<Record<string, unknown>>
   setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => void
+  setSelectedTarget: (targetId: string | null) => Promise<Record<string, unknown>>
+  setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean }) => Promise<Record<string, unknown>>
+  setWheelZoomHandler: (handler: ((deltaZoom: number) => void) | null) => void
+  setPanChangedHandler: (handler: ((pan: { panX: number; panY: number }) => void) | null) => void
   hotSwap: (nextBundle: ViewerProjectBundle) => Promise<RenderSessionClient>
   stop: () => void
 }
@@ -333,6 +337,11 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
     get renderSessionId() { return active.delivery.renderSessionId },
     setPickMode: (enabled: boolean) => frame.setPickMode(enabled),
     setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => frame.setPickHandler(handler),
+    setSelectedTarget: (targetId: string | null) => frame.setSelectedTarget?.(targetId) ?? Promise.resolve({}),
+    setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean }) =>
+      frame.setStageDisplay?.(display) ?? Promise.resolve({}),
+    setWheelZoomHandler: (handler) => frame.setWheelZoomHandler?.(handler),
+    setPanChangedHandler: (handler) => frame.setPanChangedHandler?.(handler),
     async hotSwap(nextBundle: ViewerProjectBundle) {
       signal.throwIfAborted()
       active.delivery.stop()

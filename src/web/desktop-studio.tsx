@@ -12,19 +12,24 @@ import {
   ChevronsUpDown,
   Copy,
   Crosshair,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
   FileCode2,
   FolderOpen,
   FolderPlus,
+  Grid2x2,
   Image as ImageIcon,
   ImagePlus,
   Images,
+  Keyboard,
   Layers,
   LayoutGrid,
   MousePointer2,
   Package,
+  PanelLeft,
+  PanelRight,
   Pin,
   Play,
   Plug,
@@ -44,7 +49,7 @@ import {
   ZoomOut,
 } from "lucide-react"
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type { PanelImperativeHandle } from "react-resizable-panels"
+import type { Layout, PanelImperativeHandle } from "react-resizable-panels"
 
 import { DesktopBoardView, DRAG_COMPONENT_MIME, type FreeBoardItem } from "@/components/desktop-board-view"
 import { DesktopChatPanel } from "@/components/desktop-chat-panel"
@@ -60,8 +65,10 @@ import {
   loadByokPreferences,
   loadImageGenPreferences,
   toDesktopImageGenClientConfig,
+  type SettingsTabId,
 } from "@/components/desktop-dialogs"
 import { DesktopMicroInspector } from "@/components/desktop-micro-inspector"
+import { QuickJumpDialog, ShortcutsHelpDialog, type QuickJumpAction } from "@/components/desktop-quick-jump"
 import { DesktopResourcesPanel } from "@/components/desktop-resources-panel"
 import {
   CanvasPinsOverlay,
@@ -82,6 +89,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { ToastViewport, type ToastItem, type ToastTone } from "@/components/ui/toast"
 import { ViewerLoading } from "@/components/workbench"
 import { getArtifact, getSessions } from "@/lib/api"
 import { getDesktopApi } from "@/lib/desktop-bridge"
@@ -98,6 +106,7 @@ import {
   type StressTestMode,
 } from "@/lib/stress-test"
 import { readViewerProject, startViewerRenderer, type ViewerProjectBundle, type ViewerRendererHandle } from "@/lib/viewer"
+import type { VisualBaselinesDesktopContext } from "@/visual-baselines"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type { DesktopPublishResult, SliceTransferFile } from "../desktop/ipc-contract"
 import type { DesignPluginSource } from "../design-plugins/protocol"
@@ -303,6 +312,40 @@ function applyOptimisticPatchToInspectedNode(
 }
 
 const FREE_BOARD_STORAGE_PREFIX = "fairygui-maker.desktop.free-board.v1:"
+const STUDIO_LAYOUT_STORAGE_KEY = "fairygui-maker.desktop.studio-layout.v1"
+
+type StageBgMode = "dark" | "light" | "checker"
+
+function loadStudioPanelLayout(): Layout | undefined {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STUDIO_LAYOUT_STORAGE_KEY) ?? "null")
+    if (!raw || typeof raw !== "object") return undefined
+    const left = Number(raw["studio-left"])
+    const stage = Number(raw["studio-stage"])
+    const right = Number(raw["studio-right"])
+    if (![left, stage, right].every((v) => Number.isFinite(v) && v >= 0 && v <= 100)) return undefined
+    if (stage < 20) return undefined
+    const total = left + stage + right
+    if (Math.abs(total - 100) > 2) return undefined
+    return { "studio-left": left, "studio-stage": stage, "studio-right": right }
+  } catch {
+    return undefined
+  }
+}
+
+function saveStudioPanelLayout(layout: Layout) {
+  try {
+    localStorage.setItem(STUDIO_LAYOUT_STORAGE_KEY, JSON.stringify(layout))
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+function isKeyboardTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable
+}
 
 function loadFreeBoardItems(projectPath: string): FreeBoardItem[] {
   try {
@@ -352,8 +395,12 @@ export function DesktopStudio() {
   const [openError, setOpenError] = useState("")
   const [createOpen, setCreateOpen] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsState, setSettingsState] = useState<{ open: boolean; tab: SettingsTabId | null }>({ open: false, tab: null })
   const [aiStreaming, setAiStreaming] = useState(false)
+
+  const openSettings = useCallback((tab?: SettingsTabId) => {
+    setSettingsState({ open: true, tab: tab ?? null })
+  }, [])
 
   const refreshRecent = async () => {
     if (!desktop) return
@@ -426,7 +473,7 @@ export function DesktopStudio() {
           }}
           onCreateProject={() => setCreateOpen(true)}
           onOpenMcp={() => setMcpOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={openSettings}
         />
       ) : (
         <DesktopLauncher
@@ -440,7 +487,7 @@ export function DesktopStudio() {
             setRecentProjects(await desktop.removeRecentProject(target))
           }}
           onOpenMcp={() => setMcpOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
         />
       )}
       <CreateProjectDialog
@@ -453,7 +500,11 @@ export function DesktopStudio() {
         }}
       />
       <McpConnectDialog open={mcpOpen} onClose={() => setMcpOpen(false)} />
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDialog
+        open={settingsState.open}
+        initialTab={settingsState.tab}
+        onClose={() => setSettingsState({ open: false, tab: null })}
+      />
     </div>
   )
 }
@@ -678,12 +729,17 @@ function DesktopStudioWorkspace({
   onCloseProject: () => void
   onCreateProject: () => void
   onOpenMcp: () => void
-  onOpenSettings: () => void
+  onOpenSettings: (tab?: SettingsTabId) => void
 }) {
   const desktop = getDesktopApi()!
-  const revealLabel = desktop.platform === "darwin" ? "在 Finder 中显示" : "在资源管理器中显示"
+  const isMac = desktop.platform === "darwin"
+  const modKey = isMac ? "⌘" : "Ctrl"
+  const revealLabel = isMac ? "在 Finder 中显示" : "在资源管理器中显示"
   const queryClient = useQueryClient()
   const leftPanelRef = useRef<PanelImperativeHandle>(null)
+  const rightPanelRef = useRef<PanelImperativeHandle>(null)
+  const componentSearchInputRef = useRef<HTMLInputElement>(null)
+  const stageViewportRef = useRef<HTMLDivElement>(null)
   const viewerFrameRef = useRef<HTMLIFrameElement>(null)
   const playerFrameRef = useRef<HTMLIFrameElement>(null)
   const sliceInputRef = useRef<HTMLInputElement>(null)
@@ -693,8 +749,16 @@ function DesktopStudioWorkspace({
   const viewerBrokerRef = useRef<RenderSessionState | null>(null)
   const connectedRevisionRef = useRef<string>("")
   const hotSwapQueueRef = useRef<Promise<void>>(Promise.resolve())
-  const viewerPickApiRef = useRef<{ setPickMode(enabled: boolean): Promise<unknown> } | null>(null)
-  const playerPickApiRef = useRef<{ setPickMode(enabled: boolean): Promise<unknown> } | null>(null)
+  const viewerPickApiRef = useRef<{
+    setPickMode(enabled: boolean): Promise<unknown>
+    setSelectedTarget(targetId: string | null): Promise<unknown>
+    setStageDisplay(display: { panX?: number; panY?: number; checkerboard?: boolean }): Promise<unknown>
+  } | null>(null)
+  const playerPickApiRef = useRef<{
+    setPickMode(enabled: boolean): Promise<unknown>
+    setSelectedTarget(targetId: string | null): Promise<unknown>
+    setStageDisplay(display: { panX?: number; panY?: number; checkerboard?: boolean }): Promise<unknown>
+  } | null>(null)
   const pendingRenderTargetRef = useRef<{ packageId: string; componentId: string; controllerName?: string; pageId?: string } | null>(null)
   const latestRevisionRef = useRef<number>(summary.session.revision)
   const patchQueueRef = useRef<{
@@ -708,6 +772,19 @@ function DesktopStudioWorkspace({
       patch: PatchDisplayNodeInput["patch"]
     } | null
   }>({ inFlight: false, pending: null })
+  const wheelZoomQueueRef = useRef<{ inFlight: boolean; pendingZoom: number | null }>({ inFlight: false, pendingZoom: null })
+  const toastTimersRef = useRef<Map<string, number>>(new Map())
+  const [initialPanelLayout] = useState<Layout | undefined>(() => loadStudioPanelLayout())
+  const [leftCollapsed, setLeftCollapsed] = useState(() => (initialPanelLayout ? initialPanelLayout["studio-left"] === 0 : false))
+  const [rightCollapsed, setRightCollapsed] = useState(() => (initialPanelLayout ? initialPanelLayout["studio-right"] === 0 : false))
+  const [stageBgMode, setStageBgMode] = useState<StageBgMode>("dark")
+  const stageBgModeRef = useRef<StageBgMode>(stageBgMode)
+  stageBgModeRef.current = stageBgMode
+  const [stagePan, setStagePan] = useState<{ panX: number; panY: number }>({ panX: 0, panY: 0 })
+  const [stageViewportSize, setStageViewportSize] = useState<{ width: number; height: number }>({ width: 1280, height: 760 })
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false)
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
   const [viewerReconnectSeq, setViewerReconnectSeq] = useState(0)
   const [viewerHotSwapping, setViewerHotSwapping] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
@@ -722,6 +799,12 @@ function DesktopStudioWorkspace({
   const [stressMode, setStressMode] = useState<StressTestMode>("none")
   const [safeAreaPreset, setSafeAreaPreset] = useState<SafeAreaPresetId>("none")
   const [filter, setFilter] = useState("")
+  const [layerFilter, setLayerFilter] = useState("")
+  const [layerExpandSignal, setLayerExpandSignal] = useState<{ mode: "default" | "expand-all" | "collapse-all"; seq: number }>({
+    mode: "default",
+    seq: 0,
+  })
+  const [stateBoardControllerName, setStateBoardControllerName] = useState("")
   const [collapsedPackages, setCollapsedPackages] = useState(() => new Set<string>())
   const [selectedNode, setSelectedNode] = useState<{ id: string; name: string; type: string } | null>(null)
   const [inspectedNode, setInspectedNode] = useState<InspectedDisplayNode | null>(null)
@@ -768,15 +851,143 @@ function DesktopStudioWorkspace({
   const [activeHandoffRef, setActiveHandoffRef] = useState<AgentHandoffRef | null>(null)
 
   const activeSession = stageMode === "player" ? playerSession : viewerSession
+  const activeSessionRef = useRef<RenderSessionClient | null>(activeSession)
+  activeSessionRef.current = activeSession
   const activeBroker = stageMode === "player" ? playerBroker : viewerBroker
   const rendered = brokerRendered(activeBroker)
   viewerBrokerRef.current = viewerBroker
   latestRevisionRef.current = summary.session.revision
   const zoom = activeBroker?.view.zoom ?? 1
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
   const background = activeBroker?.view.background ?? "#202226"
   const resolution = RESOLUTION_PRESETS.find((item) => item.id === resolutionId) ?? RESOLUTION_PRESETS[0]
   const resolutionRef = useRef(resolution)
   resolutionRef.current = resolution
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      toastTimersRef.current.delete(id)
+    }
+    setToasts((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  const pushToast = useCallback((
+    input: {
+      tone: ToastTone
+      message: string
+      detail?: string
+      actionLabel?: string
+      onAction?: () => void
+      copyText?: string
+    },
+    durationMs?: number,
+  ) => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    setStatusNotice(input.detail ? `${input.message} ${input.detail}` : input.message)
+    setToasts((prev) => [...prev.slice(-3), { id, ...input }])
+    const ttl = durationMs ?? (input.tone === "error" ? 7500 : input.tone === "warning" ? 5000 : 3600)
+    const timer = window.setTimeout(() => {
+      toastTimersRef.current.delete(id)
+      setToasts((prev) => prev.filter((item) => item.id !== id))
+    }, ttl)
+    toastTimersRef.current.set(id, timer)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      for (const timer of toastTimersRef.current.values()) window.clearTimeout(timer)
+      toastTimersRef.current.clear()
+    }
+  }, [])
+
+  // Measure central stage viewport so fixed-resolution presets scale proportionally without distorting aspect ratio.
+  useEffect(() => {
+    const el = stageViewportRef.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const updateSize = () => {
+      setStageViewportSize({
+        width: Math.max(240, Math.round(el.clientWidth)),
+        height: Math.max(200, Math.round(el.clientHeight)),
+      })
+    }
+    updateSize()
+    const observer = new ResizeObserver(updateSize)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const fixedStageFrame = useMemo(() => {
+    if (!resolution.width || !resolution.height) return null
+    const availW = Math.max(240, stageViewportSize.width - 48)
+    const availH = Math.max(200, stageViewportSize.height - 48)
+    const fitScale = Math.min(1, availW / resolution.width, availH / resolution.height)
+    return {
+      width: Math.max(160, Math.round(resolution.width * fitScale)),
+      height: Math.max(120, Math.round(resolution.height * fitScale)),
+      fitScale,
+    }
+  }, [resolution.width, resolution.height, stageViewportSize.width, stageViewportSize.height])
+
+  const commitZoomTarget = useCallback((nextZoom: number) => {
+    const clamped = Math.max(0.25, Math.min(4, Number(nextZoom.toFixed(2))))
+    wheelZoomQueueRef.current.pendingZoom = clamped
+    if (wheelZoomQueueRef.current.inFlight) return
+    const drain = async () => {
+      while (wheelZoomQueueRef.current.pendingZoom !== null) {
+        const targetZoom = wheelZoomQueueRef.current.pendingZoom
+        wheelZoomQueueRef.current.pendingZoom = null
+        const session = activeSessionRef.current
+        if (!session) break
+        wheelZoomQueueRef.current.inFlight = true
+        try {
+          await session.setView({ zoom: targetZoom })
+        } catch {
+          // Ignore transient view conflicts during rapid wheel zoom.
+        } finally {
+          wheelZoomQueueRef.current.inFlight = false
+        }
+      }
+    }
+    void drain()
+  }, [])
+
+  const handleWheelZoom = useCallback((deltaZoom: number) => {
+    const base = wheelZoomQueueRef.current.pendingZoom ?? zoomRef.current
+    commitZoomTarget(base + deltaZoom)
+  }, [commitZoomTarget])
+
+  const resetCanvasView = useCallback(() => {
+    const targetApi = stageMode === "player" ? playerPickApiRef.current : viewerPickApiRef.current
+    commitZoomTarget(1)
+    setStagePan({ panX: 0, panY: 0 })
+    if (targetApi) void targetApi.setStageDisplay({ panX: 0, panY: 0 }).catch(() => undefined)
+  }, [commitZoomTarget, stageMode])
+
+  const cycleStageBackground = useCallback(() => {
+    const nextMode: StageBgMode = stageBgMode === "dark" ? "light" : stageBgMode === "light" ? "checker" : "dark"
+    setStageBgMode(nextMode)
+    const targetApi = stageMode === "player" ? playerPickApiRef.current : viewerPickApiRef.current
+    const bgHex = nextMode === "light" ? "#f4f4f5" : "#202226"
+    void activeSessionRef.current?.setView({ background: bgHex }).catch(() => undefined)
+    if (targetApi) void targetApi.setStageDisplay({ checkerboard: nextMode === "checker" }).catch(() => undefined)
+  }, [stageBgMode, stageMode])
+
+  const toggleLeftPanel = useCallback(() => {
+    const panel = leftPanelRef.current
+    if (!panel) return
+    if (panel.isCollapsed()) panel.expand()
+    else panel.collapse()
+  }, [])
+
+  const toggleRightPanel = useCallback(() => {
+    const panel = rightPanelRef.current
+    if (!panel) return
+    if (panel.isCollapsed()) panel.expand()
+    else panel.collapse()
+  }, [])
 
   const changedPkgSet = useMemo(() => new Set(summary.changedPackages), [summary.changedPackages])
   const changedCompSet = useMemo(() => new Set(summary.changedComponents), [summary.changedComponents])
@@ -910,8 +1121,13 @@ function DesktopStudioWorkspace({
     const imgPrefs = loadImageGenPreferences()
     const clientCfg = toDesktopImageGenClientConfig(imgPrefs, loadByokPreferences())
     if (!clientCfg) {
-      setStatusNotice("请先在「设置 → 图像生成」中启用并配置 AI 生图模型。")
-      onOpenSettings()
+      pushToast({
+        tone: "warning",
+        message: "请先在「设置 → 图像生成」中启用并配置 AI 生图模型。",
+        actionLabel: "打开图像生成设置",
+        onAction: () => onOpenSettings("image-gen"),
+      })
+      onOpenSettings("image-gen")
       return
     }
     setRegeneratingImage(true)
@@ -1104,12 +1320,15 @@ function DesktopStudioWorkspace({
     copyToClipboard(resolved.filePath, "本地路径")
   }, [copyToClipboard, desktop, summary.session.sessionId])
 
-  const addComponentToFreeBoard = useCallback((target: {
-    packageId: string
-    packageName: string
-    componentId: string
-    componentName: string
-  }) => {
+  const addComponentToFreeBoard = useCallback((
+    target: {
+      packageId: string
+      packageName: string
+      componentId: string
+      componentName: string
+    },
+    position?: { x: number; y: number },
+  ) => {
     setFreeBoardItems((prev) => {
       if (prev.length >= 16) return prev
       const col = prev.length % 3
@@ -1122,8 +1341,8 @@ function DesktopStudioWorkspace({
           packageName: target.packageName,
           componentId: target.componentId,
           componentName: target.componentName,
-          x: 32 + col * 920,
-          y: 32 + row * 620,
+          x: position ? position.x : 32 + col * 920,
+          y: position ? position.y : 32 + row * 620,
           width: 860,
           height: 540,
         },
@@ -1212,6 +1431,41 @@ function DesktopStudioWorkspace({
     if (target) void target.setPickMode(pickMode && boardMode === "single").catch(() => undefined)
   }, [pickMode, stageMode, boardMode, viewerSession, playerSession])
 
+  // Keep persistent selected-element highlight box synced with active iframe runtime.
+  useEffect(() => {
+    const target = stageMode === "player" ? playerPickApiRef.current : viewerPickApiRef.current
+    if (!target) return
+    const activeTargetId = boardMode === "single" ? (selectedNode?.id ?? null) : null
+    void target.setSelectedTarget(activeTargetId).catch(() => undefined)
+  }, [selectedNode?.id, stageMode, boardMode, viewerSession, playerSession, rendered?.packageId, rendered?.componentId])
+
+  // Clear pan indicator when switching component.
+  useEffect(() => {
+    setStagePan({ panX: 0, panY: 0 })
+  }, [rendered?.packageId, rendered?.componentId])
+
+  const stateBoardControllers = useMemo(() => {
+    const comp = rendered ?? lastRenderedComponent
+    if (!comp) return []
+    const multiPage = comp.controllers.filter((item) => item.pages.length >= 2)
+    return multiPage.length > 0 ? multiPage : comp.controllers
+  }, [rendered, lastRenderedComponent])
+
+  const effectiveStateController = useMemo(() => {
+    if (stateBoardControllers.length === 0) return null
+    return stateBoardControllers.find((item) => item.name === stateBoardControllerName) ?? stateBoardControllers[0]!
+  }, [stateBoardControllers, stateBoardControllerName])
+
+  useEffect(() => {
+    if (!effectiveStateController) {
+      if (stateBoardControllerName) setStateBoardControllerName("")
+      return
+    }
+    if (stateBoardControllerName !== effectiveStateController.name) {
+      setStateBoardControllerName(effectiveStateController.name)
+    }
+  }, [effectiveStateController, stateBoardControllerName])
+
   const buildArtboardSpecs = useCallback((mode: "states" | "resolutions" | "free"): ArtboardSpec[] => {
     if (mode === "free") {
       return freeBoardItems.slice(0, 16).map((item) => ({
@@ -1234,7 +1488,7 @@ function DesktopStudioWorkspace({
         { id: "res-750x1334", label: "750×1334 (竖屏)", width: 750, height: 1334, background },
       ]
     }
-    const controller = comp.controllers.find((item) => item.pages.length >= 2) ?? comp.controllers[0]
+    const controller = effectiveStateController
     if (!controller || controller.pages.length === 0) return []
     const width = Math.max(480, Math.min(1280, Math.round(comp.width + 64)))
     const height = Math.max(360, Math.min(720, Math.round(comp.height + 64)))
@@ -1248,7 +1502,7 @@ function DesktopStudioWorkspace({
       controllerName: controller.name,
       pageId: page.id,
     }))
-  }, [rendered, lastRenderedComponent, background, freeBoardItems])
+  }, [rendered, lastRenderedComponent, background, freeBoardItems, effectiveStateController])
 
   const refreshBoard = useCallback(async (mode: "states" | "resolutions" | "free") => {
     const comp = rendered ?? lastRenderedComponent
@@ -1292,7 +1546,7 @@ function DesktopStudioWorkspace({
   useEffect(() => {
     if (stageMode !== "viewer" || boardMode === "single") return
     void refreshBoard(boardMode)
-  }, [stageMode, boardMode, summary.project.sourceRevision, lastRenderedComponent?.packageId, lastRenderedComponent?.componentId, freeBoardKeys])
+  }, [stageMode, boardMode, summary.project.sourceRevision, lastRenderedComponent?.packageId, lastRenderedComponent?.componentId, effectiveStateController?.name, freeBoardKeys])
 
   const handleCanvasSync = useCallback((sync: AgentCanvasSyncEvent) => {
     if (sync.kind === "session-updated" || sync.kind === "session-saved") {
@@ -1400,12 +1654,19 @@ function DesktopStudioWorkspace({
         connectedRevisionRef.current = initialBundle.sourceRevision
         viewerPickApiRef.current = renderer
         renderer.setPickHandler(handleElementPicked)
+        renderer.setWheelZoomHandler(handleWheelZoom)
+        renderer.setPanChangedHandler(setStagePan)
         if (canvasToolRef.current !== "interact") void renderer.setPickMode(true).catch(() => undefined)
+        if (stageBgModeRef.current === "checker") void renderer.setStageDisplay({ checkerboard: true }).catch(() => undefined)
         setViewerSession(renderer.client)
         const currentRes = resolutionRef.current
         const targetWidth = currentRes.width || Math.max(1, frame.clientWidth)
         const targetHeight = currentRes.height || Math.max(1, frame.clientHeight)
-        await renderer.client.setView({ width: targetWidth, height: targetHeight })
+        await renderer.client.setView({
+          width: targetWidth,
+          height: targetHeight,
+          background: stageBgModeRef.current === "light" ? "#f4f4f5" : "#202226",
+        })
         if (!currentRes.width) watchRenderViewport(frame, () => viewerSessionRef.current, (err) => setStatusNotice(err.message), lifetime.signal)
         const matchingPrev = previousSelection
           ? initialBundle.catalog.packages.find((pkg) => pkg.packageId === previousSelection.packageId && pkg.components.some((c) => c.id === previousSelection.componentId))
@@ -1571,11 +1832,18 @@ function DesktopStudioWorkspace({
         if (disposed) { renderer.stop(); return }
         playerPickApiRef.current = renderer
         renderer.setPickHandler(handleElementPicked)
+        renderer.setWheelZoomHandler(handleWheelZoom)
+        renderer.setPanChangedHandler(setStagePan)
         if (pickMode) void renderer.setPickMode(true).catch(() => undefined)
+        if (stageBgModeRef.current === "checker") void renderer.setStageDisplay({ checkerboard: true }).catch(() => undefined)
         setPlayerSession(renderer.client)
         const targetWidth = resolution.width || Math.max(1, frame.clientWidth)
         const targetHeight = resolution.height || Math.max(1, frame.clientHeight)
-        await renderer.client.setView({ width: targetWidth, height: targetHeight })
+        await renderer.client.setView({
+          width: targetWidth,
+          height: targetHeight,
+          background: stageBgModeRef.current === "light" ? "#f4f4f5" : "#202226",
+        })
         if (!resolution.width) watchRenderViewport(frame, renderer.client, (err) => setStatusNotice(err.message), lifetime.signal)
         const firstPkg = manifest.packages.find((pkg) => pkg.components.length > 0)
         if (firstPkg) await renderer.client.render(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
@@ -1620,7 +1888,7 @@ function DesktopStudioWorkspace({
 
   const allCollapsed = filteredPackages.length > 0 && filteredPackages.every((pkg) => collapsedPackages.has(pkg.packageId))
 
-  const handleSave = async (publish: boolean): Promise<boolean> => {
+  const performSaveProject = async (publish: boolean): Promise<DesktopProjectSummary | null> => {
     setBusyAction(publish ? "save-publish" : "save")
     setStatusNotice("")
     try {
@@ -1638,15 +1906,113 @@ function DesktopStudioWorkspace({
       const parts = ["已保存工程到磁盘"]
       if (result.artifact) parts.push(`并发布验收产物 ${result.artifact.name}`)
       if (result.gameExport?.ok) parts.push(`已自动导出 ${result.gameExport.files.length} 个文件到游戏目录`)
-      setStatusNotice(`${parts.join("，")}。`)
-      return true
+      pushToast({
+        tone: "success",
+        message: `${parts.join("，")}。`,
+        ...(result.gameExport?.ok
+          ? {
+            actionLabel: "打开导出目录",
+            onAction: () => void desktop.openInFolder(result.gameExport!.ok ? result.gameExport!.outputDir : ""),
+          }
+          : {}),
+      })
+      return result.summary
     } catch (error) {
-      setStatusNotice(`保存失败：${error instanceof Error ? error.message : String(error)}`)
-      return false
+      const msg = error instanceof Error ? error.message : String(error)
+      pushToast({ tone: "error", message: "保存工程失败", detail: msg, copyText: msg })
+      return null
     } finally {
       setBusyAction("")
     }
   }
+
+  const handleSave = async (publish: boolean): Promise<boolean> => Boolean(await performSaveProject(publish))
+
+  const visualBaselinesDesktopContext = useMemo<VisualBaselinesDesktopContext>(() => {
+    const activeComp = rendered ?? lastRenderedComponent
+    return {
+      projectId: summary.project.projectId,
+      projectName: summary.project.name,
+      canonicalProjectPath: summary.session.canonicalProjectPath,
+      sourceRevision: summary.project.sourceRevision,
+      currentComponent: activeComp
+        ? {
+          packageId: activeComp.packageId,
+          packageName: activeComp.packageName,
+          componentId: activeComp.componentId,
+          componentName: activeComp.componentName,
+          width: Math.max(64, Math.round(activeComp.width)),
+          height: Math.max(64, Math.round(activeComp.height)),
+        }
+        : null,
+      captureComponentPng: async (target) => {
+        const pkgId = target?.packageId ?? activeComp?.packageId
+        const compId = target?.componentId ?? activeComp?.componentId
+        if (!pkgId || !compId) {
+          return { ok: false, message: "未选中有效组件。" }
+        }
+        const width = Math.max(64, Math.min(4096, Math.round(target?.width ?? activeComp?.width ?? 1280)))
+        const height = Math.max(64, Math.min(4096, Math.round(target?.height ?? activeComp?.height ?? 720)))
+        const captureBg = target?.background && /^#[0-9a-fA-F]{6}$/.test(target.background) ? target.background : background
+        const result = await desktop.captureArtboards({
+          projectId: summary.project.projectId,
+          packageId: pkgId,
+          componentId: compId,
+          artboards: [{
+            id: `baseline-${pkgId}-${compId}`,
+            label: `${pkgId}/${compId}`,
+            packageId: pkgId,
+            componentId: compId,
+            width,
+            height,
+            background: captureBg,
+          }],
+        })
+        if (!result.ok || result.artboards.length === 0) {
+          return { ok: false, message: result.ok ? "离屏截图结果为空。" : result.error.message }
+        }
+        const dataUrl = result.artboards[0]!.dataUrl
+        const commaIndex = dataUrl.indexOf(",")
+        const base64 = commaIndex >= 0 ? dataUrl.slice(commaIndex + 1) : dataUrl
+        const binary = atob(base64)
+        const pngBytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i += 1) pngBytes[i] = binary.charCodeAt(i)
+        return {
+          ok: true,
+          pngBytes,
+          mode: "viewer",
+          view: { zoom: 1, background: captureBg, width, height },
+          source: {
+            projectId: summary.project.projectId,
+            canonicalProjectPath: summary.session.canonicalProjectPath,
+            sourceRevision: result.sourceRevision,
+            packageId: pkgId,
+            componentId: compId,
+          },
+        }
+      },
+      onSaveBaseline: (input) => desktop.saveVisualBaseline(input),
+      onCompareBaseline: (input) => desktop.compareVisualBaseline(input),
+      onJumpToComponent: (pkgId, compId) => jumpToComponentPreview(pkgId, compId),
+      onNotify: (tone, message, detail) => pushToast({ tone, message, detail }),
+    }
+  }, [
+    rendered,
+    lastRenderedComponent,
+    summary.project.projectId,
+    summary.project.name,
+    summary.project.sourceRevision,
+    summary.session.canonicalProjectPath,
+    background,
+    desktop,
+    jumpToComponentPreview,
+    pushToast,
+  ])
+
+  const filteredLayerTree = useMemo(
+    () => (rendered?.objectTree ? filterLayerTree(rendered.objectTree, layerFilter) : null),
+    [rendered?.objectTree, layerFilter],
+  )
 
   const requestLeaveOrCreate = (action: "close" | "create") => {
     if (summary.session.dirty || aiStreaming) {
@@ -1769,25 +2135,247 @@ function DesktopStudioWorkspace({
     }
   }
 
-  const captureCanvas = async () => {
+  const captureCanvas = async (mode: "clipboard" | "save") => {
     if (!activeSession || !rendered) return
     setBusyAction("capture")
     try {
       const { blob, result } = await activeSession.capture()
+      const bytes = new Uint8Array(await blob.arrayBuffer())
       const comp = result.value.component as { packageName?: string; componentName?: string }
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = `${comp.packageName ?? rendered.packageName}-${comp.componentName ?? rendered.componentName}.png`
-      anchor.click()
-      URL.revokeObjectURL(url)
-      setStatusNotice("已保存当前画布 PNG 截图。")
+      const defaultFileName = `${comp.packageName ?? rendered.packageName}-${comp.componentName ?? rendered.componentName}.png`
+      if (mode === "clipboard") {
+        const copied = await desktop.copyImageToClipboard(bytes)
+        if (!copied.ok) {
+          pushToast({ tone: "error", message: "复制截图到剪贴板失败", detail: copied.error, copyText: copied.error })
+          return
+        }
+        pushToast({ tone: "success", message: `已复制 ${defaultFileName} 到系统剪贴板，可直接粘贴发送。` })
+        return
+      }
+      const saved = await desktop.savePngDialog({ defaultFileName, pngBytes: bytes })
+      if (!saved.ok) {
+        if (!saved.canceled && saved.error) {
+          pushToast({ tone: "error", message: "保存画布截图失败", detail: saved.error, copyText: saved.error })
+        }
+        return
+      }
+      pushToast({
+        tone: "success",
+        message: "已保存画布 PNG 截图",
+        detail: saved.filePath,
+        actionLabel: revealLabel,
+        onAction: () => void desktop.revealInFolder(saved.filePath),
+      })
     } catch (error) {
-      setStatusNotice(`截图失败：${error instanceof Error ? error.message : String(error)}`)
+      const msg = error instanceof Error ? error.message : String(error)
+      pushToast({ tone: "error", message: "画布截图失败", detail: msg, copyText: msg })
     } finally {
       setBusyAction("")
     }
   }
+
+  const focusComponentSearch = useCallback(() => {
+    setLeftTab("components")
+    if (leftPanelRef.current?.isCollapsed()) leftPanelRef.current.expand()
+    window.setTimeout(() => {
+      componentSearchInputRef.current?.focus()
+      componentSearchInputRef.current?.select()
+    }, 30)
+  }, [])
+
+  const quickJumpActions = useMemo<QuickJumpAction[]>(() => [
+    {
+      id: "save",
+      label: "保存当前草稿到磁盘",
+      shortcut: `${modKey}+S`,
+      keywords: "save 磁盘",
+      run: () => {
+        if (summary.session.dirty) void handleSave(false)
+        else pushToast({ tone: "info", message: `当前工程已与磁盘同步（r${summary.session.revision}）。` })
+      },
+    },
+    {
+      id: "save-publish",
+      label: "保存并发布原生验收产物",
+      shortcut: `${modKey}+Shift+S`,
+      keywords: "publish player 验证",
+      run: () => void (summary.session.dirty ? handleSave(true) : handlePublishOnly()),
+    },
+    {
+      id: "export",
+      label: "导出 .fui 到游戏项目目录",
+      shortcut: `${modKey}+E`,
+      keywords: "export fui unity layabox cocos",
+      run: () => setExportOpen(true),
+    },
+    {
+      id: "copy-capture",
+      label: "复制当前画布截图到剪贴板",
+      keywords: "screenshot capture 截图",
+      run: () => void captureCanvas("clipboard"),
+    },
+    {
+      id: "reset-view",
+      label: "重置画布缩放 100% 并居中",
+      shortcut: `${modKey}+0`,
+      keywords: "zoom pan reset 复位",
+      run: () => resetCanvasView(),
+    },
+    {
+      id: "toggle-left",
+      label: leftCollapsed ? "展开左侧资源/组件栏" : "折叠左侧资源/组件栏",
+      shortcut: `${modKey}+B`,
+      keywords: "sidebar left panel 侧栏",
+      run: () => toggleLeftPanel(),
+    },
+    {
+      id: "toggle-right",
+      label: rightCollapsed ? "展开右侧 AI 协作栏" : "折叠右侧 AI 协作栏",
+      shortcut: `${modKey}+\\`,
+      keywords: "sidebar right ai chat 侧栏",
+      run: () => toggleRightPanel(),
+    },
+    {
+      id: "settings",
+      label: "打开模型、图像生成与插件设置",
+      shortcut: `${modKey}+,`,
+      keywords: "settings config byok model",
+      run: () => onOpenSettings(),
+    },
+    {
+      id: "shortcuts",
+      label: "查看全部快捷键说明",
+      shortcut: "?",
+      keywords: "keyboard hotkey help",
+      run: () => setShortcutsHelpOpen(true),
+    },
+  ], [leftCollapsed, modKey, onOpenSettings, pushToast, resetCanvasView, rightCollapsed, summary.session.dirty, summary.session.revision, toggleLeftPanel, toggleRightPanel])
+
+  // Global desktop workbench keyboard shortcuts.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const mod = isMac ? event.metaKey : event.ctrlKey
+      const keyLower = event.key.toLowerCase()
+      const hasOpenModal = Boolean(document.querySelector("dialog[open]"))
+
+      if (mod && !event.altKey) {
+        if (keyLower === "k" || keyLower === "p") {
+          event.preventDefault()
+          setQuickJumpOpen((prev) => !prev)
+          return
+        }
+        if (hasOpenModal) return
+        if (keyLower === "s") {
+          event.preventDefault()
+          if (event.shiftKey) {
+            void (summary.session.dirty ? handleSave(true) : handlePublishOnly())
+          } else if (summary.session.dirty) {
+            void handleSave(false)
+          } else {
+            pushToast({ tone: "info", message: `当前工程已与磁盘同步（r${summary.session.revision}）。` })
+          }
+          return
+        }
+        if (keyLower === "e") {
+          event.preventDefault()
+          setExportOpen(true)
+          return
+        }
+        if (event.key === ",") {
+          event.preventDefault()
+          onOpenSettings()
+          return
+        }
+        if (keyLower === "f") {
+          event.preventDefault()
+          focusComponentSearch()
+          return
+        }
+        if (keyLower === "b") {
+          event.preventDefault()
+          if (event.shiftKey) toggleRightPanel()
+          else toggleLeftPanel()
+          return
+        }
+        if (event.key === "\\") {
+          event.preventDefault()
+          toggleRightPanel()
+          return
+        }
+        if (event.key === "0") {
+          event.preventDefault()
+          resetCanvasView()
+          return
+        }
+        if (event.key === "=" || event.key === "+") {
+          event.preventDefault()
+          commitZoomTarget(zoomRef.current + 0.15)
+          return
+        }
+        if (event.key === "-") {
+          event.preventDefault()
+          commitZoomTarget(zoomRef.current - 0.15)
+          return
+        }
+      }
+
+      if (hasOpenModal || isKeyboardTypingTarget(event.target)) return
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key === "1" && stageMode !== "diff") {
+          event.preventDefault()
+          setCanvasTool("interact")
+          setDraftPin(null)
+          return
+        }
+        if (event.key === "2" && stageMode !== "diff") {
+          event.preventDefault()
+          setBoardMode("single")
+          setCanvasTool("pick")
+          setDraftPin(null)
+          return
+        }
+        if (event.key === "3" && stageMode !== "diff") {
+          event.preventDefault()
+          setBoardMode("single")
+          setCanvasTool("pin")
+          return
+        }
+        if (event.key === "?") {
+          event.preventDefault()
+          setShortcutsHelpOpen((prev) => !prev)
+          return
+        }
+        if (event.key === "Escape") {
+          if (draftPin) {
+            setDraftPin(null)
+          } else if (canvasTool !== "interact") {
+            setCanvasTool("interact")
+          } else if (inspectedNode || selectedNode) {
+            setInspectedNode(null)
+            setSelectedNode(null)
+          }
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [
+    canvasTool,
+    commitZoomTarget,
+    draftPin,
+    focusComponentSearch,
+    inspectedNode,
+    isMac,
+    onOpenSettings,
+    pushToast,
+    resetCanvasView,
+    selectedNode,
+    stageMode,
+    summary.session.dirty,
+    summary.session.revision,
+    toggleLeftPanel,
+    toggleRightPanel,
+  ])
 
   const handleApprovalDecision = async (approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke") => {
     await desktop.decideSaveApproval(approvalRequestId, decision)
@@ -1810,7 +2398,18 @@ function DesktopStudioWorkspace({
     <>
       {/* Top 48px Studio Header */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-sidebar px-3">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant={leftCollapsed ? "secondary" : "ghost"}
+            size="icon"
+            className="size-8 shrink-0"
+            onClick={toggleLeftPanel}
+            aria-label={leftCollapsed ? "展开左侧栏" : "折叠左侧栏"}
+            title={`${leftCollapsed ? "展开" : "折叠"}左侧栏 (${modKey}+B)`}
+          >
+            <PanelLeft className="size-4" />
+          </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => requestLeaveOrCreate("close")} title="返回启动页">
             <ArrowLeft className="size-4" />
             <span className="hidden sm:inline">工程</span>
@@ -1823,11 +2422,21 @@ function DesktopStudioWorkspace({
           <button
             type="button"
             onClick={() => void desktop.openInFolder(summary.session.canonicalProjectPath)}
-            title={`在资源管理器中打开：${summary.session.canonicalProjectPath}`}
+            title={`${revealLabel}：${summary.session.canonicalProjectPath}`}
             className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium hover:bg-accent"
           >
             <FolderOpen className="size-4 shrink-0 text-blue-400" aria-hidden="true" />
             <span className="truncate">{summary.project.name}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickJumpOpen(true)}
+            title={`快速跳转组件或执行工作台命令 (${modKey}+K)`}
+            className="hidden items-center gap-1.5 rounded-md border bg-background/70 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground lg:flex"
+          >
+            <Search className="size-3" aria-hidden="true" />
+            <span>快速跳转</span>
+            <kbd className="rounded bg-muted px-1 py-0.2 font-mono text-[10px]">{modKey}+K</kbd>
           </button>
         </div>
 
@@ -1876,17 +2485,46 @@ function DesktopStudioWorkspace({
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
             <Plug className="size-3.5" />外部 MCP
           </Button>
-          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="模型与偏好设置" title="模型、引擎与版本设置" onClick={onOpenSettings}>
+          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="快捷键说明" title="桌面快捷键速查 (?)" onClick={() => setShortcutsHelpOpen(true)}>
+            <Keyboard className="size-4" />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="模型与偏好设置" title={`模型、引擎与版本设置 (${modKey}+,)`} onClick={() => onOpenSettings()}>
             <Settings className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant={rightCollapsed ? "secondary" : "ghost"}
+            size="icon"
+            className="size-8 shrink-0"
+            onClick={toggleRightPanel}
+            aria-label={rightCollapsed ? "展开右侧 AI 栏" : "折叠右侧 AI 栏"}
+            title={`${rightCollapsed ? "展开" : "折叠"}右侧 AI 栏 (${modKey}+\\)`}
+          >
+            <PanelRight className="size-4" />
           </Button>
         </div>
       </header>
 
       {/* Main 3-Pane Workspace */}
       <div className="min-h-0 flex-1">
-        <ResizablePanelGroup orientation="horizontal" className="h-full">
+        <ResizablePanelGroup
+          orientation="horizontal"
+          defaultLayout={initialPanelLayout}
+          onLayoutChanged={saveStudioPanelLayout}
+          className="h-full"
+        >
           {/* LEFT PANE: Packages / Resources / Layers / Asset Health */}
-          <ResizablePanel id="studio-left" panelRef={leftPanelRef} defaultSize={280} minSize={240} maxSize={420} className="min-w-0 bg-sidebar">
+          <ResizablePanel
+            id="studio-left"
+            panelRef={leftPanelRef}
+            defaultSize={280}
+            minSize={240}
+            maxSize={420}
+            collapsible
+            collapsedSize={0}
+            onResize={(panelSize) => setLeftCollapsed(panelSize.asPercentage === 0)}
+            className="min-w-0 bg-sidebar"
+          >
             <div
               className={`flex h-full min-h-0 flex-col border-r ${draggingSlices ? "ring-2 ring-inset ring-blue-400" : ""}`}
               onDragOver={(event) => { event.preventDefault(); setDraggingSlices(true) }}
@@ -1938,6 +2576,7 @@ function DesktopStudioWorkspace({
                   <label className="relative min-w-0 flex-1">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                     <input
+                      ref={componentSearchInputRef}
                       value={filter}
                       onChange={(event) => setFilter(event.target.value)}
                       placeholder="搜索包或组件…"
@@ -2079,12 +2718,19 @@ function DesktopStudioWorkspace({
                                     onClick={() => jumpToComponentPreview(pkg.packageId, component.id)}
                                     className={`flex w-full items-center gap-1.5 px-4 py-1.5 text-left text-xs transition-colors hover:bg-accent ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"}`}
                                   >
-                                    <span className="truncate">{component.name}</span>
+                                    <span className="min-w-0 flex-1 truncate">
+                                      <span className="block truncate">{component.name}</span>
+                                      {meta?.path && meta.path !== "/" ? (
+                                        <span className="block truncate text-[10px] font-normal opacity-55">
+                                          {meta.path.replace(/^\/+|\/+$/g, "")}
+                                        </span>
+                                      ) : null}
+                                    </span>
                                     {meta?.exported ? (
                                       <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-300" title="已导出组件">导</span>
                                     ) : null}
                                     {compDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="未保存改动" /> : null}
-                                    <code className="ml-auto pl-1 text-[10px] opacity-45">{component.id}</code>
+                                    <code className="shrink-0 pl-1 text-[10px] opacity-45">{component.id}</code>
                                   </button>
                                 </ContextMenuTrigger>
                                 <ContextMenuContent>
@@ -2177,13 +2823,63 @@ function DesktopStudioWorkspace({
               </div>
 
               {/* Tab Panel: Layers */}
-              <div role="tabpanel" aria-labelledby="studio-tab-layers" hidden={leftTab !== "layers"} className="min-h-0 flex-1 overflow-y-auto p-2">
+              <div role="tabpanel" aria-labelledby="studio-tab-layers" hidden={leftTab !== "layers"} className="flex min-h-0 flex-1 flex-col">
+                <div className="flex shrink-0 items-center gap-1.5 border-b p-2">
+                  <label className="relative min-w-0 flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                    <input
+                      value={layerFilter}
+                      onChange={(event) => setLayerFilter(event.target.value)}
+                      placeholder="搜索图层名、ID 或类型…"
+                      aria-label="搜索图层节点"
+                      className="h-8 w-full rounded-md border bg-background pl-8 pr-6 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    {layerFilter ? (
+                      <button
+                        type="button"
+                        aria-label="清空图层搜索"
+                        onClick={() => setLayerFilter("")}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    ) : null}
+                  </label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 shrink-0"
+                    title="展开全部图层"
+                    aria-label="展开全部图层"
+                    disabled={!rendered?.objectTree}
+                    onClick={() => setLayerExpandSignal((prev) => ({ mode: "expand-all", seq: prev.seq + 1 }))}
+                  >
+                    <ChevronsUpDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 shrink-0"
+                    title="折叠全部图层"
+                    aria-label="折叠全部图层"
+                    disabled={!rendered?.objectTree}
+                    onClick={() => setLayerExpandSignal((prev) => ({ mode: "collapse-all", seq: prev.seq + 1 }))}
+                  >
+                    <ChevronsDownUp className="size-3.5" />
+                  </Button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto p-2">
                 {rendered?.objectTree ? (
+                  filteredLayerTree ? (
                   <LayerTreeNode
-                    node={rendered.objectTree}
+                    node={filteredLayerTree}
                     depth={0}
                     selectedId={selectedNode?.id ?? ""}
                     revealLabel={revealLabel}
+                    forceExpand={Boolean(layerFilter.trim())}
+                    expandSignal={layerExpandSignal}
                     resolveNodeInfo={(targetPath) =>
                       resolveLayerNodeInfo(viewerBundle.data?.project, rendered.packageId, rendered.componentId, targetPath)
                     }
@@ -2241,9 +2937,13 @@ function DesktopStudioWorkspace({
                       setStatusNotice(`已将图层 ${node.name || node.id} 设为右侧 AI 对话上下文。`)
                     }}
                   />
+                  ) : (
+                    <div className="p-6 text-center text-xs text-muted-foreground">没有匹配的图层节点</div>
+                  )
                 ) : (
                   <div className="p-6 text-center text-xs text-muted-foreground">先在左侧选择一个组件即可查看对象树</div>
                 )}
+                </div>
               </div>
 
               {/* Tab Panel: Asset Health */}
@@ -2460,7 +3160,7 @@ function DesktopStudioWorkspace({
                     {boardMode === "single" ? (
                       <>
                         <span role="separator" aria-orientation="vertical" className="h-5 w-px bg-border" />
-                        <RenderStateControls rendered={rendered} session={activeSession} onError={setStatusNotice} />
+                        <RenderStateControls rendered={rendered} session={activeSession} onError={(msg) => pushToast({ tone: "error", message: msg, copyText: msg })} compact />
                         <div className="ml-auto flex flex-wrap items-center gap-1.5">
                           <select
                             aria-label="多语言与极端数值压力测试"
@@ -2516,19 +3216,61 @@ function DesktopStudioWorkspace({
                               event.target.value = ""
                             }}
                           />
-                          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="缩小画布" title="缩小画布" disabled={!activeSession} onClick={() => void activeSession?.setView({ zoom: Math.max(0.25, zoom - 0.1) }).catch(() => undefined)}>
+                          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="缩小画布" title={`缩小画布 (${modKey}+-)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom - 0.15)}>
                             <ZoomOut className="size-3.5" />
                           </Button>
-                          <span className="min-w-11 text-center text-xs text-muted-foreground">{Math.round(zoom * 100)}%</span>
-                          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="放大画布" title="放大画布" disabled={!activeSession} onClick={() => void activeSession?.setView({ zoom: Math.min(4, zoom + 0.1) }).catch(() => undefined)}>
+                          <button
+                            type="button"
+                            disabled={!activeSession}
+                            onClick={resetCanvasView}
+                            title={`点击重置 100% 缩放并居中画布 (${modKey}+0) · 支持 ${modKey}+滚轮缩放、Space+拖动平移`}
+                            className={`h-8 min-w-12 rounded-md border px-1.5 text-center font-mono text-xs transition-colors hover:bg-accent disabled:opacity-50 ${
+                              stagePan.panX !== 0 || stagePan.panY !== 0 || Math.abs(zoom - 1) > 0.01
+                                ? "border-sky-500/60 bg-sky-500/15 text-sky-200"
+                                : "border-transparent text-muted-foreground"
+                            }`}
+                          >
+                            {Math.round(zoom * 100)}%
+                          </button>
+                          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="放大画布" title={`放大画布 (${modKey}++)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom + 0.15)}>
                             <ZoomIn className="size-3.5" />
                           </Button>
-                          <Button type="button" variant="outline" size="sm" className="h-8 px-2 text-xs" disabled={!activeSession} onClick={() => void activeSession?.setView({ background: background === "#202226" ? "#f4f4f5" : "#202226" }).catch(() => undefined)}>
-                            底色
+                          <Button
+                            type="button"
+                            variant={stageBgMode === "checker" ? "secondary" : "outline"}
+                            size="sm"
+                            className="h-8 px-2 text-xs"
+                            disabled={!activeSession}
+                            title="切换画布底色：深灰 → 浅灰 → 透明棋盘格"
+                            onClick={cycleStageBackground}
+                          >
+                            <Grid2x2 className="size-3.5" aria-hidden="true" />
+                            {stageBgMode === "dark" ? "深灰" : stageBgMode === "light" ? "浅灰" : "棋盘格"}
                           </Button>
-                          <Button type="button" size="sm" className="h-8 px-2.5 text-xs" disabled={!activeSession || !rendered || Boolean(busyAction)} onClick={() => void captureCanvas()}>
-                            <Camera className="size-3.5" />截图
-                          </Button>
+                          <div className="flex items-center">
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-8 rounded-r-none px-2.5 text-xs"
+                              title="截取当前画布并复制到系统剪贴板"
+                              disabled={!activeSession || !rendered || Boolean(busyAction)}
+                              onClick={() => void captureCanvas("clipboard")}
+                            >
+                              <Camera className="size-3.5" />复制截图
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="secondary"
+                              className="size-8 rounded-l-none border-l border-border/60"
+                              aria-label="另存为 PNG 截图"
+                              title="另存为本地 PNG 文件"
+                              disabled={!activeSession || !rendered || Boolean(busyAction)}
+                              onClick={() => void captureCanvas("save")}
+                            >
+                              <Download className="size-3.5" />
+                            </Button>
+                          </div>
                         </div>
                       </>
                     ) : null}
@@ -2537,7 +3279,7 @@ function DesktopStudioWorkspace({
               </div>
 
               {/* Stage Main Viewport */}
-              <div className="relative min-h-0 flex-1 overflow-auto">
+              <div ref={stageViewportRef} className="relative min-h-0 flex-1 overflow-auto">
                 {stageMode === "viewer" && boardMode !== "single" ? (
                   <DesktopBoardView
                     mode={boardMode}
@@ -2545,28 +3287,11 @@ function DesktopStudioWorkspace({
                     error={boardError}
                     artboards={boardArtboards}
                     catalogPackages={viewerBundle.data?.catalog.packages ?? []}
+                    stateControllers={stateBoardControllers.map((ctrl) => ({ name: ctrl.name, pageCount: ctrl.pages.length }))}
+                    selectedStateControllerName={effectiveStateController?.name ?? ""}
+                    onSelectStateController={(name) => setStateBoardControllerName(name)}
                     freeItems={freeBoardItems}
-                    onAddFreeItem={(target) => {
-                      setFreeBoardItems((prev) => {
-                        if (prev.length >= 16) return prev
-                        const col = prev.length % 3
-                        const row = Math.floor(prev.length / 3)
-                        return [
-                          ...prev,
-                          {
-                            id: `free_${Date.now()}_${prev.length}`,
-                            packageId: target.packageId,
-                            packageName: target.packageName,
-                            componentId: target.componentId,
-                            componentName: target.componentName,
-                            x: 32 + col * 920,
-                            y: 32 + row * 620,
-                            width: 860,
-                            height: 540,
-                          },
-                        ]
-                      })
-                    }}
+                    onAddFreeItem={(target, position) => addComponentToFreeBoard(target, position)}
                     onMoveFreeItem={(id, x, y) => {
                       setFreeBoardItems((prev) => prev.map((item) => (item.id === id ? { ...item, x, y } : item)))
                     }}
@@ -2600,10 +3325,10 @@ function DesktopStudioWorkspace({
                     }}
                   />
                 ) : stageMode === "viewer" ? (
-                  <div className={`relative flex size-full items-center justify-center ${resolution.width ? "p-6" : ""}`}>
+                  <div className={`relative flex size-full items-center justify-center ${fixedStageFrame ? "p-6" : ""}`}>
                     <div
-                      className={`relative overflow-hidden bg-[#202226] ${resolution.width ? "rounded-lg border border-white/15 shadow-2xl" : "size-full"}`}
-                      style={resolution.width ? { width: Math.min(resolution.width, 1280), height: Math.min(resolution.height, 760) } : undefined}
+                      className={`relative overflow-hidden bg-[#202226] ${fixedStageFrame ? "rounded-lg border border-white/15 shadow-2xl" : "size-full"}`}
+                      style={fixedStageFrame ? { width: fixedStageFrame.width, height: fixedStageFrame.height } : undefined}
                     >
                       <iframe
                         key={`${summary.project.projectId}:${viewerReconnectSeq}`}
@@ -2689,9 +3414,12 @@ function DesktopStudioWorkspace({
                         regeneratingImage={regeneratingImage}
                         onPatch={handlePatchInspectedNode}
                         onRegenerateImage={handleRegenerateInspectedImage}
-                        onOpenImageGenSettings={onOpenSettings}
+                        onOpenImageGenSettings={() => onOpenSettings("image-gen")}
                         onAskAi={() => setRightTab("chat")}
-                        onClose={() => setInspectedNode(null)}
+                        onClose={() => {
+                          setInspectedNode(null)
+                          setSelectedNode(null)
+                        }}
                       />
                       {refOverlay ? (
                         <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-lg border bg-card/95 px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur">
@@ -2775,23 +3503,28 @@ function DesktopStudioWorkspace({
                       </div>
                     ) : null}
                     {latestArtifact ? (
-                      <div className="relative min-h-0 flex-1 bg-[#202226]">
-                        <iframe
-                          key={latestArtifact.artifactId}
-                          ref={playerFrameRef}
-                          data-runtime="/player-runtime.html"
-                          title="FairyGUI Published Player Runtime"
-                          sandbox="allow-scripts"
-                          className="absolute inset-0 size-full border-0"
-                        />
-                        {!playerSession && !playerError ? (
-                          <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-xs">
-                            <ViewerLoading message="正在加载原生 .fui 发布产物…" />
-                          </div>
-                        ) : null}
-                        {playerError ? (
-                          <div role="alert" className="absolute inset-0 grid place-items-center bg-background/90 p-6 text-center text-xs text-destructive">{playerError}</div>
-                        ) : null}
+                      <div className={`relative flex min-h-0 flex-1 items-center justify-center ${fixedStageFrame ? "p-6" : ""}`}>
+                        <div
+                          className={`relative overflow-hidden bg-[#202226] ${fixedStageFrame ? "rounded-lg border border-white/15 shadow-2xl" : "size-full"}`}
+                          style={fixedStageFrame ? { width: fixedStageFrame.width, height: fixedStageFrame.height } : undefined}
+                        >
+                          <iframe
+                            key={latestArtifact.artifactId}
+                            ref={playerFrameRef}
+                            data-runtime="/player-runtime.html"
+                            title="FairyGUI Published Player Runtime"
+                            sandbox="allow-scripts"
+                            className="absolute inset-0 size-full border-0"
+                          />
+                          {!playerSession && !playerError ? (
+                            <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-xs">
+                              <ViewerLoading message="正在加载原生 .fui 发布产物…" />
+                            </div>
+                          ) : null}
+                          {playerError ? (
+                            <div role="alert" className="absolute inset-0 grid place-items-center bg-background/90 p-6 text-center text-xs text-destructive">{playerError}</div>
+                          ) : null}
+                        </div>
                       </div>
                     ) : (
                       <div className="grid flex-1 place-items-center p-8 text-center">
@@ -2809,7 +3542,7 @@ function DesktopStudioWorkspace({
                 ) : (
                   <div className="h-full overflow-y-auto bg-background p-5">
                     <Suspense fallback={<ViewerLoading message="加载视觉基线对比视图…" />}>
-                      <LazyVisualBaselinesPage />
+                      <LazyVisualBaselinesPage desktopContext={visualBaselinesDesktopContext} />
                     </Suspense>
                   </div>
                 )}
@@ -2820,6 +3553,11 @@ function DesktopStudioWorkspace({
                 <div className="flex items-center gap-3 truncate">
                   <span>{stageMode === "player" ? "来源：原生发布态 Player" : stageMode === "diff" ? "来源：视觉基线对比" : "来源：工程编辑预览 Viewer"}</span>
                   {rendered ? <span>{rendered.packageName}/{rendered.componentName} · {rendered.width}×{rendered.height}</span> : null}
+                  {fixedStageFrame ? (
+                    <span className="font-mono text-sky-300/90">
+                      画幅 {resolution.width}×{resolution.height} ({Math.round(fixedStageFrame.fitScale * 100)}%)
+                    </span>
+                  ) : null}
                   {activeBroker ? <span>Semantic {activeBroker.semanticStateVersion} · View {activeBroker.viewStateVersion}</span> : null}
                 </div>
                 <p role="status" className="truncate text-foreground/80">{statusNotice}</p>
@@ -2830,7 +3568,17 @@ function DesktopStudioWorkspace({
           <ResizableHandle withHandle />
 
           {/* RIGHT PANE: Built-in AI Collaboration Chat + External Approvals & Activity */}
-          <ResizablePanel id="studio-right" defaultSize={380} minSize={300} maxSize={520} className="min-w-0 bg-sidebar">
+          <ResizablePanel
+            id="studio-right"
+            panelRef={rightPanelRef}
+            defaultSize={380}
+            minSize={300}
+            maxSize={520}
+            collapsible
+            collapsedSize={0}
+            onResize={(panelSize) => setRightCollapsed(panelSize.asPercentage === 0)}
+            className="min-w-0 bg-sidebar"
+          >
             <div
               className="flex h-full min-h-0 flex-col border-l"
               onDragOver={(event) => {
@@ -3023,8 +3771,15 @@ function DesktopStudioWorkspace({
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         summary={summary}
+        onSaveBeforeExport={() => performSaveProject(false)}
         onExported={(exported) => {
-          setStatusNotice(`已导出 ${exported.exportedPackages.length} 个包（${exported.files.length} 个文件）到 ${exported.outputDir}`)
+          pushToast({
+            tone: "success",
+            message: `已导出 ${exported.exportedPackages.length} 个包（${exported.files.length} 个文件）`,
+            detail: exported.outputDir,
+            actionLabel: "打开导出目录",
+            onAction: () => void desktop.openInFolder(exported.outputDir),
+          })
           void desktop.getProjectSummary(summary.project.projectId).then((fresh) => {
             if (fresh) onSummaryChange(fresh)
           })
@@ -3091,8 +3846,40 @@ function DesktopStudioWorkspace({
           executePendingLeaveAction(action)
         }}
       />
+      <QuickJumpDialog
+        open={quickJumpOpen}
+        onClose={() => setQuickJumpOpen(false)}
+        packages={viewerBundle.data?.catalog.packages ?? []}
+        componentMetaMap={componentMetaMap}
+        activeComponentKey={rendered ? `${rendered.packageId}:${rendered.componentId}` : ""}
+        actions={quickJumpActions}
+        onSelectComponent={(pkgId, compId) => jumpToComponentPreview(pkgId, compId)}
+        onAddComponentToFreeBoard={addComponentToFreeBoard}
+      />
+      <ShortcutsHelpDialog
+        open={shortcutsHelpOpen}
+        onClose={() => setShortcutsHelpOpen(false)}
+        isMac={isMac}
+      />
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </>
   )
+}
+
+function filterLayerTree(
+  node: ViewerRendered["objectTree"],
+  rawQuery: string,
+): ViewerRendered["objectTree"] | null {
+  const query = rawQuery.trim().toLowerCase()
+  if (!query) return node
+  const haystack = `${node.name || ""} ${node.id} ${node.type}`.toLowerCase()
+  const filteredChildren = (node.children ?? [])
+    .map((child) => filterLayerTree(child, query))
+    .filter((child): child is ViewerRendered["objectTree"] => child !== null)
+  if (haystack.includes(query) || filteredChildren.length > 0) {
+    return { ...node, children: filteredChildren }
+  }
+  return null
 }
 
 function LayerTreeNode({
@@ -3100,6 +3887,8 @@ function LayerTreeNode({
   depth,
   selectedId,
   revealLabel,
+  forceExpand,
+  expandSignal,
   resolveNodeInfo,
   onSelect,
   onRevealLinked,
@@ -3113,6 +3902,8 @@ function LayerTreeNode({
   depth: number
   selectedId: string
   revealLabel: string
+  forceExpand: boolean
+  expandSignal: { mode: "default" | "expand-all" | "collapse-all"; seq: number }
   resolveNodeInfo: (targetPath: string) => LayerNodeResolvedInfo | null
   onSelect: (node: { id: string; name: string; type: string }) => void
   onRevealLinked: (packageId: string, resourceId: string, label: string) => void
@@ -3123,6 +3914,13 @@ function LayerTreeNode({
   onAskAi: (node: { id: string; name: string; type: string }) => void
 }) {
   const [expanded, setExpanded] = useState(depth < 2)
+  useEffect(() => {
+    if (expandSignal.seq === 0) return
+    if (expandSignal.mode === "expand-all") setExpanded(true)
+    else if (expandSignal.mode === "collapse-all") setExpanded(depth === 0)
+  }, [expandSignal.seq, expandSignal.mode, depth])
+
+  const isExpanded = forceExpand || expanded
   const hasChildren = Boolean(node.children && node.children.length > 0)
   const active = selectedId === node.id
   const info = resolveNodeInfo(node.id)
@@ -3133,11 +3931,18 @@ function LayerTreeNode({
     <div>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <button
-            type="button"
+          <div
+            role="button"
+            tabIndex={0}
             onClick={() => onSelect({ id: node.id, name: node.name, type: node.type })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault()
+                onSelect({ id: node.id, name: node.name, type: node.type })
+              }
+            }}
             style={{ paddingLeft: `${depth * 14 + 8}px` }}
-            className={`flex w-full items-center gap-1 rounded px-2 py-1 text-left text-xs hover:bg-accent ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"} ${isHidden ? "opacity-50" : ""}`}
+            className={`group/layer flex w-full cursor-pointer items-center gap-1 rounded px-2 py-1 text-left text-xs outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"} ${isHidden ? "opacity-55" : ""}`}
           >
             {hasChildren ? (
               <span
@@ -3147,15 +3952,30 @@ function LayerTreeNode({
                 }}
                 className="grid size-4 shrink-0 place-items-center"
               >
-                {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                {isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
               </span>
             ) : (
               <span className="size-4 shrink-0" />
             )}
-            <span className="truncate">{node.name || node.id}</span>
-            {isHidden ? <EyeOff className="size-3 shrink-0 text-amber-400/80" aria-hidden="true" /> : null}
+            <span className={`truncate ${isHidden ? "line-through decoration-muted-foreground/60" : ""}`}>{node.name || node.id}</span>
             <span className="ml-auto shrink-0 text-[10px] opacity-55">{node.type}</span>
-          </button>
+            {info?.displayNodeId ? (
+              <button
+                type="button"
+                aria-label={info.visible ? `隐藏图层 ${node.name || node.id}` : `显示图层 ${node.name || node.id}`}
+                title={info.visible ? "隐藏此图层" : "显示此图层"}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  void onToggleVisibility(info, node.id, node.name || node.id)
+                }}
+                className={`grid size-5 shrink-0 place-items-center rounded transition-opacity hover:bg-background/70 ${isHidden ? "text-amber-400 opacity-100" : "text-muted-foreground opacity-0 group-hover/layer:opacity-100 focus-visible:opacity-100"}`}
+              >
+                {isHidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+              </button>
+            ) : isHidden ? (
+              <EyeOff className="size-3 shrink-0 text-amber-400/80" aria-hidden="true" />
+            ) : null}
+          </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuLabel>{node.name || node.id} ({node.type})</ContextMenuLabel>
@@ -3193,13 +4013,15 @@ function LayerTreeNode({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      {hasChildren && expanded ? node.children!.map((child) => (
+      {hasChildren && isExpanded ? node.children!.map((child) => (
         <LayerTreeNode
           key={child.id}
           node={child}
           depth={depth + 1}
           selectedId={selectedId}
           revealLabel={revealLabel}
+          forceExpand={forceExpand}
+          expandSignal={expandSignal}
           resolveNodeInfo={resolveNodeInfo}
           onSelect={onSelect}
           onRevealLinked={onRevealLinked}

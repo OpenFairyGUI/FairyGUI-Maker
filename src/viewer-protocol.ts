@@ -71,6 +71,8 @@ export type ViewerCommand = { expectedRuntimeEventSeq?: number } & (
   | { kind: "play-transition"; requestId: string; transitionName?: string }
   | { kind: "apply-operations"; requestId: string; operations: ViewerOperation[] }
   | { kind: "sync-source-revision"; requestId: string; sourceRevision: string }
+  | { kind: "set-selected-target"; requestId: string; targetId: string | null }
+  | { kind: "set-stage-display"; requestId: string; panX?: number; panY?: number; checkerboard?: boolean }
 )
 
 export type ViewerViewState = { zoom: number; background: string; width: number; height: number }
@@ -221,6 +223,8 @@ export type ViewerRuntimeMessage =
   | { kind: "rendered"; value: ViewerRendered }
   | { kind: "interaction"; value: ViewerInteractionEvent }
   | { kind: "element-picked"; value: ViewerPickedElement }
+  | { kind: "wheel-zoom"; deltaZoom: number }
+  | { kind: "pan-changed"; panX: number; panY: number }
   | { kind: "response"; requestId: string; ok: true; value?: unknown; runtimeEventSeq: number }
   | { kind: "response"; requestId: string; ok: false; error: string }
 

@@ -22,6 +22,159 @@ export const visualBaselineKeySchema = z.string().max(260).refine((value) => {
   return segments.length <= MAX_KEY_SEGMENTS && segments.every((segment) => NAME_SEGMENT.test(segment))
 }, `key: up to ${MAX_KEY_SEGMENTS} "/"-separated segments of letters, digits, dot, dash or underscore`)
 export const visualBaselineRevisionSchema = z.coerce.number().int().positive()
+
+export function sanitizeBaselineSegment(raw: string, fallback = "item"): string {
+  const trimmed = raw.trim()
+  const cleaned = trimmed
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[^A-Za-z0-9]+/, "")
+    .replace(/-+/g, "-")
+    .replace(/[-._]+$/, "")
+  const hasNonAsciiOrChanged = cleaned !== trimmed || cleaned.length === 0
+  if (!hasNonAsciiOrChanged && NAME_SEGMENT.test(cleaned)) {
+    return cleaned.slice(0, 64)
+  }
+  const digest = createHash("sha256").update(trimmed || fallback).digest("hex").slice(0, 8)
+  const prefix = (cleaned || fallback.replace(/[^A-Za-z0-9]/g, "") || "item").slice(0, 54)
+  const candidate = `${prefix}-${digest}`
+  return NAME_SEGMENT.test(candidate) ? candidate : `v-${digest}`
+}
+
+export type SaveVisualBaselinePngResult =
+  | { ok: true; baseline: VisualBaseline; replacedRevision: number | null }
+  | { ok: false; code: string; message: string; baseline?: VisualBaseline }
+
+export async function saveBaselineFromPng(
+  store: VisualBaselineStore,
+  input: {
+    suite: string
+    key: string
+    png: Buffer
+    mode: "viewer" | "player"
+    view: VisualEnvironment["view"]
+    userAgent?: string | null
+    source: Record<string, unknown>
+    replace?: boolean
+    reason?: string | null
+  },
+): Promise<SaveVisualBaselinePngResult> {
+  try {
+    const replace = Boolean(input.replace)
+    const reason = typeof input.reason === "string" && input.reason.trim() ? input.reason.trim().slice(0, 500) : null
+    if (replace && !reason) {
+      return { ok: false, code: "visual_baseline_reason_required", message: "替换已有基线需要填写更新原因。" }
+    }
+    const pixels = await decodePng(input.png)
+    const environment: VisualEnvironment = {
+      runtimeProfile: PLAYER_RUNTIME_PROFILE,
+      mode: input.mode,
+      userAgent: input.userAgent ?? null,
+      view: input.view,
+      image: { width: pixels.width, height: pixels.height },
+    }
+    const saved = await store.save({
+      suite: input.suite,
+      key: input.key,
+      png: input.png,
+      environment,
+      source: input.source,
+      replace,
+      reason,
+    })
+    if (!saved.ok) {
+      return {
+        ok: false,
+        code: saved.code,
+        message: "同名基线已存在，可填写更新原因后替换，或直接执行比对。",
+        baseline: saved.baseline,
+      }
+    }
+    return { ok: true, baseline: saved.baseline, replacedRevision: saved.replaced }
+  } catch (error) {
+    return { ok: false, code: "visual_baseline_failed", message: errorMessage(error) }
+  }
+}
+
+export type CompareVisualBaselinePngResult =
+  | {
+    ok: true
+    suite: string
+    key: string
+    baselineRevision: number
+    identical: boolean
+    withinTolerance: boolean
+    metrics: VisualMetrics
+    environmentDifferences: string[]
+  }
+  | { ok: false; code: string; message: string }
+
+export async function compareBaselineWithPng(
+  store: VisualBaselineStore,
+  input: {
+    suite: string
+    key: string
+    png: Buffer
+    mode: "viewer" | "player"
+    view: VisualEnvironment["view"]
+    userAgent?: string | null
+    tolerance?: { maxDifferentPixels?: number; maxMeanAbsoluteError?: number }
+  },
+): Promise<CompareVisualBaselinePngResult> {
+  try {
+    const baseline = await store.get(input.suite, input.key)
+    if (!baseline) {
+      return { ok: false, code: "visual_baseline_not_found", message: "未找到对应的视觉基线，请先保存基线。" }
+    }
+    const currentPixels = await decodePng(input.png)
+    const baselinePng = await store.readImage(input.suite, input.key)
+    const reference = await decodePng(baselinePng)
+    const { diff, metrics } = comparePixelData(reference, currentPixels)
+    const sameSize = reference.width === currentPixels.width && reference.height === currentPixels.height
+    const identical = sameSize && metrics.differentPixels === 0
+    const limits = input.tolerance ?? { maxDifferentPixels: 0 }
+    const withinTolerance = sameSize
+      && (limits.maxDifferentPixels === undefined || metrics.differentPixels <= limits.maxDifferentPixels)
+      && (limits.maxMeanAbsoluteError === undefined || metrics.meanAbsoluteError <= limits.maxMeanAbsoluteError)
+    const currentEnv: VisualEnvironment = {
+      runtimeProfile: PLAYER_RUNTIME_PROFILE,
+      mode: input.mode,
+      userAgent: input.userAgent ?? null,
+      view: input.view,
+      image: { width: currentPixels.width, height: currentPixels.height },
+    }
+    const environmentDifferences = differences(baseline.environment, currentEnv)
+    const diffPng = identical
+      ? null
+      : await sharp(Buffer.from(diff.buffer, diff.byteOffset, diff.byteLength), {
+        raw: { width: metrics.width, height: metrics.height, channels: 4 },
+      }).png().toBuffer()
+    await store.recordComparison(
+      input.suite,
+      input.key,
+      {
+        comparedAt: new Date().toISOString(),
+        baselineRevision: baseline.revision,
+        identical,
+        withinTolerance,
+        metrics,
+        environmentDifferences,
+      },
+      diffPng,
+    )
+    return {
+      ok: true,
+      suite: input.suite,
+      key: input.key,
+      baselineRevision: baseline.revision,
+      identical,
+      withinTolerance,
+      metrics,
+      environmentDifferences,
+    }
+  } catch (error) {
+    return { ok: false, code: "visual_compare_failed", message: errorMessage(error) }
+  }
+}
 const suiteSchema = visualBaselineSuiteSchema
 const keySchema = visualBaselineKeySchema
 const captureInput = {

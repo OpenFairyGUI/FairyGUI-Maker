@@ -114,6 +114,11 @@ const runtime = {
   tweeners: [] as any[],
   zoom: 1,
   background: "#202226",
+  panX: 0,
+  panY: 0,
+  checkerboard: false,
+  checkerSprite: null as any,
+  lastRootKey: "",
   width: Math.max(1, innerWidth),
   height: Math.max(1, innerHeight),
   port: null as MessagePort | null,
@@ -162,7 +167,15 @@ async function boot() {
     getRoot: () => runtime.current,
     getStageSize: () => ({ width: runtime.width, height: runtime.height }),
     getObjectId: (obj) => objectPath(obj),
+    getObjectById: (targetId) => runtime.objects.get(targetId),
     onPick: (picked) => post({ kind: "element-picked", value: picked }),
+    onWheelZoom: (deltaZoom) => post({ kind: "wheel-zoom", deltaZoom }),
+    onPanDelta: (dx, dy) => {
+      runtime.panX = Math.round(runtime.panX + dx)
+      runtime.panY = Math.round(runtime.panY + dy)
+      layoutCurrent()
+    },
+    onPanEnd: () => post({ kind: "pan-changed", panX: runtime.panX, panY: runtime.panY }),
   })
   resize()
 }
@@ -198,6 +211,19 @@ async function handleCommand(command: ViewerCommand) {
         pickOverlay?.setEnabled(Boolean(command.enabled))
         respond(command.requestId, { enabled: Boolean(command.enabled) })
         return
+      case "set-selected-target":
+        pickOverlay?.setSelectedTarget(typeof command.targetId === "string" && command.targetId ? command.targetId : null)
+        respond(command.requestId, { targetId: command.targetId ?? null })
+        return
+      case "set-stage-display": {
+        if (typeof command.panX === "number" && Number.isFinite(command.panX)) runtime.panX = Math.round(command.panX)
+        if (typeof command.panY === "number" && Number.isFinite(command.panY)) runtime.panY = Math.round(command.panY)
+        if (typeof command.checkerboard === "boolean") runtime.checkerboard = command.checkerboard
+        updateCheckerboard()
+        layoutCurrent()
+        respond(command.requestId, { panX: runtime.panX, panY: runtime.panY, checkerboard: runtime.checkerboard })
+        return
+      }
       case "sync-source-revision": {
         const nextRevision = typeof command.sourceRevision === "string" ? command.sourceRevision.trim() : ""
         if (!nextRevision || nextRevision.length > 128) throw new Error("Invalid sourceRevision")
@@ -219,6 +245,7 @@ async function handleCommand(command: ViewerCommand) {
         const budget = new ObservationBudget()
         const observations = command.operations.map((operation) => applyOperation(operation, budget))
         await nextRuntimeFrame()
+        pickOverlay?.refreshSelected()
         respond(command.requestId, { observations, observation: createObservation(budget) })
         return
       }
@@ -254,6 +281,12 @@ async function renderScene(scene: ViewerScene): Promise<ViewerRendered> {
   if (!rootEntry) throw new Error(`Viewer Scene 缺少根组件 ${scene.root.packageId}/${scene.root.resourceId}。`)
   const rootPath = `/${scene.root.packageId}/${scene.root.resourceId}`
   const current = await buildComponent(scene.root.packageId, scene.root.resourceId, rootPath, new Set())
+  const rootKey = `${scene.root.packageId}/${scene.root.resourceId}`
+  if (runtime.lastRootKey && runtime.lastRootKey !== rootKey) {
+    runtime.panX = 0
+    runtime.panY = 0
+  }
+  runtime.lastRootKey = rootKey
   runtime.current = current
   runtime.rootRecord = runtime.records.get(rootPath) ?? null
   fgui.GRoot.inst.removeChildren(0, -1, false)
@@ -261,6 +294,7 @@ async function renderScene(scene: ViewerScene): Promise<ViewerRendered> {
   layoutCurrent()
   playAutoTransitions()
   await nextRuntimeFrame()
+  pickOverlay?.refreshSelected()
 
   return {
     packageId: rootEntry.packageId,
@@ -1689,6 +1723,33 @@ function findChildByPath(root: any, path: string) {
   return current
 }
 
+function updateCheckerboard() {
+  if (!Laya.stage) return
+  if (!runtime.checkerboard) {
+    if (runtime.checkerSprite) runtime.checkerSprite.visible = false
+    return
+  }
+  if (!runtime.checkerSprite) {
+    const sprite = new Laya.Sprite()
+    sprite.mouseEnabled = false
+    Laya.stage.addChildAt(sprite, 0)
+    runtime.checkerSprite = sprite
+  }
+  const sprite = runtime.checkerSprite
+  const w = Math.max(1, runtime.width)
+  const h = Math.max(1, runtime.height)
+  const tile = w * h > 1920 * 1080 ? 24 : 16
+  sprite.visible = true
+  sprite.graphics.clear()
+  sprite.graphics.drawRect(0, 0, w, h, "#1e2128")
+  for (let y = 0; y < h; y += tile) {
+    const rowOffset = ((y / tile) % 2) * tile
+    for (let x = rowOffset; x < w; x += tile * 2) {
+      sprite.graphics.drawRect(x, y, Math.min(tile, w - x), Math.min(tile, h - y), "#2a2f3a")
+    }
+  }
+}
+
 function layoutCurrent() {
   const current = runtime.current
   if (!current) return
@@ -1698,13 +1759,18 @@ function layoutCurrent() {
   const fit = Math.min((root.width - 48) / width, (root.height - 48) / height, 1)
   const scale = Math.max(0.05, fit * runtime.zoom)
   current.setScale(scale, scale)
-  current.setXY(Math.round((root.width - width * scale) / 2), Math.round((root.height - height * scale) / 2))
+  current.setXY(
+    Math.round((root.width - width * scale) / 2 + runtime.panX),
+    Math.round((root.height - height * scale) / 2 + runtime.panY),
+  )
+  pickOverlay?.refreshSelected()
 }
 
 function resize() {
   const { width, height } = runtime
   Laya.stage?.size?.(width, height)
   fgui.GRoot?.inst?.setSize(width, height)
+  updateCheckerboard()
   layoutCurrent()
 }
 
