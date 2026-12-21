@@ -3,13 +3,18 @@ import { access, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/prom
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 
 import type { AgentSkillTargetId, McpClientCategory, McpClientId } from "../agent-catalog"
 import type {
   AgentSkillInstallResult,
   AgentSkillTargetStatus,
   McpClientStatus,
+  McpEndpointVerifyResult,
+  McpInstallOptions,
   McpInstallResult,
+  McpSetupDetectedResult,
   McpSyncAllResult,
   McpUninstallResult,
 } from "./ipc-contract"
@@ -138,7 +143,7 @@ function renderCodexBlock(endpoint: string, token: string): string {
     CODEX_SECTION_HEADER,
     `url = "${escapeTomlString(endpoint)}"`,
     `http_headers = { Authorization = "Bearer ${escapeTomlString(token)}" }`,
-    "tool_timeout_sec = 60",
+    "tool_timeout_sec = 180",
   ].join("\n")
 }
 
@@ -362,6 +367,72 @@ async function resolveClientTargets(config: McpEndpointConfig): Promise<Record<M
   }
 }
 
+// Only pre-load compact (< 4 KB, $ref-free) core tools eagerly in Antigravity.
+// Heavy UAM transaction/open-project schemas (65-99 KB with 70+ $ref definitions, such as
+// `openfairygui_backend_apply_transaction` and `openfairygui_backend_preflight_transaction`)
+// MUST remain lazy-loaded: marking them `eager: true` causes Antigravity to drop/disable them
+// ("tool ... is not enabled for server fairygui-maker") instead of exposing them via call_mcp_tool.
+export const ANTIGRAVITY_EAGER_TOOLS = [
+  "openfairygui_backend_get_session",
+  "openfairygui_backend_get_project_outline",
+  "openfairygui_backend_query_entity",
+  "openfairygui_backend_validate_session",
+  "openfairygui_backend_save_session",
+  "open_session_preview",
+  "render_component_preview",
+  "get_render_observation",
+  "publish_artifact",
+  "inspect_design_handoff",
+] as const
+
+const ANTIGRAVITY_EAGER_SET = new Set<string>(ANTIGRAVITY_EAGER_TOOLS)
+const ANTIGRAVITY_HEAVY_LAZY_ONLY_TOOLS = new Set<string>([
+  "openfairygui_backend_apply_transaction",
+  "openfairygui_backend_preflight_transaction",
+  "openfairygui_backend_open_project_session",
+])
+
+export const CLIENT_PAIRED_SKILL_TARGET: Partial<Record<McpClientId, AgentSkillTargetId>> = {
+  claude: "claude",
+  codex: "codex",
+  antigravity: "antigravity",
+  cursor: "cursor",
+  opencode: "agents",
+}
+
+function inspectClientConfigMatch(
+  clientId: McpClientId,
+  entry: Record<string, unknown> | null,
+): { configMatches: boolean; configIssue?: string } {
+  if (clientId !== "antigravity" || !entry) {
+    return { configMatches: true }
+  }
+  const timeout = typeof entry.timeoutSeconds === "number" ? entry.timeoutSeconds : 0
+  if (timeout < 60) {
+    return { configMatches: false, configIssue: "缺少长事务超时配置（timeoutSeconds），建议同步更新" }
+  }
+  if (!isPlainObject(entry.tools)) {
+    return { configMatches: false, configIssue: "缺少 Antigravity 核心工具预加载映射，建议同步更新" }
+  }
+  const eagerTools: string[] = []
+  for (const [toolName, toolCfg] of Object.entries(entry.tools)) {
+    if (isPlainObject(toolCfg) && toolCfg.eager === true) {
+      eagerTools.push(toolName)
+    }
+  }
+  const forbiddenEager = eagerTools.filter((name) => ANTIGRAVITY_HEAVY_LAZY_ONLY_TOOLS.has(name))
+  if (forbiddenEager.length > 0) {
+    return {
+      configMatches: false,
+      configIssue: `检测到重型事务工具（${forbiddenEager.join(", ")}）被设为 eager，Antigravity 会禁用该工具，请同步更新为按需加载`,
+    }
+  }
+  if (eagerTools.length !== ANTIGRAVITY_EAGER_SET.size || eagerTools.some((name) => !ANTIGRAVITY_EAGER_SET.has(name))) {
+    return { configMatches: false, configIssue: "Antigravity 工具预加载列表已升级，建议同步更新" }
+  }
+  return { configMatches: true }
+}
+
 function buildJsonServerEntry(clientId: Exclude<McpClientId, "codex">, endpoint: string, token: string): Record<string, unknown> {
   const headers = { Authorization: `Bearer ${token}` }
   switch (clientId) {
@@ -371,6 +442,12 @@ function buildJsonServerEntry(clientId: Exclude<McpClientId, "codex">, endpoint:
     case "cursor":
       return { url: endpoint, headers }
     case "antigravity":
+      return {
+        serverUrl: endpoint,
+        headers,
+        timeoutSeconds: 180,
+        tools: Object.fromEntries(ANTIGRAVITY_EAGER_TOOLS.map((name) => [name, { eager: true }])),
+      }
     case "windsurf":
       return { serverUrl: endpoint, headers }
     case "opencode":
@@ -441,6 +518,8 @@ export async function inspectMcpClients(config: McpEndpointConfig): Promise<McpC
     let configured = false
     let endpointMatches = false
     let tokenMatches = false
+    let configMatches = true
+    let configIssue: string | undefined
 
     if (await pathExists(meta.configPath)) {
       try {
@@ -457,12 +536,16 @@ export async function inspectMcpClients(config: McpEndpointConfig): Promise<McpC
             configured = true
             endpointMatches = extractEntryUrl(id, entry) === config.mcpEndpoint
             tokenMatches = extractAuthHeader(entry) === expectedAuth
+            const cfgCheck = inspectClientConfigMatch(id, entry)
+            configMatches = cfgCheck.configMatches
+            configIssue = cfgCheck.configIssue
           }
         }
       } catch {
         configured = false
         endpointMatches = false
         tokenMatches = false
+        configMatches = false
       }
     }
 
@@ -476,13 +559,20 @@ export async function inspectMcpClients(config: McpEndpointConfig): Promise<McpC
       configured,
       endpointMatches,
       tokenMatches,
+      configMatches,
+      ...(configIssue ? { configIssue } : {}),
+      ...(CLIENT_PAIRED_SKILL_TARGET[id] ? { pairedSkillTargetId: CLIENT_PAIRED_SKILL_TARGET[id] } : {}),
       previewSnippet: previewForClient(id, config.mcpEndpoint, config.token),
     })
   }
   return statuses
 }
 
-export async function installMcpClientConfig(clientId: McpClientId, config: McpEndpointConfig): Promise<McpInstallResult> {
+export async function installMcpClientConfig(
+  clientId: McpClientId,
+  config: McpEndpointConfig,
+  options?: McpInstallOptions & { skillSourceDir?: string },
+): Promise<McpInstallResult> {
   const targets = await resolveClientTargets(config)
   const target = targets[clientId]
   try {
@@ -522,11 +612,37 @@ export async function installMcpClientConfig(clientId: McpClientId, config: McpE
 
       await atomicWriteUtf8(target.configPath, `${JSON.stringify(nextDoc, null, 2)}\n`)
     }
+
+    let skillInstalled = false
+    let skillTargetDir: string | undefined
+    let skillError: string | undefined
+    const pairedSkillId = options?.includeSkill ? CLIENT_PAIRED_SKILL_TARGET[clientId] : undefined
+    if (pairedSkillId) {
+      const skillRes = await installAgentSkill(pairedSkillId, {
+        homeDir: config.homeDir,
+        skillSourceDir: options?.skillSourceDir,
+      })
+      if (skillRes.ok) {
+        skillInstalled = true
+        skillTargetDir = skillRes.targetDir
+      } else {
+        skillError = skillRes.error
+      }
+    }
+
+    const reloadHint = clientId === "antigravity"
+      ? "Antigravity App/IDE 请在 MCP Servers 面板点击刷新；内置 agy CLI 将在下轮对话立即生效。"
+      : "重启或刷新该客户端后即可连接。"
+    const skillSuffix = skillInstalled
+      ? " 同时已同步 use-fairygui-maker Skill。"
+      : (skillError ? `（Skill 同步失败：${skillError}）` : "")
+
     return {
       ok: true,
       clientId,
       configPath: target.configPath,
-      message: `已写入 ${target.name} MCP 配置（${target.configPath}），重启或刷新该客户端后即可连接。`,
+      message: `已写入 ${target.name} MCP 配置（${target.configPath}）。${reloadHint}${skillSuffix}`,
+      ...(pairedSkillId ? { skillInstalled, ...(skillTargetDir ? { skillTargetDir } : {}), ...(skillError ? { skillError } : {}) } : {}),
     }
   } catch (error) {
     return {
@@ -611,7 +727,7 @@ export async function uninstallMcpClientConfig(clientId: McpClientId, config: Mc
 
 export async function syncConfiguredMcpClients(config: McpEndpointConfig): Promise<McpSyncAllResult> {
   const statuses = await inspectMcpClients(config)
-  const stale = statuses.filter((item) => item.configured && (!item.endpointMatches || !item.tokenMatches))
+  const stale = statuses.filter((item) => item.configured && (!item.endpointMatches || !item.tokenMatches || !item.configMatches))
   const updated: McpClientId[] = []
   const failed: Array<{ clientId: McpClientId; error: string }> = []
   for (const client of stale) {
@@ -625,8 +741,117 @@ export async function syncConfiguredMcpClients(config: McpEndpointConfig): Promi
     message: failed.length > 0
       ? `已同步 ${updated.length} 个客户端，${failed.length} 个失败。`
       : updated.length > 0
-        ? `已将当前端口与令牌同步到 ${updated.length} 个已配置客户端。`
-        : "所有已配置客户端均已是最新地址与令牌。",
+        ? `已将最新端口、令牌与工具配置同步到 ${updated.length} 个已配置客户端。`
+        : "所有已配置客户端均已是最新配置。",
+  }
+}
+
+export async function setupDetectedMcpClients(
+  config: McpEndpointConfig,
+  options?: McpInstallOptions & { skillSourceDir?: string },
+): Promise<McpSetupDetectedResult> {
+  const includeSkill = options?.includeSkill !== false
+  const statuses = await inspectMcpClients(config)
+  const targets = statuses.filter((item) => item.detected || item.configured)
+  const installed: McpClientId[] = []
+  const skipped: McpClientId[] = []
+  const skillsInstalledSet = new Set<AgentSkillTargetId>()
+  const failed: Array<{ clientId: McpClientId; error: string }> = []
+
+  for (const client of targets) {
+    const needsConfig = !client.configured || !client.endpointMatches || !client.tokenMatches || !client.configMatches
+    if (!needsConfig && !includeSkill) {
+      skipped.push(client.id)
+      continue
+    }
+    if (needsConfig) {
+      const res = await installMcpClientConfig(client.id, config, {
+        includeSkill,
+        skillSourceDir: options?.skillSourceDir,
+      })
+      if (res.ok) {
+        installed.push(client.id)
+        if (res.skillInstalled && client.pairedSkillTargetId) {
+          skillsInstalledSet.add(client.pairedSkillTargetId)
+        }
+      } else {
+        failed.push({ clientId: client.id, error: res.error })
+      }
+    } else if (includeSkill && client.pairedSkillTargetId && !skillsInstalledSet.has(client.pairedSkillTargetId)) {
+      const skillRes = await installAgentSkill(client.pairedSkillTargetId, {
+        homeDir: config.homeDir,
+        skillSourceDir: options?.skillSourceDir,
+      })
+      if (skillRes.ok) skillsInstalledSet.add(client.pairedSkillTargetId)
+      skipped.push(client.id)
+    } else {
+      skipped.push(client.id)
+    }
+  }
+
+  const skillsInstalled = [...skillsInstalledSet]
+  const message = targets.length === 0
+    ? "本机暂未检测到已安装的外部 AI 客户端，可点击单个客户端手动写入或使用「通用手动接入」。"
+    : failed.length > 0
+      ? `已完成 ${installed.length} 个客户端配置（同步 ${skillsInstalled.length} 个 Skill），${failed.length} 个失败。`
+      : installed.length > 0 || skillsInstalled.length > 0
+        ? `一键接入完成：已更新 ${installed.length} 个客户端配置${skillsInstalled.length > 0 ? `、同步 ${skillsInstalled.length} 个 Skill` : ""}。`
+        : "本机已检测到的外部客户端与 Skill 均已是最新状态。"
+
+  return { installed, skipped, skillsInstalled, failed, message }
+}
+
+/**
+ * Performs a real end-to-end Streamable HTTP MCP handshake against Maker Host, verifying
+ * tool discovery (`openfairygui_backend_apply_transaction` availability) and text mirroring.
+ */
+export async function verifyMcpEndpoint(config: { mcpEndpoint: string; token: string }): Promise<McpEndpointVerifyResult> {
+  const startedAt = Date.now()
+  const client = new Client({ name: "fairygui-maker-selfcheck", version: "1.0.0" })
+  const transport = new StreamableHTTPClientTransport(new URL(config.mcpEndpoint), {
+    requestInit: {
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        "X-Maker-Internal-Cli": "selfcheck",
+      },
+    },
+  })
+  try {
+    await client.connect(transport)
+    const listed = await client.listTools()
+    const toolNames = listed.tools.map((t) => t.name)
+    const applyTransactionAvailable = toolNames.includes("openfairygui_backend_apply_transaction")
+    let textMirrorActive = false
+    if (toolNames.includes("openfairygui_backend_get_capabilities")) {
+      const cap = await client.callTool({ name: "openfairygui_backend_get_capabilities", arguments: {} })
+      const content = Array.isArray(cap.content) ? cap.content : []
+      const firstText = content.find((c): c is { type: "text"; text: string } => c?.type === "text" && typeof c.text === "string")?.text ?? ""
+      if (firstText && firstText !== "Result available in structuredContent.backendResult.") {
+        try {
+          const parsed = JSON.parse(firstText) as { ok?: boolean }
+          textMirrorActive = parsed?.ok === true
+        } catch {
+          textMirrorActive = false
+        }
+      }
+    }
+    const latencyMs = Math.max(1, Date.now() - startedAt)
+    return {
+      ok: true,
+      latencyMs,
+      toolCount: toolNames.length,
+      applyTransactionAvailable,
+      textMirrorActive,
+      summary: `连通正常（${latencyMs}ms）· 已暴露 ${toolNames.length} 个工具 · 事务写入${applyTransactionAvailable ? "可用" : "不可用"} · 文本 JSON 透传${textMirrorActive ? "已启用" : "未生效"}`,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      error: error instanceof Error ? error.message : String(error),
+    }
+  } finally {
+    await client.close().catch(() => undefined)
   }
 }
 

@@ -418,6 +418,82 @@ export type McpClientCategory = "ide" | "cli" | "extension"
 
 export type AgentSkillTargetId = "agents" | "claude" | "codex" | "antigravity" | "cursor"
 
+export type ImageGenProviderId = "openai" | "google" | "openai-compatible"
+
+export type AssetInsertMode = "auto" | "confirm"
+
+export type ImageGenProviderPreset = {
+  id: ImageGenProviderId
+  name: string
+  shortName: string
+  defaultBaseUrl: string
+  baseUrlPlaceholder: string
+  defaultModel: string
+  modelPlaceholder: string
+  suggestedModels: readonly string[]
+  requiresApiKey: boolean
+  supportsNativeTransparency: boolean
+  linkedChatProviders: readonly AgentProviderId[]
+  note: string
+}
+
+export const IMAGE_GEN_PROVIDER_PRESETS: readonly ImageGenProviderPreset[] = [
+  {
+    id: "openai",
+    name: "OpenAI Images",
+    shortName: "OpenAI",
+    defaultBaseUrl: "",
+    baseUrlPlaceholder: "留空使用官方地址，或填写兼容中转 Base URL",
+    defaultModel: "gpt-image-1",
+    modelPlaceholder: "例如：gpt-image-1 / gpt-image-1-mini",
+    suggestedModels: ["gpt-image-1", "gpt-image-1-mini", "dall-e-3"],
+    requiresApiKey: true,
+    supportsNativeTransparency: true,
+    linkedChatProviders: ["openai"],
+    note: "gpt-image 系列原生支持真透明背景（transparent PNG），道具图标与 UI 贴图一步到位",
+  },
+  {
+    id: "google",
+    name: "Google Gemini Image",
+    shortName: "Gemini Image",
+    defaultBaseUrl: "",
+    baseUrlPlaceholder: "留空使用官方地址，或填写 Gemini 中转 Base URL",
+    defaultModel: "gemini-2.5-flash-image",
+    modelPlaceholder: "例如：gemini-2.5-flash-image / imagen-3.0-generate-002",
+    suggestedModels: ["gemini-2.5-flash-image", "gemini-3.1-flash-image-preview", "imagen-3.0-generate-002"],
+    requiresApiKey: true,
+    supportsNativeTransparency: false,
+    linkedChatProviders: ["google"],
+    note: "支持 Gemini 原生生图（Nano Banana 系列）与 Imagen，出图快、构图与氛围表现优秀",
+  },
+  {
+    id: "openai-compatible",
+    name: "OpenAI 兼容生图网关",
+    shortName: "兼容网关",
+    defaultBaseUrl: "",
+    baseUrlPlaceholder: "例如：https://openrouter.ai/api/v1 或中转站 / 火山 / 百炼兼容端点",
+    defaultModel: "gpt-image-1",
+    modelPlaceholder: "填写网关图像模型 ID",
+    suggestedModels: ["gpt-image-1", "flux-schnell", "doubao-seedream-3-0-t2i-250415"],
+    requiresApiKey: false,
+    supportsNativeTransparency: false,
+    linkedChatProviders: ["openai-compatible", "openrouter", "qwen", "volcengine", "zhipu"],
+    note: "标准 /images/generations 协议，兼容 OpenRouter / NewAPI / OneAPI / 火山 / 百炼 / 企业内网网关",
+  },
+] as const
+
+const IMAGE_GEN_PROVIDER_MAP = new Map<ImageGenProviderId, ImageGenProviderPreset>(
+  IMAGE_GEN_PROVIDER_PRESETS.map((preset) => [preset.id, preset]),
+)
+
+export function isImageGenProviderId(value: unknown): value is ImageGenProviderId {
+  return typeof value === "string" && IMAGE_GEN_PROVIDER_MAP.has(value as ImageGenProviderId)
+}
+
+export function getImageGenProviderPreset(id: ImageGenProviderId): ImageGenProviderPreset {
+  return IMAGE_GEN_PROVIDER_MAP.get(id) ?? IMAGE_GEN_PROVIDER_PRESETS[0]!
+}
+
 export const AGENT_TOOL_LABELS: Record<string, string> = {
   openfairygui_backend_get_capabilities: "读取后端能力清单",
   openfairygui_backend_open_session: "打开工程会话",
@@ -447,6 +523,13 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   save_visual_baseline: "保存视觉回归基线",
   compare_visual_baseline: "比对视觉回归基线",
   list_visual_baselines: "查看视觉基线列表",
+  list_design_handoffs: "查看暂存设计稿交付包",
+  inspect_design_handoff: "读取设计稿结构与参考图",
+  import_handoff_assets: "按需导入设计稿专属切图",
+  generate_svg_asset: "生成矢量 UI 切图",
+  import_generated_assets: "导入暂存生成素材",
+  import_image_assets: "导入本地生成图片到草稿",
+  generate_image_asset: "AI 生成界面素材图",
   read_ui_authoring_guide: "查阅 FairyGUI UI 制作规范",
 }
 

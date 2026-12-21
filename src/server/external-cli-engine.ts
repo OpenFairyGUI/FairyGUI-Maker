@@ -10,6 +10,7 @@ import {
   getExternalCliMeta,
   normalizeMakerToolName,
   type ExternalCliEngineId,
+  type McpClientId,
 } from "../agent-catalog"
 import type {
   AgentCanvasSyncEvent,
@@ -57,6 +58,24 @@ export type ExternalCliSpawnedProcess = {
 }
 
 export type ExternalCliSpawner = (request: ExternalCliSpawnRequest) => ExternalCliSpawnedProcess
+
+export type LinkedMcpClientCheckResult = {
+  configured: boolean
+  endpointMatches: boolean
+  tokenMatches: boolean
+  configMatches?: boolean
+  configIssue?: string
+  configPath: string
+}
+
+export type LinkedMcpClientChecker = (clientId: McpClientId) => Promise<LinkedMcpClientCheckResult | null>
+
+export type LinkedMcpClientSyncer = (clientId: McpClientId) => Promise<{ ok: boolean; error?: string; message?: string }>
+
+function normalizeAgyPermissionPath(fsPath: string): string {
+  const resolved = path.resolve(fsPath).replaceAll("\\", "/")
+  return process.platform === "win32" ? resolved.replace(/^[A-Za-z]:/, "") : resolved
+}
 
 async function isFileExecutable(filePath: string): Promise<boolean> {
   try {
@@ -251,7 +270,15 @@ export async function detectExternalCliEngines(
 }
 
 function classifyCanvasSyncFromTool(canonicalToolName: string): AgentCanvasSyncEvent["kind"] | undefined {
-  if (canonicalToolName === "openfairygui_backend_apply_transaction" || canonicalToolName === "open_session_preview") {
+  if (
+    canonicalToolName === "openfairygui_backend_apply_transaction"
+    || canonicalToolName === "open_session_preview"
+    || canonicalToolName === "import_handoff_assets"
+    || canonicalToolName === "generate_svg_asset"
+    || canonicalToolName === "import_generated_assets"
+    || canonicalToolName === "import_image_assets"
+    || canonicalToolName === "generate_image_asset"
+  ) {
     return "session-updated"
   }
   if (canonicalToolName === "openfairygui_backend_save_session") {
@@ -273,7 +300,7 @@ function summarizeUnknown(value: unknown, limit = 180): string {
   return compact.length > limit ? `${compact.slice(0, limit)}…` : compact
 }
 
-function buildExternalCliPrompt(
+export function buildExternalCliPrompt(
   input: ChatTurnInput,
   options: {
     hasNativeResume: boolean
@@ -285,6 +312,9 @@ function buildExternalCliPrompt(
   const contextLine = input.contextRef
     ? `当前画布聚焦：${input.contextRef.packageName}(${input.contextRef.packageId})/${input.contextRef.componentName}(${input.contextRef.componentId})${input.contextRef.nodeId ? ` -> 节点 ${input.contextRef.nodeName ?? input.contextRef.nodeId} (id=${input.contextRef.nodeId}, type=${input.contextRef.nodeType ?? "GObject"})` : ""}`
     : "尚未聚焦具体节点"
+  const handoffLine = input.handoffRef
+    ? `附带设计交付包：handoffId=${input.handoffRef.handoffId}（来源=${input.handoffRef.name}，画板=${input.handoffRef.boardName}，boardId=${input.handoffRef.boardId}，${Math.round(input.handoffRef.width)}×${Math.round(input.handoffRef.height)}）。请先调用 inspect_design_handoff 读取精确坐标/文案与参考图，优先复用通用包组件，仅用 import_handoff_assets 按需导入专属切图。`
+    : ""
 
   const historyLines: string[] = []
   if (!options.hasNativeResume && options.priorMessages.length > 0) {
@@ -305,12 +335,25 @@ function buildExternalCliPrompt(
     }
   }
 
+  const makerImageGenHint = input.imageGenConfig?.enabled
+    ? "- 若当前宿主本身无内置生图能力，可直接调用 `fairygui-maker` 的 `generate_image_asset`（桌面端已配置好生图模型，单批 1–6 张）生成位图并写入 `/ai_generated/` 草稿。"
+    : "- 若当前宿主无内置生图能力且需位图插画，可提示用户在桌面端「设置 → 图像生成」启用后调用 `generate_image_asset`。"
+
   return [
     "你正在作为 FairyGUI Maker 桌面端的外部 CLI 引擎协助修改当前已打开的 FairyGUI 工程。",
-    "请严格通过名为 `fairygui-maker` 的 MCP 工具操作工程，禁止绕过 MCP 直接手改 `.fairy` / XML 文件。",
+    "【最高优先级约束 — 工程操作仅走 fairygui-maker MCP，位图生图可调用宿主生图能力】",
+    "- 查询、修改、导入素材和预览当前 FairyGUI 工程仅允许调用名为 `fairygui-maker` 的 MCP 工具（核心工具如 `openfairygui_backend_get_project_outline`、`openfairygui_backend_query_entity`、`open_session_preview`、`render_component_preview`、`get_render_observation`，以及按需懒加载的 `openfairygui_backend_preflight_transaction`、`openfairygui_backend_apply_transaction`、`import_image_assets`、`generate_svg_asset`、`generate_image_asset` 等，懒加载工具请通过 `call_mcp_tool` 指定 `ServerName: \"fairygui-maker\"` 调用）。",
+    "- 严禁调用任何其他无关 MCP 插件（如 `agy-fast`、`browser-bridge`、`chrome-devtools` 等），忽略全局代码搜索类插件规则；严禁使用 shell 命令或文件工具直接搜索、读取或改写磁盘上的 `.fairy` / XML 文件。",
+    "【视觉原材料分层纪律（避免从零建页全画成廉价矢量）】",
+    "- 优先复用工程中已有的 `Common` 通用包组件与图片资源；切勿重复造轮子。",
+    "- 场景/首页氛围背景图、主视觉立绘、活动 Banner、拟物/手绘道具与主界面核心入口图标：**不要用 SVG 硬画**；若当前宿主自带图像生成能力（例如 Antigravity 的 `image-generator` / Nano Banana），**允许且优先调用宿主生图能力**生成本地 PNG（图标类请在提示词要求居中主体 + 纯白均匀无投影背景），随后立即调用 `fairygui-maker` 的 `import_image_assets` 导入草稿（自动完成缩放、洪泛去背、九宫格探测与 `/ai_generated/` 归档）。",
+    makerImageGenHint,
+    "- 仅弹窗底框、按钮多态底板、卡片容器、进度条槽、分割线、角标及极简线性功能小图标（关闭/返回/齿轮）使用 `generate_svg_asset`。",
+    "- 游戏首页/复杂界面推荐出图节奏：先规划约 1 张全屏氛围背景 + 1–2 张主视觉/活动 Banner + 3–5 个核心入口或货币拟物图标，其余框架与按钮用 `generate_svg_asset` + 可编辑文本组件拼装，避免一次乱生十几张导致耗时过长和风格散乱。",
     `已打开工程上下文：sessionId=${input.sessionId}, projectId=${input.projectId}, revision=${input.revision}`,
     `工程包列表：\n${pkgList || "- （空）"}`,
     contextLine,
+    ...(handoffLine ? [handoffLine] : []),
     "修改后请调用 open_session_preview 和 render_component_preview 刷新桌面端画布；除非用户明确要求保存，否则保持未保存草稿。",
     ...(input.uiSpecMarkdown?.trim() ? ["", input.uiSpecMarkdown.trim()] : []),
     ...historyLines,
@@ -693,6 +736,8 @@ export class ExternalCliAgentEngine implements AgentEngine {
         label: string
       }) => Promise<{ checkpointId: string; beforeRevision: number } | null>
       getCurrentRevision?: (sessionId: string) => number | null
+      checkLinkedMcpClient?: LinkedMcpClientChecker
+      syncLinkedMcpClient?: LinkedMcpClientSyncer
       spawner?: ExternalCliSpawner
     },
   ) {
@@ -734,6 +779,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
       text: input.prompt,
       createdAt: now,
       contextRef: input.contextRef ?? null,
+      ...(input.handoffRef ? { handoffRef: input.handoffRef } : {}),
       ...(userAttachments.length ? { attachments: userAttachments } : {}),
     }
     const assistantMessage: ChatMessage = {
@@ -784,6 +830,43 @@ export class ExternalCliAgentEngine implements AgentEngine {
     let capturedCliSessionId = priorCliSessionId
 
     try {
+      const meta = getExternalCliMeta(this.id)
+      // Pre-flight check & auto-sync for CLIs that rely on persistent user MCP config rather than dynamic per-run injection.
+      if (!meta.supportsDynamicMcp && meta.linkedMcpClientId && this.deps.checkLinkedMcpClient) {
+        const mcpState = await this.deps.checkLinkedMcpClient(meta.linkedMcpClientId).catch(() => null)
+        const configStale = mcpState && (!mcpState.configured || !mcpState.endpointMatches || !mcpState.tokenMatches || mcpState.configMatches === false)
+        if (configStale) {
+          if (this.deps.syncLinkedMcpClient) {
+            const syncRes = await this.deps.syncLinkedMcpClient(meta.linkedMcpClientId).catch((err) => ({
+              ok: false as const,
+              error: err instanceof Error ? err.message : String(err),
+            }))
+            if (!syncRes.ok) {
+              throw new Error(`自动同步 ${meta.shortName} 的 MCP 配置失败（${mcpState.configPath}）：${syncRes.error ?? "未知错误"}。请打开顶栏「外部 MCP」手动写入后重试。`)
+            }
+            const syncStep: AgentToolStep = {
+              id: `cli_sync_${randomUUID()}`,
+              toolName: "sync_linked_mcp",
+              label: `自动同步 ${meta.shortName} MCP 配置`,
+              status: "done",
+              inputSummary: mcpState.configPath,
+              outputSummary: syncRes.message ?? "已自动更新端口、令牌与工具加载策略",
+            }
+            assistantMessage.steps!.push(syncStep)
+            sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: syncStep })
+          } else {
+            const reason = !mcpState.configured
+              ? `尚未写入 ${meta.shortName} 的 MCP 配置`
+              : (!mcpState.endpointMatches
+                ? "MCP 端口地址已变更"
+                : (!mcpState.tokenMatches
+                  ? "MCP 访问令牌已变更"
+                  : (mcpState.configIssue ?? "MCP 工具配置已过期")))
+            throw new Error(`${reason}（${mcpState.configPath}）。请先点击顶栏「外部 MCP」一键写入/同步该客户端配置后重试。`)
+          }
+        }
+      }
+
       // Materialize reference image attachments to private temporary files for CLI agents.
       const attachmentPaths: string[] = []
       for (const att of input.attachments ?? []) {
@@ -796,7 +879,6 @@ export class ExternalCliAgentEngine implements AgentEngine {
         attachmentPaths.push(filePath)
       }
 
-      const meta = getExternalCliMeta(this.id)
       const canResume = Boolean(meta.supportsResume && priorCliSessionId)
       const promptText = buildExternalCliPrompt(input, {
         hasNativeResume: canResume,
@@ -813,6 +895,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
 
       let args: string[]
       let stdinPayload = promptText
+      let spawnCwd = input.projectPath
       switch (this.id) {
         case "claude-cli": {
           const mcpConfigPath = path.join(tempDir, `claude-mcp-${randomUUID()}.json`)
@@ -859,17 +942,34 @@ export class ExternalCliAgentEngine implements AgentEngine {
         }
         case "agy-cli": {
           const settingsPath = path.join(tempDir, `agy-settings-${randomUUID()}.json`)
+          const agyWorkspaceDir = path.join(tempDir, "agy-workspace")
+          await mkdir(agyWorkspaceDir, { recursive: true })
           tempFilesToClean.push(settingsPath)
-          const allowRules = ["mcp(fairygui-maker/*)"]
+          const homeDir = os.homedir()
+          const allowRules = [
+            "mcp(fairygui-maker/*)",
+            "mcp(fairygui_maker/*)",
+            `read_file(${normalizeAgyPermissionPath(path.join(homeDir, ".gemini", "antigravity", "mcp"))})`,
+            `read_file(${normalizeAgyPermissionPath(path.join(homeDir, ".gemini", "antigravity-cli", "mcp"))})`,
+            `read_file(${normalizeAgyPermissionPath(path.join(homeDir, ".gemini", "config", "skills", "use-fairygui-maker"))})`,
+            `read_file(${normalizeAgyPermissionPath(path.join(homeDir, ".agents", "skills", "use-fairygui-maker"))})`,
+          ]
           if (attachmentPaths.length > 0) {
-            allowRules.push(`read_file(${tempDir})`)
+            allowRules.push(`read_file(${normalizeAgyPermissionPath(tempDir)})`)
           }
           const agySettings = {
+            toolPermission: "request-review",
             permissions: {
               allow: allowRules,
+              deny: [
+                "write_file(*)",
+                "command(*)",
+              ],
             },
           }
           await writeFile(settingsPath, JSON.stringify(agySettings, null, 2), { encoding: "utf-8", mode: 0o600 })
+          // Run in an isolated empty workspace directory so agy does not invoke codebase search plugins on disk files.
+          spawnCwd = agyWorkspaceDir
           args = [
             "--input-format", "stream-json",
             "--output-format", "stream-json",
@@ -926,7 +1026,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
       const proc = spawner({
         command,
         args,
-        cwd: input.projectPath,
+        cwd: spawnCwd,
         env,
         stdinText: stdinPayload,
       })

@@ -11,15 +11,19 @@ import { MockLanguageModelV4 } from "ai/test"
 
 import { AGENT_PROVIDER_PRESETS, getAgentToolLabel, normalizeMakerToolName } from "../src/agent-catalog"
 import {
+  ANTIGRAVITY_EAGER_TOOLS,
   inspectAgentSkills,
   inspectMcpClients,
   installAgentSkill,
   installMcpClientConfig,
   MCP_CLIENT_IDS,
+  setupDetectedMcpClients,
   stripJsonCommentsAndTrailingCommas,
   syncConfiguredMcpClients,
   uninstallMcpClientConfig,
+  verifyMcpEndpoint,
 } from "../src/desktop/mcp-installer"
+import { mirrorBackendToolResult } from "../src/server/mcp-text-mirror"
 import {
   createLanguageModelFromConfig,
   listAgentProviderModels,
@@ -106,12 +110,34 @@ test("mcp-installer supports all 9 clients, JSONC, tokenMatches, bulk sync, safe
       assert.equal(item.configured, true, `${item.id} should be configured`)
       assert.equal(item.endpointMatches, true, `${item.id} endpoint should match`)
       assert.equal(item.tokenMatches, true, `${item.id} token should match`)
+      assert.equal(item.configMatches, true, `${item.id} configMatches should be true`)
     }
 
     // Verify client-specific schema keys & preservation of existing entries
     const agyDoc = JSON.parse(await readFile(join(homeDir, ".gemini", "config", "mcp_config.json"), "utf-8"))
     assert.ok(agyDoc.mcpServers.keepAgy)
     assert.equal(agyDoc.mcpServers["fairygui-maker"].serverUrl, cfg1.mcpEndpoint)
+    assert.equal(agyDoc.mcpServers["fairygui-maker"].timeoutSeconds, 180)
+    assert.equal(agyDoc.mcpServers["fairygui-maker"].tools?.openfairygui_backend_get_project_outline?.eager, true)
+    // Heavy 99 KB UAM schemas MUST stay lazy in Antigravity so Antigravity never drops/disables them!
+    assert.equal("openfairygui_backend_apply_transaction" in (agyDoc.mcpServers["fairygui-maker"].tools ?? {}), false)
+    assert.equal("openfairygui_backend_preflight_transaction" in (agyDoc.mcpServers["fairygui-maker"].tools ?? {}), false)
+    assert.equal("openfairygui_backend_open_project_session" in (agyDoc.mcpServers["fairygui-maker"].tools ?? {}), false)
+    assert.equal(Object.keys(agyDoc.mcpServers["fairygui-maker"].tools ?? {}).length, ANTIGRAVITY_EAGER_TOOLS.length)
+
+    // Simulate legacy broken Antigravity config where apply_transaction was marked eager -> must flag configMatches=false and auto-heal!
+    agyDoc.mcpServers["fairygui-maker"].tools.openfairygui_backend_apply_transaction = { eager: true }
+    await writeFile(join(homeDir, ".gemini", "config", "mcp_config.json"), JSON.stringify(agyDoc, null, 2), "utf-8")
+    const drifted = (await inspectMcpClients(cfg1)).find((c) => c.id === "antigravity")!
+    assert.equal(drifted.endpointMatches, true)
+    assert.equal(drifted.tokenMatches, true)
+    assert.equal(drifted.configMatches, false)
+    assert.match(drifted.configIssue ?? "", /openfairygui_backend_apply_transaction/)
+    const healed = await syncConfiguredMcpClients(cfg1)
+    assert.deepEqual(healed.updated, ["antigravity"])
+    const afterHeal = (await inspectMcpClients(cfg1)).find((c) => c.id === "antigravity")!
+    assert.equal(afterHeal.configMatches, true)
+    assert.equal(afterHeal.configIssue, undefined)
 
     const windsurfDoc = JSON.parse(await readFile(join(homeDir, ".codeium", "windsurf", "mcp_config.json"), "utf-8"))
     assert.equal(windsurfDoc.mcpServers["fairygui-maker"].serverUrl, cfg1.mcpEndpoint)
@@ -160,18 +186,26 @@ test("mcp-installer supports all 9 clients, JSONC, tokenMatches, bulk sync, safe
     assert.ok(agyDocAfter.mcpServers.keepAgy)
     assert.equal("fairygui-maker" in agyDocAfter.mcpServers, false)
 
-    // Agent Skill inspection & installation (including Antigravity ~/.gemini/config/skills)
-    const skillsBefore = await inspectAgentSkills({ homeDir })
-    assert.equal(skillsBefore.length, 5)
-    assert.equal(skillsBefore.every((s) => !s.installed), true)
+    // One-click combo install: MCP config + paired Skill in one call, plus setupDetectedMcpClients
+    const comboInstall = await installMcpClientConfig("antigravity", cfg2, { includeSkill: true })
+    assert.equal(comboInstall.ok, true)
+    if (comboInstall.ok) assert.equal(comboInstall.skillInstalled, true)
+    await access(join(homeDir, ".gemini", "config", "skills", "use-fairygui-maker", "SKILL.md"))
 
-    for (const skillId of ["agents", "antigravity"] as const) {
-      const skillRes = await installAgentSkill(skillId, { homeDir })
-      assert.equal(skillRes.ok, true, JSON.stringify(skillRes))
-    }
+    const batchSetup = await setupDetectedMcpClients(cfg2, { includeSkill: true })
+    assert.equal(batchSetup.failed.length, 0)
+    assert.ok(batchSetup.installed.includes("codex"))
+    assert.ok(batchSetup.installed.includes("windsurf"))
+    assert.ok(batchSetup.installed.includes("opencode"))
+    assert.ok(batchSetup.skillsInstalled.includes("codex"))
+    assert.ok(batchSetup.skillsInstalled.includes("agents"))
+
+    // Agent Skill inspection & installation (including Antigravity ~/.gemini/config/skills)
     const skillsAfter = await inspectAgentSkills({ homeDir })
+    assert.equal(skillsAfter.length, 5)
     assert.equal(skillsAfter.find((s) => s.id === "agents")?.upToDate, true)
     assert.equal(skillsAfter.find((s) => s.id === "antigravity")?.upToDate, true)
+    assert.equal(skillsAfter.find((s) => s.id === "codex")?.upToDate, true)
     await access(join(homeDir, ".agents", "skills", "use-fairygui-maker", "references", "ui-authoring.md"))
     await access(join(homeDir, ".gemini", "config", "skills", "use-fairygui-maker", "SKILL.md"))
   } finally {
@@ -409,10 +443,22 @@ test("ExternalCliAgentEngine runs all 5 CLI engines securely without leaking MCP
         assert.ok(req1.args.includes("--input-format") && req1.args.includes("stream-json"))
         assert.ok(req1.args.includes("--output-format") && req1.args.includes("--disable-slash-commands"))
         assert.ok(req1.args.includes("--settings"))
-        assert.match(activeTempFileContent, /mcp\(fairygui-maker\/\*\)/)
+        assert.notEqual(req1.cwd, opened.session.canonicalProjectPath, "agy-cli should run in an isolated empty workspace")
+        const agySettingsDoc = JSON.parse(activeTempFileContent) as {
+          toolPermission?: string
+          permissions?: { allow?: string[]; deny?: string[] }
+        }
+        assert.equal(agySettingsDoc.toolPermission, "request-review")
+        assert.ok(agySettingsDoc.permissions?.allow?.includes("mcp(fairygui-maker/*)"))
+        assert.ok(agySettingsDoc.permissions?.allow?.includes("mcp(fairygui_maker/*)"))
+        assert.ok(agySettingsDoc.permissions?.allow?.some((rule) => rule.includes(".gemini/config/skills/use-fairygui-maker")))
+        assert.ok(agySettingsDoc.permissions?.allow?.some((rule) => rule.includes(".agents/skills/use-fairygui-maker")))
+        assert.ok(agySettingsDoc.permissions?.deny?.includes("write_file(*)"))
+        assert.ok(agySettingsDoc.permissions?.deny?.includes("command(*)"))
         const stdinJson = JSON.parse(req1.stdinText!.trim()) as { event: string; message: { content: string } }
         assert.equal(stdinJson.event, "user")
         assert.match(stdinJson.message.content, /巡检工程/)
+        assert.match(stdinJson.message.content, /严禁调用任何其他无关 MCP 插件/)
         assert.equal(turn1.cliSessions?.["agy-cli"], "agy_conv_7")
         // Verify turn 2 resumes via --conversation!
         await host.desktop.runExternalCliTurn(engineId, { ...baseTurn, threadId: turn1.threadId, prompt: "继续优化" }, () => undefined)
@@ -436,6 +482,54 @@ test("ExternalCliAgentEngine runs all 5 CLI engines securely without leaking MCP
     const detected = await detectExternalCliEngines()
     assert.equal(detected.length, 5)
     assert.ok(detected.some((d) => d.id === "agy-cli" && d.command === "agy"))
+  } finally {
+    await host.close()
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test("ExternalCliAgentEngine fails fast with guidance when linked MCP config for agy-cli is missing or stale", async () => {
+  const tempRoot = await mkdtemp(join(os.tmpdir(), "fairygui-agy-preflight-"))
+  const dataDir = join(tempRoot, "maker-data")
+  const projectDir = join(tempRoot, "PreflightProject")
+  await createSampleProject(projectDir)
+
+  let spawned = false
+  const host = await startMakerHost({
+    port: 0,
+    dataDir,
+    desktopMode: true,
+    checkLinkedMcpClient: async () => ({
+      configured: true,
+      endpointMatches: true,
+      tokenMatches: false,
+      configPath: "/home/user/.gemini/config/mcp_config.json",
+    }),
+    externalCliSpawner: () => {
+      spawned = true
+      throw new Error("should not spawn when linked MCP token is stale")
+    },
+  })
+
+  try {
+    const opened = await host.desktop.openProject(projectDir)
+    const events: AgentStreamEvent[] = []
+    const thread = await host.desktop.runExternalCliTurn(
+      "agy-cli",
+      {
+        projectPath: opened.session.canonicalProjectPath,
+        projectId: opened.project.projectId,
+        sessionId: opened.session.sessionId,
+        revision: opened.session.revision,
+        packages: opened.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
+        prompt: "检查当前界面",
+        modelConfig: { provider: "anthropic", model: "", apiKey: "", visionEnabled: false },
+      },
+      (e) => events.push(e),
+    )
+    assert.equal(spawned, false)
+    assert.ok(events.some((e) => e.type === "turn-error"))
+    assert.match(thread.messages.at(-1)?.error ?? "", /MCP 访问令牌已变更/)
   } finally {
     await host.close()
     await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
@@ -592,6 +686,180 @@ test("MCP endpoint tracks connected agent clientName, clientVersion, and X-Maker
   } finally {
     await externalClient.close().catch(() => undefined)
     await internalClient.close().catch(() => undefined)
+    await host.close()
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test("openfairygui_backend_* MCP tools mirror structuredContent.backendResult into content[].text for both success and error responses", async () => {
+  const tempRoot = await mkdtemp(join(os.tmpdir(), "fairygui-mcp-mirror-"))
+  const dataDir = join(tempRoot, "maker-data")
+  const projectDir = join(tempRoot, "MirrorProject")
+  await createSampleProject(projectDir)
+
+  const host = await startMakerHost({ port: 0, dataDir, desktopMode: true })
+  const client = new Client({ name: "antigravity-cli", version: "2.39.0" })
+  try {
+    const opened = await host.desktop.openProject(projectDir)
+    const verify = await verifyMcpEndpoint({ mcpEndpoint: `${host.origin}/mcp`, token: host.token })
+    assert.equal(verify.ok, true, JSON.stringify(verify))
+    if (verify.ok) {
+      assert.equal(verify.applyTransactionAvailable, true)
+      assert.equal(verify.textMirrorActive, true)
+      assert.ok(verify.toolCount >= 20)
+    }
+
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${host.token}` } },
+    }))
+
+    const extractText = (res: Awaited<ReturnType<typeof client.callTool>>) => {
+      const blocks = Array.isArray(res.content) ? res.content : []
+      return blocks.find((b): b is { type: "text"; text: string } => b?.type === "text" && typeof b.text === "string")?.text ?? ""
+    }
+
+    // Read calls must return real JSON in content[].text (never the placeholder string)
+    const outlineRes = await client.callTool({
+      name: "openfairygui_backend_get_project_outline",
+      arguments: { sessionId: opened.session.sessionId },
+    })
+    const outlineText = extractText(outlineRes)
+    assert.notEqual(outlineText, "Result available in structuredContent.backendResult.")
+    const outlineJson = JSON.parse(outlineText) as { ok: boolean; data: { packages: Array<{ id: string }> } }
+    assert.equal(outlineJson.ok, true)
+    assert.deepEqual(outlineJson, (outlineRes.structuredContent as { backendResult: unknown }).backendResult)
+    assert.equal(outlineJson.data.packages[0]?.id, "MAIN0001")
+
+    const queryRes = await client.callTool({
+      name: "openfairygui_backend_query_entity",
+      arguments: {
+        sessionId: opened.session.sessionId,
+        target: { kind: "component", selector: { packageId: "MAIN0001", componentResourceId: "PANL0001" } },
+      },
+    })
+    assert.deepEqual(JSON.parse(extractText(queryRes)), (queryRes.structuredContent as { backendResult: unknown }).backendResult)
+
+    // Write transaction (apply_transaction) must succeed and mirror new revision in text
+    const applyRes = await client.callTool({
+      name: "openfairygui_backend_apply_transaction",
+      arguments: {
+        sessionId: opened.session.sessionId,
+        expectedRevision: opened.session.revision,
+        operations: [
+          {
+            kind: "renameResource",
+            selector: { packageId: "MAIN0001", resourceId: "PANL0001" },
+            newName: "HomePanel",
+          },
+        ],
+      },
+    })
+    assert.equal(Boolean(applyRes.isError), false)
+    const applyJson = JSON.parse(extractText(applyRes)) as { ok: boolean; data: { revision: number } }
+    assert.equal(applyJson.ok, true)
+    assert.equal(applyJson.data.revision, opened.session.revision + 1)
+    assert.deepEqual(applyJson, (applyRes.structuredContent as { backendResult: unknown }).backendResult)
+
+    // Error response (stale_write) must also mirror complete backendResult JSON into content[].text
+    const staleRes = await client.callTool({
+      name: "openfairygui_backend_apply_transaction",
+      arguments: {
+        sessionId: opened.session.sessionId,
+        expectedRevision: 0,
+        operations: [
+          {
+            kind: "renameResource",
+            selector: { packageId: "MAIN0001", resourceId: "PANL0001" },
+            newName: "ShouldFail",
+          },
+        ],
+      },
+    })
+    assert.equal(Boolean(staleRes.isError), true)
+    const staleJson = JSON.parse(extractText(staleRes)) as { ok: boolean; error: { code: string }; fullResult?: string }
+    assert.equal(staleJson.ok, false)
+    assert.equal(staleJson.error.code, "stale_write")
+    assert.equal(staleJson.fullResult, undefined)
+    assert.deepEqual(staleJson, (staleRes.structuredContent as { backendResult: unknown }).backendResult)
+
+    // Oversized binary/base64 strings are safely redacted in text while preserving structuredContent intact
+    const hugeBase64 = "A".repeat(600_000)
+    const mirroredHuge = mirrorBackendToolResult({
+      content: [{ type: "text", text: "Result available in structuredContent.backendResult." }],
+      structuredContent: { backendResult: { ok: true, data: { sourceBytes: hugeBase64, name: "bg.png" } } },
+      isError: false,
+    })
+    const mirroredParsed = JSON.parse((mirroredHuge.content![0] as { text: string }).text) as { ok: boolean; data: { sourceBytes: string; name: string } }
+    assert.equal(mirroredParsed.ok, true)
+    assert.equal(mirroredParsed.data.name, "bg.png")
+    assert.match(mirroredParsed.data.sourceBytes, /omitted 600000 chars/)
+    assert.equal((mirroredHuge.structuredContent!.backendResult as { data: { sourceBytes: string } }).data.sourceBytes.length, 600_000)
+  } finally {
+    await client.close().catch(() => undefined)
+    await host.close()
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test("ExternalCliAgentEngine auto-syncs stale linked MCP config before spawning agy-cli when syncLinkedMcpClient is wired", async () => {
+  const tempRoot = await mkdtemp(join(os.tmpdir(), "fairygui-agy-autosync-"))
+  const dataDir = join(tempRoot, "maker-data")
+  const projectDir = join(tempRoot, "AutoSyncProject")
+  await createSampleProject(projectDir)
+
+  const syncedClients: string[] = []
+  let spawned = false
+  const host = await startMakerHost({
+    port: 0,
+    dataDir,
+    desktopMode: true,
+    checkLinkedMcpClient: async () => ({
+      configured: true,
+      endpointMatches: true,
+      tokenMatches: true,
+      configMatches: false,
+      configIssue: "检测到重型事务工具被设为 eager",
+      configPath: "/home/user/.gemini/config/mcp_config.json",
+    }),
+    syncLinkedMcpClient: async (clientId) => {
+      syncedClients.push(clientId)
+      return { ok: true, message: "已自动同步 Antigravity 配置" }
+    },
+    externalCliSpawner: () => {
+      spawned = true
+      return {
+        stdout: {
+          async *[Symbol.asyncIterator]() {
+            yield JSON.stringify({ event: "result", result: { conversation_id: "agy_auto_1", status: "SUCCESS", response: "OK" } })
+          },
+        },
+        stderr: { async *[Symbol.asyncIterator]() {} },
+        waitExit: async () => 0,
+        kill: () => undefined,
+      }
+    },
+  })
+
+  try {
+    const opened = await host.desktop.openProject(projectDir)
+    const thread = await host.desktop.runExternalCliTurn(
+      "agy-cli",
+      {
+        projectPath: opened.session.canonicalProjectPath,
+        projectId: opened.project.projectId,
+        sessionId: opened.session.sessionId,
+        revision: opened.session.revision,
+        packages: opened.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
+        prompt: "搭建三消首页",
+        modelConfig: { provider: "anthropic", model: "", apiKey: "", visionEnabled: false },
+      },
+      () => undefined,
+    )
+    assert.deepEqual(syncedClients, ["antigravity"])
+    assert.equal(spawned, true)
+    assert.equal(thread.messages.at(-1)?.error, undefined)
+    assert.ok(thread.messages.at(-1)?.steps?.some((s) => s.toolName === "sync_linked_mcp" && s.status === "done"))
+  } finally {
     await host.close()
     await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
   }

@@ -67,6 +67,23 @@ Inspect current geometry, Relations, Controllers and Transitions. Establish the 
 
 **Accept:** Reopened geometry, relations, timing and targets match the request. Preview the intended widths and representative longer text, check clipping/margins, replay the entrance and recheck existing states. Confirm observed start/end behavior where available; distinguish that from exact timing or alpha measurements, which require additional runtime evidence. Use Player only after a real published artifact is available and record its identity separately from the Viewer source.
 
+## Visual asset strategy (reuse vs. raster generation vs. SVG)
+
+When a project already provides reusable `Common` components or sliced art, always reference those first. When building a new screen (such as a game Lobby, shop, or event popup) from scratch without pre-sliced art, split artwork by structural role instead of drawing an entire game UI in flat SVG:
+
+| UI element role | Preferred production path | Anti-pattern to avoid |
+|---|---|---|
+| Existing `Common` buttons, frames, icons | Direct component/image reference | Re-creating duplicate variants |
+| Lobby/scene background, key-art visual, event banner, gacha header | **Raster generation** (`transparent: false`): host native image generator + `import_image_assets`, or MCP `generate_image_asset` | Plain SVG gradients or `GGraph` rectangles as final lobby background |
+| Stylized treasure chest, currency, avatar, hero entry icons | **Raster generation** (`transparent: true`): request centered single subject on flat solid pure-white (`#FFFFFF`) background with no cast shadow or checkerboard, then import via `import_image_assets` (automatic flood-fill transparency + trim) or `generate_image_asset` | Crude geometric SVG paths pretending to be painted game icons |
+| Symmetrical dialog frames, button 3-state bases, cards, progress tracks, dividers, badges, minimal linear icons (close/back/settings) | **`generate_svg_asset`** (pixel-crisp edges, true alpha, automatic 9-slice detection for `panel`/`button`) | Raster diffusion for 9-slice frames that stretch unevenly |
+
+### Recommended pacing for a game Lobby / Home screen
+
+- Plan **1 atmospheric background + 1–2 focal key-art/event banners + 3–5 core entry/currency icons** as raster artwork, keeping a cohesive art style and palette across prompts.
+- Build surrounding HUD chrome, nav bars, buttons, badges, and editable labels with `generate_svg_asset` + FairyGUI `Controller`/`Relations` so text remains localizable and frames stretch cleanly across aspect ratios.
+- Keep all generated artwork under `/ai_generated/` in the unsaved session (with `prompt` recorded on `import_image_assets` / `generate_image_asset`), so designers can either regenerate any single image in place or drop in final artist PNGs with the same filename to preserve `resourceId` and every component reference.
+
 ## Source of truth
 
 Use installed OpenFairyGUI documentation for current operation grammar and capability limits; keep this reference free of copied schemas. For FairyGUI concepts, consult the official [components](https://www.fairygui.com/docs/editor/component), [Controllers and Gears](https://www.fairygui.com/docs/editor/controller), [Relations](https://www.fairygui.com/docs/editor/relation), [Transitions](https://www.fairygui.com/docs/editor/transition), [lists](https://www.fairygui.com/docs/editor/list) and [branches](https://www.fairygui.com/docs/editor/branch) documentation. Framework documentation does not establish Maker or installed SDK support.

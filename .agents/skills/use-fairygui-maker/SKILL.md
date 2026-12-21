@@ -11,7 +11,10 @@ Choose the local CLI or connected Maker Host for the requested workflow. Keep pr
 
 | Goal | Use | Persistent effect |
 |---|---|---|
-| Import `.fig`, `.psd`, or a Maker Import Bundle | Local CLI or Workbench Draft | Draft state; project files only on explicit import/Materialize |
+| Incrementally assemble a new page from `.psd` / `.fig` / Figma URL into an existing `.fairy` project | `fairygui-maker handoff extract` + MCP `inspect_design_handoff` / `import_handoff_assets` | Staged in private Hand-off store; selected slices enter unsaved Backend session only (never saved without approval) |
+| Generate rich raster game artwork (lobby backgrounds, key-art banners, stylized/illustrated icons) from scratch | Host native image generator (e.g. Antigravity `image-generator`) + MCP `import_image_assets`, OR MCP `generate_image_asset` (when configured in Maker) | Post-processed (resize/crop, flood-fill transparency, 9-slice), staged in `generated-assets`, imported into `/ai_generated/` of the unsaved Backend session only |
+| Generate clean geometric UI frames, button skins, cards, dividers, progress bars, or minimal linear icons | MCP `generate_svg_asset` (and `import_generated_assets` for staged items) | Staged in Maker's private `generated-assets` store; imported into `/ai_generated/` of the unsaved Backend session only (never saved without approval) |
+| Import `.fig`, `.psd`, or a Maker Import Bundle as a new project | Local CLI (`import` / `handoff compile`) or Workbench Draft | Draft state; project files only on explicit import/Materialize |
 | Reimport changed local design sources | Local CLI dry-run, then approved plan digest | Three-way merge into the existing project |
 | Create or refine reusable UI components, states, layout or motion | Backend authoring + Viewer; Player for published acceptance | Same transaction and save rules as project editing |
 | Inspect, edit, or save a `.fairy` project | OpenFairyGUI backend session | Explicit revision plus owner-granted session permission for ordinary saves, or a one-time Host Save Grant |
@@ -34,9 +37,19 @@ Do not use Viewer as evidence of published runtime behavior. Use Player for the 
 
 Use the registered OpenFairyGUI MCP prompts when the client exposes them. They define the same capability, revision, save, and polling contracts.
 
-## Import and reimport design sources
+## Import, Design Hand-off and reimport design sources
 
-Read [references/import-workflows.md](references/import-workflows.md) for exact CLI commands, Draft REST inputs, and recovery. Use inspect/plan/dry-run when the user requests analysis; use `import --out` or Draft Materialize only for a requested new project. Keep the source path, draftId, revision, output path and diagnostics in the result.
+Read [references/import-workflows.md](references/import-workflows.md) for exact CLI commands, Design Hand-off MCP workflows, Draft REST inputs, and recovery.
+
+For **incremental page assembly inside an existing `.fairy` project** (preferring `Common` component reuse instead of whole-project overwrite):
+
+1. Extract the selected artboard/frame via `fairygui-maker handoff extract <file.psd|file.fig|figma-url> [--board <id>] --data-dir <same-data-dir>`, or list already-staged packs with `list_design_handoffs`.
+2. Call `openfairygui_backend_get_project_outline` first to inventory existing `Common` components and shared templates.
+3. Call `inspect_design_handoff` with `handoffId`, `sessionId`, and `includeReferenceImage: true` to read exact coordinates, text styles, asset IDs, suggested 9-slice grids, `componentHint`, exact project SHA-256 duplicate hits, and the ground-truth reference PNG.
+4. Reuse existing `Common` components wherever appropriate; call `import_handoff_assets` (`conflictPolicy: "reuse-exact"` by default) ONLY for genuinely new exclusive slices. This writes solely into the unsaved Backend session and never bypasses Host Save Grants.
+5. Build structured `Controller`, `GList`, `Relations`, and editable text via `openfairygui_backend_apply_transaction`, then verify in Viewer against the reference image.
+
+Use `import` inspect/plan/dry-run (or `handoff compile`) when the user requests whole-project creation; use `--out` or Draft Materialize only for a requested new project. Keep the source path, draftId/handoffId, revision, output path and diagnostics in the result.
 
 After preview, a planned/compiled Draft can change Mapping and compile again. Successful replanning invalidates the old preview and visual evidence; capture the new result. An already-written Materialize attempt must be recovered before changing that Draft.
 
@@ -46,7 +59,18 @@ For reimport, show the actual dry-run changes, conflicts/blockers and `planDiges
 
 For building components or panels, reusing templates, configuring visual states, adapting layout or adding motion, read [UI authoring decisions and acceptance examples](references/ui-authoring.md). It explains when to choose component references, Controller/Gear, Relations, Transitions, lists or branches, and how to check the result. A narrow inspection or rename does not require this reference.
 
-Inspect existing resources and the requested behavior before choosing a representation. Use only the mechanisms the task needs, preserve the user's design intent, and check current capabilities and installed schemas before applying a choice. The reference supplies design decisions; the workflows below supply the authoring, permission and rendering contracts. A discussion or review request remains read-only.
+Inspect existing resources and the requested behavior before choosing a representation. Use only the mechanisms the task needs, preserve the user's design intent, and check current capabilities and installed schemas before applying a choice.
+
+When creating a screen from scratch (or filling missing artwork), follow this strict **visual asset hierarchy** so game screens do not devolve into flat vector wireframes:
+
+1. **Reuse first**: Always inventory existing `Common` components and image resources via `openfairygui_backend_get_project_outline` before generating new assets.
+2. **Raster artwork for focal visuals (never fake with SVG)**: Lobby/scene backgrounds, character/key-art visuals, event banners (`transparent: false`), and stylized/illustrated item, currency, or main-entry icons (`transparent: true`, isolated on a flat uniform white background with no cast shadow when the generator lacks native alpha) MUST use raster image generation:
+   - **Preferred when the host Agent has native image generation** (e.g. Antigravity `image-generator`): generate local PNG files first, then immediately call MCP `import_image_assets` (pass `prompt`, target `width`/`height`, `category`, and `transparent`) so Maker automatically handles resizing, solid-background flood-fill removal, 9-slice detection, provenance tracking, and safe draft import into `/ai_generated/`.
+   - **Fallback when the host Agent lacks native image generation** (e.g. Claude Code / Codex / Cursor): call MCP `generate_image_asset` (uses the provider configured in FairyGUI Maker Settings, 1–6 images per batch).
+3. **SVG (`generate_svg_asset`) for crisp geometric chrome only**: Use `generate_svg_asset` for symmetrical dialog panels, multi-state button bases, cards, progress-bar tracks/fills, dividers, badges, and minimal flat functional icons (close, back, gear, dot) where exact pixel symmetry and clean 9-slice stretching matter.
+4. **Recommended asset pacing for a game Lobby / Home screen**: Plan roughly **1 full-bleed atmospheric background + 1–2 focal key-art/event banners + 3–5 core entry or currency icons** as raster artwork, and build all remaining frames, tabs, buttons, and editable text with `generate_svg_asset` + FairyGUI `Controller`/`Relations`. Avoid generating 10+ scattered raster images in one turn. Never overwrite existing official art assets; keep generated placeholders under `/ai_generated/` for lossless artist replacement later.
+
+A discussion or review request remains read-only.
 
 ## Inspect or edit a project
 
