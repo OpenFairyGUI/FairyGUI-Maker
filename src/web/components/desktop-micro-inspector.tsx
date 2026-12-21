@@ -9,6 +9,8 @@ import {
   Grid3x3,
   GripHorizontal,
   Loader2,
+  RotateCcw,
+  Sparkles,
   X,
 } from "lucide-react"
 import { useCallback, useEffect, useId, useRef, useState } from "react"
@@ -16,12 +18,18 @@ import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { InspectedDisplayNode, PatchDisplayNodeInput } from "../../server/desktop-projects"
+import type { GeneratedAssetMeta } from "../../server/generated-assets"
 
 type MicroInspectorProps = {
   node: InspectedDisplayNode | null
   loading: boolean
   saving: boolean
+  generatedAsset?: GeneratedAssetMeta | null
+  imageGenEnabled?: boolean
+  regeneratingImage?: boolean
   onPatch: (patch: PatchDisplayNodeInput["patch"]) => Promise<void>
+  onRegenerateImage?: (input: { prompt: string; transparent: boolean }) => Promise<void>
+  onOpenImageGenSettings?: () => void
   onAskAi: () => void
   onClose: () => void
 }
@@ -41,13 +49,20 @@ export function DesktopMicroInspector({
   node,
   loading,
   saving,
+  generatedAsset = null,
+  imageGenEnabled = false,
+  regeneratingImage = false,
   onPatch,
+  onRegenerateImage,
+  onOpenImageGenSettings,
   onAskAi,
   onClose,
 }: MicroInspectorProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const handleRef = useRef<HTMLButtonElement>(null)
   const dragOffsetRef = useRef({ x: 0, y: 0 })
+  const colorTimerRef = useRef<number | null>(null)
+  const pendingColorRef = useRef<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const [announcement, setAnnouncement] = useState("")
@@ -61,6 +76,9 @@ export function DesktopMicroInspector({
   const [colorVal, setColorVal] = useState("#ffffff")
   const [alphaVal, setAlphaVal] = useState(100)
   const [scale9Vals, setScale9Vals] = useState<[string, string, string, string]>(["12", "12", "12", "12"])
+  const [regenOpen, setRegenOpen] = useState(false)
+  const [regenPrompt, setRegenPrompt] = useState("")
+  const [regenTransparent, setRegenTransparent] = useState(true)
 
   const xId = useId()
   const yId = useId()
@@ -83,7 +101,18 @@ export function DesktopMicroInspector({
     if (grid) {
       setScale9Vals([String(grid[0]), String(grid[1]), String(grid[2]), String(grid[3])])
     }
+    setRegenOpen(false)
   }, [node])
+
+  useEffect(() => {
+    if (!node) return
+    setRegenPrompt(generatedAsset?.prompt ?? generatedAsset?.description ?? node.name ?? "")
+    setRegenTransparent(
+      generatedAsset
+        ? generatedAsset.hasAlpha
+        : true,
+    )
+  }, [node?.displayNodeId, generatedAsset?.assetId])
 
   const announce = useCallback((text: string) => {
     setAnnouncement(text)
@@ -125,6 +154,36 @@ export function DesktopMicroInspector({
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [node, onPatch])
+
+  useEffect(() => {
+    return () => {
+      if (colorTimerRef.current !== null) {
+        window.clearTimeout(colorTimerRef.current)
+        colorTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const flushColorCommit = useCallback(() => {
+    if (colorTimerRef.current !== null) {
+      window.clearTimeout(colorTimerRef.current)
+      colorTimerRef.current = null
+    }
+    const nextColor = pendingColorRef.current
+    pendingColorRef.current = null
+    if (nextColor) void onPatch({ color: nextColor })
+  }, [onPatch])
+
+  const scheduleColorCommit = useCallback((nextColor: string) => {
+    pendingColorRef.current = nextColor
+    if (colorTimerRef.current !== null) window.clearTimeout(colorTimerRef.current)
+    colorTimerRef.current = window.setTimeout(() => {
+      colorTimerRef.current = null
+      const color = pendingColorRef.current
+      pendingColorRef.current = null
+      if (color) void onPatch({ color })
+    }, 90)
+  }, [onPatch])
 
   if (!node && !loading) return null
 
@@ -355,9 +414,11 @@ export function DesktopMicroInspector({
                     type="color"
                     value={colorVal}
                     onChange={(e) => {
-                      setColorVal(e.target.value)
-                      void onPatch({ color: e.target.value })
+                      const next = e.target.value
+                      setColorVal(next)
+                      scheduleColorCommit(next)
                     }}
+                    onBlur={flushColorCommit}
                     className="size-4 cursor-pointer rounded border-0 bg-transparent p-0"
                   />
                   <span className="font-mono text-[10px] uppercase">{colorVal}</span>
@@ -373,7 +434,7 @@ export function DesktopMicroInspector({
                   max={100}
                   value={alphaVal}
                   onChange={(e) => setAlphaVal(Number(e.target.value))}
-                  onMouseUp={() => void onPatch({ alpha: alphaVal / 100 })}
+                  onPointerUp={() => void onPatch({ alpha: alphaVal / 100 })}
                   onKeyUp={() => void onPatch({ alpha: alphaVal / 100 })}
                   className="min-w-0 flex-1"
                 />
@@ -426,6 +487,78 @@ export function DesktopMicroInspector({
                         />
                       </label>
                     ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* 7. In-place AI image regeneration (preserves resourceId) */}
+            {node.scale9 && onRegenerateImage ? (
+              <div className="space-y-1.5 rounded-lg border border-sky-500/30 bg-sky-500/5 p-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1 text-[10px] font-medium text-sky-300">
+                    <Sparkles className="size-3" aria-hidden="true" />
+                    {generatedAsset
+                      ? (generatedAsset.sourceKind === "ai-bitmap" ? "AI 生成贴图" : "矢量生成切图")
+                      : "AI 贴图原地重绘"}
+                  </span>
+                  {imageGenEnabled ? (
+                    <button
+                      type="button"
+                      disabled={regeneratingImage}
+                      onClick={() => setRegenOpen((prev) => !prev)}
+                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+                    >
+                      <RotateCcw className={`size-2.5 ${regeneratingImage ? "animate-spin" : ""}`} />
+                      {regenOpen ? "收起" : "重生成此图"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenImageGenSettings}
+                      className="text-[10px] text-muted-foreground underline hover:text-foreground"
+                    >
+                      配置生图
+                    </button>
+                  )}
+                </div>
+                {generatedAsset?.prompt && !regenOpen ? (
+                  <p className="line-clamp-2 text-[10px] text-muted-foreground" title={generatedAsset.prompt}>
+                    提示词：{generatedAsset.prompt}
+                  </p>
+                ) : null}
+                {regenOpen && imageGenEnabled ? (
+                  <div className="space-y-1.5 border-t border-sky-500/20 pt-1.5">
+                    <textarea
+                      rows={3}
+                      value={regenPrompt}
+                      onChange={(event) => setRegenPrompt(event.target.value)}
+                      placeholder="描述新的画面效果（生成后保留原 resourceId 原地替换像素）…"
+                      className="w-full resize-none rounded border bg-background px-2 py-1 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={regenTransparent}
+                          onChange={(event) => setRegenTransparent(event.target.checked)}
+                        />
+                        <span>透明背景</span>
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-6 px-2 text-[10px]"
+                        disabled={!regenPrompt.trim() || regeneratingImage}
+                        onClick={async () => {
+                          await onRegenerateImage({ prompt: regenPrompt.trim(), transparent: regenTransparent })
+                          setRegenOpen(false)
+                        }}
+                      >
+                        {regeneratingImage ? <Loader2 className="size-3 animate-spin" /> : <RotateCcw className="size-3" />}
+                        原地替换
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
               </div>

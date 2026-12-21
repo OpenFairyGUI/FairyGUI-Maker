@@ -4,9 +4,11 @@ import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 
 import type { LanguageModel } from "ai"
 
+import type { DesignPluginSecretResolver } from "../design-plugins/host"
 import type { AgentModelConfig } from "./agent-runner"
-import type { ExternalCliSpawner } from "./external-cli-engine"
+import type { ExternalCliSpawner, LinkedMcpClientChecker, LinkedMcpClientSyncer } from "./external-cli-engine"
 import type { HeadlessBrowserChannel, HeadlessBrowserInstance } from "./headless-browser"
+import type { ImageGeneratorFn, ImageGenRuntimeConfig } from "./image-providers"
 
 export type BackendSession = {
   id: string
@@ -63,8 +65,14 @@ export type StartMakerHostOptions = {
   dataDir?: string
   webDist?: string
   desktopMode?: boolean
+  builtinPluginsDir?: string
+  resolveDesignPluginSecrets?: DesignPluginSecretResolver
   createAgentModel?: (config: AgentModelConfig) => LanguageModel
+  imageGenConfig?: ImageGenRuntimeConfig | null
+  generateImage?: ImageGeneratorFn
   externalCliSpawner?: ExternalCliSpawner
+  checkLinkedMcpClient?: LinkedMcpClientChecker
+  syncLinkedMcpClient?: LinkedMcpClientSyncer
   projectPath?: string
   /** Project directories (or .fairy files) whose ordinary saves need no Workbench approval; force, targetPath and materialize still do. */
   allowSave?: string[]

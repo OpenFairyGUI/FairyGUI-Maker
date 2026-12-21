@@ -1,4 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import type { UamComponentResource, UamDisplayNode, UamProject } from "@openfairygui/core"
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
   BookOpen,
@@ -9,13 +10,17 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
   Crosshair,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileCode2,
   FolderOpen,
   FolderPlus,
   Image as ImageIcon,
   ImagePlus,
+  Images,
   Layers,
   LayoutGrid,
   MousePointer2,
@@ -43,14 +48,21 @@ import type { PanelImperativeHandle } from "react-resizable-panels"
 
 import { DesktopBoardView, DRAG_COMPONENT_MIME, type FreeBoardItem } from "@/components/desktop-board-view"
 import { DesktopChatPanel } from "@/components/desktop-chat-panel"
+import { DesignHandoffDrawer, type DesignHandoffExtractedPayload } from "@/components/design-handoff-drawer"
 import {
+  CreateProjectDialog,
   GameExportDialog,
+  IMAGE_GEN_PREFS_EVENT,
   McpConnectDialog,
   ProjectSpecDialog,
   SettingsDialog,
   SliceImportDialog,
+  loadByokPreferences,
+  loadImageGenPreferences,
+  toDesktopImageGenClientConfig,
 } from "@/components/desktop-dialogs"
 import { DesktopMicroInspector } from "@/components/desktop-micro-inspector"
+import { DesktopResourcesPanel } from "@/components/desktop-resources-panel"
 import {
   CanvasPinsOverlay,
   SafeAreaOverlay,
@@ -60,6 +72,15 @@ import {
 import { RenderStateControls, brokerRendered } from "@/components/render-session"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { ViewerLoading } from "@/components/workbench"
 import { getArtifact, getSessions } from "@/lib/api"
@@ -76,10 +97,11 @@ import {
   type SafeAreaPresetId,
   type StressTestMode,
 } from "@/lib/stress-test"
-import { readViewerProject, startViewerRenderer } from "@/lib/viewer"
+import { readViewerProject, startViewerRenderer, type ViewerProjectBundle, type ViewerRendererHandle } from "@/lib/viewer"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type { DesktopPublishResult, SliceTransferFile } from "../desktop/ipc-contract"
-import type { AgentAttachment, AgentCanvasSyncEvent, AgentContextRef } from "../server/agent-runner"
+import type { DesignPluginSource } from "../design-plugins/protocol"
+import type { AgentAttachment, AgentCanvasSyncEvent, AgentContextRef, AgentHandoffRef } from "../server/agent-runner"
 import type { ArtboardSpec, CapturedArtboard } from "../server/board-capture"
 import type {
   DesktopProjectSummary,
@@ -87,6 +109,7 @@ import type {
   PatchDisplayNodeInput,
   RecentDesktopProject,
 } from "../server/desktop-projects"
+import type { GeneratedAssetMeta } from "../server/generated-assets"
 import type { ProjectUiSpec } from "../server/project-spec"
 import type { SaveApproval } from "../server/save-grants"
 import type { RenderSessionState, ViewerPickedElement, ViewerRendered } from "../viewer-protocol"
@@ -103,11 +126,181 @@ function hasUiSpecContent(spec: ProjectUiSpec | null | undefined): boolean {
 
 const LazyVisualBaselinesPage = lazy(() => import("@/visual-baselines").then((module) => ({ default: module.VisualBaselinesPage })))
 
-type LeftTab = "components" | "layers" | "assets"
+type LeftTab = "components" | "resources" | "layers" | "assets"
 type RightTab = "chat" | "activity"
 type StageMode = "viewer" | "player" | "diff"
 type BoardMode = "single" | "states" | "resolutions" | "free"
 type CanvasTool = "interact" | "pick" | "pin"
+
+type LayerNodeResolvedInfo = {
+  ownerPackageId: string
+  ownerComponentId: string
+  displayNodeId: string
+  visible: boolean
+  linkedResource: {
+    kind: "component" | "asset"
+    packageId: string
+    resourceId: string
+    label: string
+  } | null
+}
+
+function resolveLayerNodeInfo(
+  project: UamProject | null | undefined,
+  rootPackageId: string,
+  rootComponentId: string,
+  targetPath: string,
+): LayerNodeResolvedInfo | null {
+  if (!project) return null
+  const packages = project.packages
+  const findComponent = (pkgId: string, compId: string) => {
+    const pkg = packages.find((item) => item.id === pkgId)
+    const resource = pkg?.resources.find((item): item is UamComponentResource => item.id === compId && item.kind === "component")
+    return pkg && resource ? { pkg, resource } : null
+  }
+  const segments = targetPath.split("/").filter(Boolean)
+  const nodeSegments = segments[0] === "root" ? segments.slice(1) : segments
+  if (nodeSegments.length === 0) {
+    const rootEntry = findComponent(rootPackageId, rootComponentId)
+    if (!rootEntry) return null
+    return {
+      ownerPackageId: rootPackageId,
+      ownerComponentId: rootComponentId,
+      displayNodeId: "",
+      visible: true,
+      linkedResource: {
+        kind: "component",
+        packageId: rootPackageId,
+        resourceId: rootComponentId,
+        label: rootEntry.resource.name,
+      },
+    }
+  }
+
+  let currentPkgId = rootPackageId
+  let currentCompId = rootComponentId
+  let resolvedNode: UamDisplayNode | null = null
+
+  for (let i = 0; i < nodeSegments.length; i += 1) {
+    const seg = nodeSegments[i]!
+    if (seg.startsWith("item:")) return null
+    const entry = findComponent(currentPkgId, currentCompId)
+    if (!entry) return null
+    const found = entry.resource.component.displayList.find((candidate) => candidate.id === seg)
+    if (!found) return null
+    if (i === nodeSegments.length - 1) {
+      resolvedNode = found
+      break
+    }
+    if (found.kind === "component") {
+      currentPkgId = found.resource.packageId || currentPkgId
+      currentCompId = found.resource.resourceId
+    } else if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(found.kind)) {
+      const derived = found as UamDisplayNode & { src?: string; packageId?: string }
+      if (!derived.src) return null
+      currentPkgId = derived.packageId || currentPkgId
+      currentCompId = derived.src
+    } else {
+      return null
+    }
+  }
+
+  if (!resolvedNode) return null
+  let linkedResource: LayerNodeResolvedInfo["linkedResource"] = null
+  if (resolvedNode.kind === "image") {
+    const targetPkgId = resolvedNode.resource.packageId || currentPkgId
+    const targetPkg = packages.find((item) => item.id === targetPkgId)
+    const targetRes = targetPkg?.resources.find((item) => item.id === resolvedNode.resource.resourceId)
+    linkedResource = {
+      kind: "asset",
+      packageId: targetPkgId,
+      resourceId: resolvedNode.resource.resourceId,
+      label: targetRes?.name ?? resolvedNode.name ?? resolvedNode.id,
+    }
+  } else if (resolvedNode.kind === "component") {
+    const targetPkgId = resolvedNode.resource.packageId || currentPkgId
+    const targetPkg = packages.find((item) => item.id === targetPkgId)
+    const targetRes = targetPkg?.resources.find((item) => item.id === resolvedNode.resource.resourceId)
+    linkedResource = {
+      kind: "component",
+      packageId: targetPkgId,
+      resourceId: resolvedNode.resource.resourceId,
+      label: targetRes?.name ?? resolvedNode.name ?? resolvedNode.id,
+    }
+  } else if (resolvedNode.kind === "movieClip") {
+    const targetPkgId = resolvedNode.resource.packageId || currentPkgId
+    const targetPkg = packages.find((item) => item.id === targetPkgId)
+    const targetRes = targetPkg?.resources.find((item) => item.id === resolvedNode.resource.resourceId)
+    linkedResource = {
+      kind: "asset",
+      packageId: targetPkgId,
+      resourceId: resolvedNode.resource.resourceId,
+      label: targetRes?.name ?? resolvedNode.name ?? resolvedNode.id,
+    }
+  } else if (resolvedNode.kind === "loader" && typeof resolvedNode.url === "string" && resolvedNode.url.startsWith("ui://")) {
+    const rest = resolvedNode.url.slice(5)
+    if (rest.length > 8) {
+      const targetPkgId = rest.slice(0, 8)
+      const targetResId = rest.slice(8)
+      const targetPkg = packages.find((item) => item.id === targetPkgId)
+      const targetRes = targetPkg?.resources.find((item) => item.id === targetResId)
+      if (targetRes) {
+        linkedResource = {
+          kind: targetRes.kind === "component" ? "component" : "asset",
+          packageId: targetPkgId,
+          resourceId: targetResId,
+          label: targetRes.name,
+        }
+      }
+    }
+  } else if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(resolvedNode.kind)) {
+    const derived = resolvedNode as UamDisplayNode & { src?: string; packageId?: string }
+    if (derived.src) {
+      const targetPkgId = derived.packageId || currentPkgId
+      const targetPkg = packages.find((item) => item.id === targetPkgId)
+      const targetRes = targetPkg?.resources.find((item) => item.id === derived.src)
+      linkedResource = {
+        kind: "component",
+        packageId: targetPkgId,
+        resourceId: derived.src,
+        label: targetRes?.name ?? resolvedNode.name ?? resolvedNode.id,
+      }
+    }
+  }
+
+  return {
+    ownerPackageId: currentPkgId,
+    ownerComponentId: currentCompId,
+    displayNodeId: resolvedNode.id,
+    visible: resolvedNode.visible,
+    linkedResource,
+  }
+}
+
+function applyOptimisticPatchToInspectedNode(
+  node: InspectedDisplayNode,
+  patch: PatchDisplayNodeInput["patch"],
+): InspectedDisplayNode {
+  const nextScale9 = patch.scale9 && node.scale9
+    ? {
+      ...node.scale9,
+      scaleOption: (patch.scale9.enabled ? 1 : 0) as 0 | 1 | 2,
+      scale9Grid: patch.scale9.enabled ? (patch.scale9.grid ?? node.scale9.scale9Grid) : null,
+    }
+    : node.scale9
+  return {
+    ...node,
+    ...(patch.x !== undefined ? { x: Math.round(patch.x) } : {}),
+    ...(patch.y !== undefined ? { y: Math.round(patch.y) } : {}),
+    ...(patch.width !== undefined ? { width: Math.max(0, Math.round(patch.width)) } : {}),
+    ...(patch.height !== undefined ? { height: Math.max(0, Math.round(patch.height)) } : {}),
+    ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
+    ...(patch.alpha !== undefined ? { alpha: Math.max(0, Math.min(1, Number(patch.alpha.toFixed(2)))) } : {}),
+    ...(patch.text !== undefined ? { text: patch.text } : {}),
+    ...(patch.color !== undefined ? { color: patch.color } : {}),
+    scale9: nextScale9,
+  }
+}
 
 const FREE_BOARD_STORAGE_PREFIX = "fairygui-maker.desktop.free-board.v1:"
 
@@ -157,8 +350,10 @@ export function DesktopStudio() {
   const [recentProjects, setRecentProjects] = useState<RecentDesktopProject[]>([])
   const [openingPath, setOpeningPath] = useState("")
   const [openError, setOpenError] = useState("")
+  const [createOpen, setCreateOpen] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [aiStreaming, setAiStreaming] = useState(false)
 
   const refreshRecent = async () => {
     if (!desktop) return
@@ -167,7 +362,31 @@ export function DesktopStudio() {
 
   useEffect(() => {
     void refreshRecent()
+    if (desktop) {
+      void desktop.syncImageGenConfig(
+        toDesktopImageGenClientConfig(loadImageGenPreferences(), loadByokPreferences()),
+      )
+    }
   }, [])
+
+  // Sync dynamic window title with active project & unsaved draft status.
+  useEffect(() => {
+    if (!summary) {
+      document.title = "FairyGUI Maker"
+      return
+    }
+    document.title = `${summary.session.dirty ? "● " : ""}${summary.project.name} — FairyGUI Maker`
+  }, [summary?.project.name, summary?.session.dirty])
+
+  // Sync Electron Main Process close-guard state with live active session & AI stream status.
+  useEffect(() => {
+    if (!desktop) return
+    void desktop.setWindowGuardState({
+      sessionId: summary?.session.sessionId ?? null,
+      projectName: summary?.project.name ?? null,
+      isAiStreaming: Boolean(summary) && aiStreaming,
+    })
+  }, [desktop, summary?.session.sessionId, summary?.project.name, summary?.session.dirty, aiStreaming])
 
   const openProjectPath = async (targetPath: string) => {
     if (!desktop || !targetPath.trim()) return
@@ -197,11 +416,15 @@ export function DesktopStudio() {
       {summary ? (
         <DesktopStudioWorkspace
           summary={summary}
+          aiStreaming={aiStreaming}
+          onAiStreamingChange={setAiStreaming}
           onSummaryChange={setSummary}
           onCloseProject={() => {
+            setAiStreaming(false)
             setSummary(null)
             void refreshRecent()
           }}
+          onCreateProject={() => setCreateOpen(true)}
           onOpenMcp={() => setMcpOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -210,6 +433,7 @@ export function DesktopStudio() {
           recentProjects={recentProjects}
           openingPath={openingPath}
           openError={openError}
+          onCreateProject={() => setCreateOpen(true)}
           onPickProject={() => void pickAndOpen()}
           onOpenPath={(target) => void openProjectPath(target)}
           onRemoveRecent={async (target) => {
@@ -219,6 +443,15 @@ export function DesktopStudio() {
           onOpenSettings={() => setSettingsOpen(true)}
         />
       )}
+      <CreateProjectDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(created) => {
+          setAiStreaming(false)
+          setSummary(created)
+          void refreshRecent()
+        }}
+      />
       <McpConnectDialog open={mcpOpen} onClose={() => setMcpOpen(false)} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
@@ -229,6 +462,7 @@ function DesktopLauncher({
   recentProjects,
   openingPath,
   openError,
+  onCreateProject,
   onPickProject,
   onOpenPath,
   onRemoveRecent,
@@ -238,6 +472,7 @@ function DesktopLauncher({
   recentProjects: RecentDesktopProject[]
   openingPath: string
   openError: string
+  onCreateProject: () => void
   onPickProject: () => void
   onOpenPath: (path: string) => void
   onRemoveRecent: (path: string) => Promise<void>
@@ -246,6 +481,34 @@ function DesktopLauncher({
 }) {
   const desktop = getDesktopApi()
   const [dragging, setDragging] = useState(false)
+  const [missingPaths, setMissingPaths] = useState<Set<string>>(() => new Set())
+  const [launcherNotice, setLauncherNotice] = useState("")
+  const revealLabel = desktop?.platform === "darwin" ? "在 Finder 中显示" : "在资源管理器中显示"
+  const pathSep = desktop?.platform === "win32" ? "\\" : "/"
+
+  useEffect(() => {
+    if (!desktop || recentProjects.length === 0) {
+      setMissingPaths(new Set())
+      return
+    }
+    let cancelled = false
+    void Promise.all(
+      recentProjects.map(async (item) => ({
+        projectPath: item.projectPath,
+        exists: await desktop.pathExists(item.projectPath).catch(() => true),
+      })),
+    ).then((results) => {
+      if (cancelled) return
+      setMissingPaths(new Set(results.filter((entry) => !entry.exists).map((entry) => entry.projectPath)))
+    })
+    return () => { cancelled = true }
+  }, [desktop, recentProjects])
+
+  const copyLauncherPath = (targetPath: string) => {
+    void navigator.clipboard?.writeText(targetPath).then(() => {
+      setLauncherNotice(`已复制工程路径：${targetPath}`)
+    }).catch(() => undefined)
+  }
 
   const handleDrop = (event: React.DragEvent) => {
     event.preventDefault()
@@ -260,7 +523,9 @@ function DesktopLauncher({
     <div
       className="flex h-full flex-col bg-[radial-gradient(circle_at_top_center,oklch(0.27_0.06_255/0.28),transparent_42rem)]"
       onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-      onDragLeave={() => setDragging(false)}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+      }}
       onDrop={handleDrop}
     >
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-6">
@@ -282,12 +547,16 @@ function DesktopLauncher({
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-8 overflow-y-auto px-6 py-10">
         <section className={`rounded-2xl border-2 border-dashed p-10 text-center transition-colors ${dragging ? "border-blue-400 bg-blue-500/10" : "border-border/80 bg-card/70"}`}>
           <FolderPlus className="mx-auto mb-4 size-11 text-blue-400" aria-hidden="true" />
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">打开一个 FairyGUI 工程开始创作</h1>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">新建或打开 FairyGUI 工程开始创作</h1>
           <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
-            选择包含 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 的工程文件夹，或直接把文件夹 / <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 文件拖进窗口。打开后即可同时预览、体检、导入切图、导出 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fui</code> 并连接 AI Agent。
+            从零新建一个空白 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 工程直接用 AI 搭界面，或选择/拖入已有工程文件夹与 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 文件，即可预览、体检、生图与导出 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fui</code>。
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Button type="button" size="lg" onClick={onPickProject} disabled={Boolean(openingPath)}>
+            <Button type="button" size="lg" onClick={onCreateProject} disabled={Boolean(openingPath)}>
+              <FolderPlus className="size-4" />
+              新建空白工程
+            </Button>
+            <Button type="button" size="lg" variant="outline" onClick={onPickProject} disabled={Boolean(openingPath)}>
               <FolderOpen className="size-4" />
               {openingPath ? "正在打开工程…" : "打开 FairyGUI 工程文件夹"}
             </Button>
@@ -296,39 +565,90 @@ function DesktopLauncher({
         </section>
 
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">最近打开的工程</h2>
-            <span className="text-xs text-muted-foreground">{recentProjects.length} 个工程</span>
+            <div className="flex items-center gap-3">
+              {launcherNotice ? <span role="status" className="max-w-md truncate text-xs text-emerald-400">{launcherNotice}</span> : null}
+              <span className="text-xs text-muted-foreground">{recentProjects.length} 个工程</span>
+            </div>
           </div>
           {recentProjects.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              {recentProjects.map((item) => (
-                <div key={item.projectPath} className="group flex items-center gap-3 rounded-xl border bg-card/80 p-3.5 transition-colors hover:border-foreground/30">
-                  <button
-                    type="button"
-                    onClick={() => onOpenPath(item.projectPath)}
-                    disabled={Boolean(openingPath)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium">{item.name}</span>
-                      <Badge variant="secondary" className="text-[10px]">{item.packageCount} 包</Badge>
-                    </div>
-                    <p className="mt-1 truncate text-xs text-muted-foreground" title={item.projectPath}>{item.projectPath}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground/80">上次打开：{formatRelativeTime(item.lastOpenedAt)}</p>
-                  </button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`移除最近工程 ${item.name}`}
-                    onClick={() => void onRemoveRecent(item.projectPath)}
-                    className="opacity-60 hover:text-destructive hover:opacity-100"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </div>
-              ))}
+              {recentProjects.map((item) => {
+                const missing = missingPaths.has(item.projectPath)
+                const fairyFullPath = `${item.projectPath.replace(/[\\/]+$/, "")}${pathSep}${item.fairyFile}`
+                return (
+                  <ContextMenu key={item.projectPath}>
+                    <ContextMenuTrigger asChild>
+                      <div className={`group flex items-center gap-3 rounded-xl border bg-card/80 p-3.5 transition-colors hover:border-foreground/30 ${missing ? "opacity-75" : ""}`}>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPath(item.projectPath)}
+                          disabled={Boolean(openingPath)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium">{item.name}</span>
+                            <Badge variant="secondary" className="text-[10px]">{item.packageCount} 包</Badge>
+                            {missing ? <Badge variant="destructive" className="text-[10px]">路径不存在</Badge> : null}
+                          </div>
+                          <p className="mt-1 truncate text-xs text-muted-foreground" title={item.projectPath}>{item.projectPath}</p>
+                          <p className="mt-1 text-[11px] text-muted-foreground/80">上次打开：{formatRelativeTime(item.lastOpenedAt)}</p>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={missing}
+                            title={`${revealLabel}：${item.projectPath}`}
+                            aria-label={`在文件夹中打开 ${item.name}`}
+                            onClick={() => void desktop?.openInFolder(item.projectPath)}
+                            className="size-8 opacity-60 hover:opacity-100"
+                          >
+                            <FolderOpen className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`移除最近工程 ${item.name}`}
+                            onClick={() => void onRemoveRecent(item.projectPath)}
+                            className="size-8 opacity-60 hover:text-destructive hover:opacity-100"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      <ContextMenuLabel>{item.name}</ContextMenuLabel>
+                      <ContextMenuItem disabled={Boolean(openingPath) || missing} onSelect={() => onOpenPath(item.projectPath)}>
+                        <FolderOpen />打开工程
+                      </ContextMenuItem>
+                      <ContextMenuItem disabled={missing} onSelect={() => void desktop?.openInFolder(item.projectPath)}>
+                        <FolderOpen />{revealLabel}（工程目录）
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={missing}
+                        onSelect={() => void desktop?.revealInFolder(fairyFullPath).then((res) => {
+                          if (!res.ok) setLauncherNotice(res.error ?? "无法定位 .fairy 文件")
+                        })}
+                      >
+                        <FileCode2 />定位 {item.fairyFile}
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onSelect={() => copyLauncherPath(item.projectPath)}>
+                        <Copy />复制工程路径
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem variant="destructive" onSelect={() => void onRemoveRecent(item.projectPath)}>
+                        <Trash2 />从最近列表移除
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                )
+              })}
             </div>
           ) : (
             <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -343,27 +663,55 @@ function DesktopLauncher({
 
 function DesktopStudioWorkspace({
   summary,
+  aiStreaming,
+  onAiStreamingChange,
   onSummaryChange,
   onCloseProject,
+  onCreateProject,
   onOpenMcp,
   onOpenSettings,
 }: {
   summary: DesktopProjectSummary
+  aiStreaming: boolean
+  onAiStreamingChange: (streaming: boolean) => void
   onSummaryChange: (next: DesktopProjectSummary) => void
   onCloseProject: () => void
+  onCreateProject: () => void
   onOpenMcp: () => void
   onOpenSettings: () => void
 }) {
   const desktop = getDesktopApi()!
+  const revealLabel = desktop.platform === "darwin" ? "在 Finder 中显示" : "在资源管理器中显示"
   const queryClient = useQueryClient()
   const leftPanelRef = useRef<PanelImperativeHandle>(null)
   const viewerFrameRef = useRef<HTMLIFrameElement>(null)
   const playerFrameRef = useRef<HTMLIFrameElement>(null)
   const sliceInputRef = useRef<HTMLInputElement>(null)
   const refOverlayInputRef = useRef<HTMLInputElement>(null)
+  const viewerRendererRef = useRef<ViewerRendererHandle | null>(null)
+  const viewerSessionRef = useRef<RenderSessionClient | null>(null)
+  const viewerBrokerRef = useRef<RenderSessionState | null>(null)
+  const connectedRevisionRef = useRef<string>("")
+  const hotSwapQueueRef = useRef<Promise<void>>(Promise.resolve())
   const viewerPickApiRef = useRef<{ setPickMode(enabled: boolean): Promise<unknown> } | null>(null)
   const playerPickApiRef = useRef<{ setPickMode(enabled: boolean): Promise<unknown> } | null>(null)
   const pendingRenderTargetRef = useRef<{ packageId: string; componentId: string; controllerName?: string; pageId?: string } | null>(null)
+  const latestRevisionRef = useRef<number>(summary.session.revision)
+  const patchQueueRef = useRef<{
+    inFlight: boolean
+    pending: {
+      packageId: string
+      componentId: string
+      displayNodeId: string
+      targetPath: string
+      nodeName: string
+      patch: PatchDisplayNodeInput["patch"]
+    } | null
+  }>({ inFlight: false, pending: null })
+  const [viewerReconnectSeq, setViewerReconnectSeq] = useState(0)
+  const [viewerHotSwapping, setViewerHotSwapping] = useState(false)
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<null | "close" | "create">(null)
 
   const [leftTab, setLeftTab] = useState<LeftTab>("components")
   const [rightTab, setRightTab] = useState<RightTab>("chat")
@@ -379,6 +727,9 @@ function DesktopStudioWorkspace({
   const [inspectedNode, setInspectedNode] = useState<InspectedDisplayNode | null>(null)
   const [inspectLoading, setInspectLoading] = useState(false)
   const [inspectSaving, setInspectSaving] = useState(false)
+  const [inspectedGeneratedAsset, setInspectedGeneratedAsset] = useState<GeneratedAssetMeta | null>(null)
+  const [regeneratingImage, setRegeneratingImage] = useState(false)
+  const [imageGenEnabled, setImageGenEnabled] = useState<boolean>(() => loadImageGenPreferences().enabled)
   const [pinnedContext, setPinnedContext] = useState<AgentContextRef | null>(null)
   const [canvasPins, setCanvasPins] = useState<CanvasPinComment[]>([])
   const [draftPin, setDraftPin] = useState<Omit<CanvasPinComment, "id" | "index" | "note"> | null>(null)
@@ -413,13 +764,19 @@ function DesktopStudioWorkspace({
   const [lastRenderedComponent, setLastRenderedComponent] = useState<{ packageId: string; packageName: string; componentId: string; componentName: string; width: number; height: number; controllers: ViewerRendered["controllers"] } | null>(null)
   const [refOverlay, setRefOverlay] = useState<{ name: string; mimeType: string; dataBase64: string; dataUrl: string; opacity: number; visible: boolean } | null>(null)
   const [injectedChatAttachment, setInjectedChatAttachment] = useState<AgentAttachment | null>(null)
+  const [handoffSource, setHandoffSource] = useState<DesignPluginSource | null>(null)
+  const [activeHandoffRef, setActiveHandoffRef] = useState<AgentHandoffRef | null>(null)
 
   const activeSession = stageMode === "player" ? playerSession : viewerSession
   const activeBroker = stageMode === "player" ? playerBroker : viewerBroker
   const rendered = brokerRendered(activeBroker)
+  viewerBrokerRef.current = viewerBroker
+  latestRevisionRef.current = summary.session.revision
   const zoom = activeBroker?.view.zoom ?? 1
   const background = activeBroker?.view.background ?? "#202226"
   const resolution = RESOLUTION_PRESETS.find((item) => item.id === resolutionId) ?? RESOLUTION_PRESETS[0]
+  const resolutionRef = useRef(resolution)
+  resolutionRef.current = resolution
 
   const changedPkgSet = useMemo(() => new Set(summary.changedPackages), [summary.changedPackages])
   const changedCompSet = useMemo(() => new Set(summary.changedComponents), [summary.changedComponents])
@@ -510,37 +867,280 @@ function DesktopStudioWorkspace({
   // Keep micro-inspector synced whenever session revision updates while an element is selected.
   useEffect(() => {
     if (!selectedNode || !inspectedNode || stageMode !== "viewer") return
+    if (patchQueueRef.current.inFlight || patchQueueRef.current.pending) return
     const comp = rendered ?? lastRenderedComponent
     if (!comp) return
     void loadNodeInspector(selectedNode.id, comp.packageId, comp.componentId)
   }, [summary.session.revision])
 
-  const handlePatchInspectedNode = useCallback(async (patch: PatchDisplayNodeInput["patch"]) => {
-    if (!inspectedNode?.editable) return
-    setInspectSaving(true)
+  useEffect(() => {
+    const syncImgPrefs = () => setImageGenEnabled(loadImageGenPreferences().enabled)
+    window.addEventListener("focus", syncImgPrefs)
+    window.addEventListener("storage", syncImgPrefs)
+    window.addEventListener(IMAGE_GEN_PREFS_EVENT, syncImgPrefs)
+    return () => {
+      window.removeEventListener("focus", syncImgPrefs)
+      window.removeEventListener("storage", syncImgPrefs)
+      window.removeEventListener(IMAGE_GEN_PREFS_EVENT, syncImgPrefs)
+    }
+  }, [])
+
+  useEffect(() => {
+    const scale9 = inspectedNode?.scale9
+    if (!scale9) {
+      setInspectedGeneratedAsset(null)
+      return
+    }
+    let cancelled = false
+    void desktop.findGeneratedAssetByResource(scale9.packageId, scale9.resourceId)
+      .then((meta) => {
+        if (!cancelled) setInspectedGeneratedAsset(meta)
+      })
+      .catch(() => {
+        if (!cancelled) setInspectedGeneratedAsset(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [desktop, inspectedNode?.scale9?.packageId, inspectedNode?.scale9?.resourceId, summary.session.revision])
+
+  const handleRegenerateInspectedImage = useCallback(async (opts: { prompt: string; transparent: boolean }) => {
+    const scale9 = inspectedNode?.scale9
+    if (!scale9 || regeneratingImage) return
+    const imgPrefs = loadImageGenPreferences()
+    const clientCfg = toDesktopImageGenClientConfig(imgPrefs, loadByokPreferences())
+    if (!clientCfg) {
+      setStatusNotice("请先在「设置 → 图像生成」中启用并配置 AI 生图模型。")
+      onOpenSettings()
+      return
+    }
+    setRegeneratingImage(true)
+    setStatusNotice(`正在重生成 ${inspectedNode.name} 并原地替换像素…`)
     try {
-      const result = await desktop.patchNode({
+      const result = await desktop.regenerateGeneratedResource({
+        projectId: summary.project.projectId,
         sessionId: summary.session.sessionId,
         expectedRevision: summary.session.revision,
+        packageId: scale9.packageId,
+        resourceId: scale9.resourceId,
+        prompt: opts.prompt,
+        transparent: opts.transparent,
+        imageGen: clientCfg,
+      })
+      if (!result.ok) {
+        setStatusNotice(`原地重生成失败：${result.error.message}`)
+        return
+      }
+      setInspectedGeneratedAsset(result.asset)
+      if (result.summary) onSummaryChange(result.summary)
+      setStatusNotice(`已原地替换 ${result.asset.name}（保留 resourceId=${result.resourceId}，rev ${result.revision}）`)
+    } catch (error) {
+      setStatusNotice(`原地重生成失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setRegeneratingImage(false)
+    }
+  }, [
+    desktop,
+    inspectedNode,
+    onOpenSettings,
+    onSummaryChange,
+    regeneratingImage,
+    summary.project.projectId,
+    summary.session.revision,
+    summary.session.sessionId,
+  ])
+
+  const drainPatchQueue = useCallback(async () => {
+    if (patchQueueRef.current.inFlight) return
+    while (patchQueueRef.current.pending) {
+      const job = patchQueueRef.current.pending
+      patchQueueRef.current.pending = null
+      patchQueueRef.current.inFlight = true
+      setInspectSaving(true)
+      try {
+        const result = await desktop.patchNode({
+          sessionId: summary.session.sessionId,
+          expectedRevision: latestRevisionRef.current,
+          packageId: job.packageId,
+          componentId: job.componentId,
+          displayNodeId: job.displayNodeId,
+          targetPath: job.targetPath,
+          patch: job.patch,
+        })
+        if (!result.ok) {
+          setStatusNotice(`微调失败：${result.error.message}`)
+          const fresh = await desktop.getProjectSummary(summary.project.projectId).catch(() => null)
+          if (fresh) {
+            latestRevisionRef.current = fresh.session.revision
+            onSummaryChange(fresh)
+          }
+          void loadNodeInspector(job.targetPath, job.packageId, job.componentId)
+        } else {
+          latestRevisionRef.current = result.revision
+          if (result.summary) onSummaryChange(result.summary)
+          if (!patchQueueRef.current.pending && result.node) {
+            setInspectedNode(result.node)
+          }
+          setStatusNotice(`已微调 ${job.nodeName}（rev ${result.revision}）`)
+        }
+      } catch (error) {
+        setStatusNotice(`微调失败：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        patchQueueRef.current.inFlight = false
+      }
+    }
+    setInspectSaving(false)
+  }, [desktop, loadNodeInspector, onSummaryChange, summary.project.projectId, summary.session.sessionId])
+
+  const handlePatchInspectedNode = useCallback(async (patch: PatchDisplayNodeInput["patch"]) => {
+    if (!inspectedNode?.editable) return
+    setInspectedNode((prev) => (
+      prev && prev.targetPath === inspectedNode.targetPath
+        ? applyOptimisticPatchToInspectedNode(prev, patch)
+        : prev
+    ))
+    const existing = patchQueueRef.current.pending
+    if (
+      existing
+      && existing.packageId === inspectedNode.packageId
+      && existing.componentId === inspectedNode.componentId
+      && existing.displayNodeId === inspectedNode.displayNodeId
+    ) {
+      patchQueueRef.current.pending = {
+        ...existing,
+        patch: { ...existing.patch, ...patch },
+      }
+    } else {
+      patchQueueRef.current.pending = {
         packageId: inspectedNode.packageId,
         componentId: inspectedNode.componentId,
         displayNodeId: inspectedNode.displayNodeId,
         targetPath: inspectedNode.targetPath,
-        patch,
-      })
-      if (!result.ok) {
-        setStatusNotice(`微调失败：${result.error.message}`)
+        nodeName: inspectedNode.name,
+        patch: { ...patch },
+      }
+    }
+    await drainPatchQueue()
+  }, [drainPatchQueue, inspectedNode])
+
+  const copyToClipboard = useCallback((value: string, label: string) => {
+    void navigator.clipboard?.writeText(value).then(() => {
+      setStatusNotice(`已复制${label}：${value}`)
+    }).catch(() => {
+      setStatusNotice(`复制${label}失败，请检查系统剪贴板权限。`)
+    })
+  }, [])
+
+  const handleRevealResource = useCallback(async (
+    packageId: string,
+    resourceId?: string,
+    label?: string,
+    options?: { preferPackageXml?: boolean },
+  ) => {
+    const resolved = await desktop.resolveResourceDiskPath({
+      sessionId: summary.session.sessionId,
+      packageId,
+      resourceId,
+    })
+    if (!resolved) {
+      setStatusNotice("未能解析该资源的本地磁盘路径。")
+      return
+    }
+    if (options?.preferPackageXml) {
+      const res = await desktop.revealInFolder(resolved.packageXmlPath)
+      if (res.ok) {
+        setStatusNotice(`已定位本地文件：${resolved.packageXmlPath}`)
         return
       }
-      if (result.node) setInspectedNode(result.node)
-      if (result.summary) onSummaryChange(result.summary)
-      setStatusNotice(`已微调 ${inspectedNode.name}（rev ${result.revision}）`)
-    } catch (error) {
-      setStatusNotice(`微调失败：${error instanceof Error ? error.message : String(error)}`)
-    } finally {
-      setInspectSaving(false)
+      if (resolved.fallbackDirExists) {
+        await desktop.revealInFolder(resolved.fallbackDir)
+        setStatusNotice(`package.xml 尚未写入磁盘，已定位目录：${resolved.fallbackDir}`)
+        return
+      }
+      setStatusNotice(res.error ?? "package.xml 尚未写入磁盘，请先保存工程。")
+      return
     }
-  }, [desktop, inspectedNode, summary.session.sessionId, summary.session.revision, onSummaryChange])
+    if (resolved.existsOnDisk) {
+      const res = await desktop.revealInFolder(resolved.filePath)
+      setStatusNotice(res.ok ? `已定位本地路径：${resolved.filePath}` : (res.error ?? "定位本地路径失败。"))
+      return
+    }
+    if (resolved.fallbackDirExists) {
+      await desktop.revealInFolder(resolved.fallbackDir)
+      setStatusNotice(`「${label ?? resolved.resourceName ?? resolved.packageName}」尚未保存到磁盘，已定位所在目录：${resolved.fallbackDir}`)
+      return
+    }
+    setStatusNotice(`「${label ?? resolved.resourceName ?? resolved.packageName}」尚未保存到磁盘，请先点击顶栏「保存」。`)
+  }, [desktop, summary.session.sessionId])
+
+  const handleOpenLocalResource = useCallback(async (packageId: string, resourceId: string, label?: string) => {
+    const resolved = await desktop.resolveResourceDiskPath({
+      sessionId: summary.session.sessionId,
+      packageId,
+      resourceId,
+    })
+    if (!resolved) {
+      setStatusNotice("未能解析该资源的本地文件路径。")
+      return
+    }
+    if (!resolved.existsOnDisk) {
+      setStatusNotice(`「${label ?? resolved.resourceName}」尚未写入磁盘，请先保存工程后再用外部程序打开。`)
+      return
+    }
+    const res = await desktop.openLocalFile(resolved.filePath)
+    setStatusNotice(res.ok ? `已用默认程序打开：${resolved.filePath}` : `打开文件失败：${res.error ?? "未知错误"}`)
+  }, [desktop, summary.session.sessionId])
+
+  const handleCopyResourceDiskPath = useCallback(async (packageId: string, resourceId?: string) => {
+    const resolved = await desktop.resolveResourceDiskPath({
+      sessionId: summary.session.sessionId,
+      packageId,
+      resourceId,
+    })
+    if (!resolved) {
+      setStatusNotice("未能解析本地路径。")
+      return
+    }
+    copyToClipboard(resolved.filePath, "本地路径")
+  }, [copyToClipboard, desktop, summary.session.sessionId])
+
+  const addComponentToFreeBoard = useCallback((target: {
+    packageId: string
+    packageName: string
+    componentId: string
+    componentName: string
+  }) => {
+    setFreeBoardItems((prev) => {
+      if (prev.length >= 16) return prev
+      const col = prev.length % 3
+      const row = Math.floor(prev.length / 3)
+      return [
+        ...prev,
+        {
+          id: `free_${Date.now()}_${prev.length}`,
+          packageId: target.packageId,
+          packageName: target.packageName,
+          componentId: target.componentId,
+          componentName: target.componentName,
+          x: 32 + col * 920,
+          y: 32 + row * 620,
+          width: 860,
+          height: 540,
+        },
+      ]
+    })
+    setStatusNotice(`已将 ${target.packageName}/${target.componentName} 加入自由拼板。`)
+  }, [])
+
+  const jumpToComponentPreview = useCallback((packageId: string, componentId: string) => {
+    if (stageMode === "diff" || stageMode === "player") setStageMode("viewer")
+    if (boardMode !== "single") {
+      pendingRenderTargetRef.current = { packageId, componentId }
+      setBoardMode("single")
+      return
+    }
+    void viewerSessionRef.current?.render(packageId, componentId).catch((err) => setStatusNotice(String(err)))
+  }, [boardMode, stageMode])
 
   const applyStressTest = useCallback(async (nextMode: StressTestMode) => {
     setStressMode(nextMode)
@@ -735,9 +1335,30 @@ function DesktopStudioWorkspace({
   const viewerBundle = useQuery({
     queryKey: ["desktop-viewer", summary.project.projectId, summary.project.sourceRevision],
     queryFn: ({ signal }) => readViewerProject(summary.project, { signal }),
+    placeholderData: keepPreviousData,
     retry: false,
     staleTime: Infinity,
   })
+  const viewerBundleRef = useRef<ViewerProjectBundle | undefined>(viewerBundle.data)
+  viewerBundleRef.current = viewerBundle.data
+  const hasViewerBundle = Boolean(viewerBundle.data)
+
+  const componentMetaMap = useMemo(() => {
+    const map = new Map<string, { exported: boolean; path: string; branch: string }>()
+    for (const pkg of viewerBundle.data?.project.packages ?? []) {
+      for (const res of pkg.resources) {
+        if (res.kind === "component") {
+          map.set(`${pkg.id}:${res.id}`, { exported: res.exported, path: res.path, branch: res.branch })
+        }
+      }
+    }
+    return map
+  }, [viewerBundle.data?.project])
+
+  const assetResourceByKey = useMemo(
+    () => new Map((assetAnalysis?.resources ?? []).map((item) => [item.key, item])),
+    [assetAnalysis],
+  )
 
   const artifactManifestQuery = useQuery({
     queryKey: ["desktop-artifact", latestArtifact?.artifactId],
@@ -746,40 +1367,48 @@ function DesktopStudioWorkspace({
     retry: false,
   })
 
-  // Connect Viewer renderer whenever project bundle changes (single-artboard mode).
+  // Cold-boot Viewer renderer ONCE per (projectId, single-board viewer mount); revision updates hot-swap below.
   useEffect(() => {
-    if (stageMode !== "viewer" || boardMode !== "single") return
+    if (stageMode !== "viewer" || boardMode !== "single" || !hasViewerBundle) return
     const frame = viewerFrameRef.current
-    if (!frame || !viewerBundle.data || viewerBundle.isFetching || viewerBundle.isError) return
+    const initialBundle = viewerBundleRef.current
+    if (!frame || !initialBundle) return
     let disposed = false
     let stopRenderer: (() => void) | null = null
     const lifetime = new AbortController()
     const previousSelection = pendingRenderTargetRef.current
-      ?? (rendered ? { packageId: rendered.packageId, componentId: rendered.componentId } : null)
+      ?? (renderedRef.current ? { packageId: renderedRef.current.packageId, componentId: renderedRef.current.componentId } : null)
       ?? (lastRenderedComponent ? { packageId: lastRenderedComponent.packageId, componentId: lastRenderedComponent.componentId } : null)
 
     const connect = async () => {
       try {
         setViewerError("")
-        const renderer = await startViewerRenderer(summary.project.projectId, viewerBundle.data, frame, setViewerBroker, (error) => {
+        const renderer = await startViewerRenderer(summary.project.projectId, initialBundle, frame, setViewerBroker, (error) => {
           if (disposed) return
           lifetime.abort()
+          viewerRendererRef.current = null
+          viewerSessionRef.current = null
+          connectedRevisionRef.current = ""
           setViewerSession(null)
           viewerPickApiRef.current = null
           setViewerError(error.message)
         }, lifetime.signal)
         stopRenderer = renderer.stop
         if (disposed) { renderer.stop(); return }
+        viewerRendererRef.current = renderer
+        viewerSessionRef.current = renderer.client
+        connectedRevisionRef.current = initialBundle.sourceRevision
         viewerPickApiRef.current = renderer
         renderer.setPickHandler(handleElementPicked)
-        if (pickMode) void renderer.setPickMode(true).catch(() => undefined)
+        if (canvasToolRef.current !== "interact") void renderer.setPickMode(true).catch(() => undefined)
         setViewerSession(renderer.client)
-        const targetWidth = resolution.width || Math.max(1, frame.clientWidth)
-        const targetHeight = resolution.height || Math.max(1, frame.clientHeight)
+        const currentRes = resolutionRef.current
+        const targetWidth = currentRes.width || Math.max(1, frame.clientWidth)
+        const targetHeight = currentRes.height || Math.max(1, frame.clientHeight)
         await renderer.client.setView({ width: targetWidth, height: targetHeight })
-        if (!resolution.width) watchRenderViewport(frame, renderer.client, (err) => setStatusNotice(err.message), lifetime.signal)
+        if (!currentRes.width) watchRenderViewport(frame, () => viewerSessionRef.current, (err) => setStatusNotice(err.message), lifetime.signal)
         const matchingPrev = previousSelection
-          ? viewerBundle.data.catalog.packages.find((pkg) => pkg.packageId === previousSelection.packageId && pkg.components.some((c) => c.id === previousSelection.componentId))
+          ? initialBundle.catalog.packages.find((pkg) => pkg.packageId === previousSelection.packageId && pkg.components.some((c) => c.id === previousSelection.componentId))
           : null
         if (matchingPrev && previousSelection) {
           await renderer.client.render(previousSelection.packageId, previousSelection.componentId).catch((err) => setStatusNotice(String(err)))
@@ -797,12 +1426,15 @@ function DesktopStudioWorkspace({
           }
           pendingRenderTargetRef.current = null
         } else {
-          const firstPkg = viewerBundle.data.catalog.packages.find((pkg) => pkg.components.length > 0)
+          const firstPkg = initialBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
           if (firstPkg) await renderer.client.render(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
         }
       } catch (error) {
         if (!disposed) {
           lifetime.abort()
+          viewerRendererRef.current = null
+          viewerSessionRef.current = null
+          connectedRevisionRef.current = ""
           setViewerSession(null)
           viewerPickApiRef.current = null
           setViewerError(error instanceof Error ? error.message : String(error))
@@ -813,12 +1445,107 @@ function DesktopStudioWorkspace({
     return () => {
       disposed = true
       lifetime.abort()
+      viewerRendererRef.current = null
+      viewerSessionRef.current = null
+      connectedRevisionRef.current = ""
       viewerPickApiRef.current = null
       stopRenderer?.()
       setViewerSession(null)
       setViewerBroker(null)
+      setViewerHotSwapping(false)
     }
-  }, [stageMode, boardMode, viewerBundle.data, viewerBundle.dataUpdatedAt, viewerBundle.isFetching, viewerBundle.isError, summary.project.projectId])
+  }, [stageMode, boardMode, summary.project.projectId, hasViewerBundle, viewerReconnectSeq])
+
+  // Hot-swap Viewer bundle in-place whenever sourceRevision changes — keeps live LayaAir iframe & WebGL context intact!
+  useEffect(() => {
+    if (stageMode !== "viewer" || boardMode !== "single") return
+    const nextBundle = viewerBundle.data
+    const renderer = viewerRendererRef.current
+    if (!nextBundle || !renderer) return
+    if (nextBundle.sourceRevision === connectedRevisionRef.current) return
+
+    hotSwapQueueRef.current = hotSwapQueueRef.current.then(async () => {
+      if (viewerRendererRef.current !== renderer) return
+      const latestBundle = viewerBundleRef.current ?? nextBundle
+      if (latestBundle.sourceRevision === connectedRevisionRef.current) return
+
+      const prevRendered = renderedRef.current
+      const prevView = viewerBrokerRef.current?.view
+      const frame = viewerFrameRef.current
+      const currentRes = resolutionRef.current
+      const prevRootId = prevRendered?.objectTree.id
+      const prevControllerPages = prevRendered && prevRootId
+        ? prevRendered.controllers
+          .filter((ctrl) => ctrl.targetId === prevRootId)
+          .map((ctrl) => ({ controllerName: ctrl.name, pageId: ctrl.pageId }))
+        : []
+
+      setViewerHotSwapping(true)
+      try {
+        const nextClient = await renderer.hotSwap(latestBundle)
+        if (viewerRendererRef.current !== renderer) return
+        viewerSessionRef.current = nextClient
+        connectedRevisionRef.current = latestBundle.sourceRevision
+        setViewerSession(nextClient)
+
+        const targetWidth = currentRes.width || prevView?.width || Math.max(1, frame?.clientWidth ?? 1280)
+        const targetHeight = currentRes.height || prevView?.height || Math.max(1, frame?.clientHeight ?? 720)
+        await nextClient.setView({
+          width: targetWidth,
+          height: targetHeight,
+          zoom: prevView?.zoom ?? 1,
+          background: prevView?.background ?? "#202226",
+        })
+
+        const desired = pendingRenderTargetRef.current
+          ?? (prevRendered ? { packageId: prevRendered.packageId, componentId: prevRendered.componentId } : null)
+          ?? (lastRenderedComponent ? { packageId: lastRenderedComponent.packageId, componentId: lastRenderedComponent.componentId } : null)
+
+        const hasDesired = desired
+          ? latestBundle.catalog.packages.some((pkg) => pkg.packageId === desired.packageId && pkg.components.some((c) => c.id === desired.componentId))
+          : false
+
+        if (hasDesired && desired) {
+          await nextClient.render(desired.packageId, desired.componentId)
+          const pending = pendingRenderTargetRef.current
+          const nextRootId = nextClient.state.rendered?.objectTree.id
+          if (pending?.controllerName && pending.pageId && nextRootId) {
+            await nextClient.applyOperations([{
+              op: "set-controller-page",
+              targetId: nextRootId,
+              controllerName: pending.controllerName,
+              pageId: pending.pageId,
+            }]).catch(() => undefined)
+          } else if (nextRootId && prevControllerPages.length > 0 && prevRendered?.packageId === desired.packageId && prevRendered?.componentId === desired.componentId) {
+            const nextControllers = nextClient.state.rendered?.controllers ?? []
+            const restoreOps = prevControllerPages
+              .filter((saved) => nextControllers.some((ctrl) => ctrl.targetId === nextRootId && ctrl.name === saved.controllerName && ctrl.pages.some((p) => p.id === saved.pageId) && ctrl.pageId !== saved.pageId))
+              .map((saved) => ({
+                op: "set-controller-page" as const,
+                targetId: nextRootId,
+                controllerName: saved.controllerName,
+                pageId: saved.pageId,
+              }))
+            if (restoreOps.length > 0) {
+              await nextClient.applyOperations(restoreOps).catch(() => undefined)
+            }
+          }
+          pendingRenderTargetRef.current = null
+        } else {
+          const firstPkg = latestBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
+          if (firstPkg) await nextClient.render(firstPkg.packageId, firstPkg.components[0]!.id)
+        }
+      } catch (error) {
+        if (viewerRendererRef.current === renderer) {
+          setViewerError(error instanceof Error ? error.message : String(error))
+        }
+      } finally {
+        if (viewerRendererRef.current === renderer) {
+          setViewerHotSwapping(false)
+        }
+      }
+    })
+  }, [stageMode, boardMode, viewerBundle.data, summary.project.projectId])
 
   // Connect Player renderer when viewing published artifact.
   useEffect(() => {
@@ -893,15 +1620,16 @@ function DesktopStudioWorkspace({
 
   const allCollapsed = filteredPackages.length > 0 && filteredPackages.every((pkg) => collapsedPackages.has(pkg.packageId))
 
-  const handleSave = async (publish: boolean) => {
+  const handleSave = async (publish: boolean): Promise<boolean> => {
     setBusyAction(publish ? "save-publish" : "save")
     setStatusNotice("")
     try {
       const result = await desktop.saveProject({
         sessionId: summary.session.sessionId,
-        expectedRevision: summary.session.revision,
+        expectedRevision: latestRevisionRef.current,
         publish,
       })
+      latestRevisionRef.current = result.summary.session.revision
       onSummaryChange(result.summary)
       if (result.artifact) {
         setLatestArtifact(result.artifact)
@@ -911,11 +1639,28 @@ function DesktopStudioWorkspace({
       if (result.artifact) parts.push(`并发布验收产物 ${result.artifact.name}`)
       if (result.gameExport?.ok) parts.push(`已自动导出 ${result.gameExport.files.length} 个文件到游戏目录`)
       setStatusNotice(`${parts.join("，")}。`)
+      return true
     } catch (error) {
       setStatusNotice(`保存失败：${error instanceof Error ? error.message : String(error)}`)
+      return false
     } finally {
       setBusyAction("")
     }
+  }
+
+  const requestLeaveOrCreate = (action: "close" | "create") => {
+    if (summary.session.dirty || aiStreaming) {
+      setPendingLeaveAction(action)
+      return
+    }
+    if (action === "close") onCloseProject()
+    else onCreateProject()
+  }
+
+  const executePendingLeaveAction = (action: "close" | "create") => {
+    setPendingLeaveAction(null)
+    if (action === "close") onCloseProject()
+    else onCreateProject()
   }
 
   const handlePublishOnly = async () => {
@@ -947,15 +1692,62 @@ function DesktopStudioWorkspace({
     }
   }
 
+  const openDesignSourcePicker = async () => {
+    const picked = await desktop.pickDesignSourceFile()
+    if (picked) {
+      setHandoffSource({ kind: "file", path: picked })
+    }
+  }
+
+  const handleDesignHandoffExtracted = (payload: DesignHandoffExtractedPayload) => {
+    setActiveHandoffRef({
+      handoffId: payload.handoff.handoffId,
+      name: payload.handoff.name,
+      sourceKind: payload.handoff.sourceKind,
+      boardId: payload.boardId,
+      boardName: payload.boardName,
+      width: payload.width,
+      height: payload.height,
+      assetCount: payload.handoff.assetCount,
+      textCount: payload.handoff.textCount,
+      warningCount: payload.handoff.warningCount,
+    })
+    if (payload.mountReferenceOverlay && payload.referenceImage) {
+      setRefOverlay({
+        ...payload.referenceImage,
+        opacity: 0.45,
+        visible: true,
+      })
+    }
+    setRightTab("chat")
+    setInjectedPrompt({
+      id: `handoff_${payload.handoff.handoffId}`,
+      text: `请基于附带的设计稿「${payload.boardName}」在当前工程中增量拼装页面：优先复用 Common 等通用包现有组件，仅按需导入本页专属切图并补齐布局与状态。`,
+      autoSend: false,
+    })
+    setStatusNotice(`已提取设计稿「${payload.boardName}」（${payload.handoff.assetCount} 张候选切图，${payload.handoff.textCount} 段文本），已送入右侧 AI 对话框。`)
+  }
+
   const handleFilesForSliceImport = async (fileList: FileList | File[], packageId?: string) => {
+    const allFiles = Array.from(fileList)
+    const designFile = allFiles.find((file) => /\.(psd|fig)$/i.test(file.name))
+    if (designFile) {
+      const nativePath = desktop.getPathForFile(designFile)
+      if (nativePath) {
+        setHandoffSource({ kind: "file", path: nativePath })
+        return
+      }
+      setStatusNotice("无法读取拖拽的设计稿本地路径，请点击「设计稿」按钮选择文件。")
+      return
+    }
     const incoming: SliceTransferFile[] = []
-    for (const file of Array.from(fileList)) {
+    for (const file of allFiles) {
       if (!/\.(png|jpe?g|webp)$/i.test(file.name)) continue
       const buffer = await file.arrayBuffer()
       incoming.push({ name: file.name, bytes: new Uint8Array(buffer) })
     }
     if (incoming.length === 0) {
-      setStatusNotice("未检测到 PNG / JPG / WebP 切图文件。")
+      setStatusNotice("未检测到 PNG / JPG / WebP 切图或 PSD / FIG 设计稿文件。")
       return
     }
     setSliceTargetPkgId(packageId ?? rendered?.packageId ?? summary.packages[0]?.id)
@@ -1019,9 +1811,13 @@ function DesktopStudioWorkspace({
       {/* Top 48px Studio Header */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-sidebar px-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onCloseProject} title="返回启动页">
+          <Button type="button" variant="ghost" size="sm" onClick={() => requestLeaveOrCreate("close")} title="返回启动页">
             <ArrowLeft className="size-4" />
             <span className="hidden sm:inline">工程</span>
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => requestLeaveOrCreate("create")} title="新建空白 FairyGUI 工程">
+            <FolderPlus className="size-4" />
+            <span className="hidden md:inline">新建</span>
           </Button>
           <span className="h-4 w-px bg-border" aria-hidden="true" />
           <button
@@ -1043,7 +1839,7 @@ function DesktopStudioWorkspace({
                 <span className="size-2 rounded-full bg-amber-400" aria-hidden="true" />
                 未保存草稿{summary.changedPackages.length > 0 ? ` (${summary.changedPackages.length} 包)` : ""}
               </span>
-              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void handleDiscard()} disabled={Boolean(busyAction)}>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setConfirmDiscardOpen(true)} disabled={Boolean(busyAction)}>
                 <RotateCcw className="size-3.5" />丢弃草稿
               </Button>
               <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => void handleSave(false)} disabled={Boolean(busyAction)}>
@@ -1089,12 +1885,14 @@ function DesktopStudioWorkspace({
       {/* Main 3-Pane Workspace */}
       <div className="min-h-0 flex-1">
         <ResizablePanelGroup orientation="horizontal" className="h-full">
-          {/* LEFT PANE: Packages / Layers / Asset Health */}
-          <ResizablePanel id="studio-left" panelRef={leftPanelRef} defaultSize={280} minSize={230} maxSize={420} className="min-w-0 bg-sidebar">
+          {/* LEFT PANE: Packages / Resources / Layers / Asset Health */}
+          <ResizablePanel id="studio-left" panelRef={leftPanelRef} defaultSize={280} minSize={240} maxSize={420} className="min-w-0 bg-sidebar">
             <div
               className={`flex h-full min-h-0 flex-col border-r ${draggingSlices ? "ring-2 ring-inset ring-blue-400" : ""}`}
               onDragOver={(event) => { event.preventDefault(); setDraggingSlices(true) }}
-              onDragLeave={() => setDraggingSlices(false)}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingSlices(false)
+              }}
               onDrop={(event) => {
                 event.preventDefault()
                 setDraggingSlices(false)
@@ -1109,6 +1907,7 @@ function DesktopStudioWorkspace({
               >
                 {([
                   { id: "components", label: "组件", icon: Package },
+                  { id: "resources", label: "资源", icon: Images },
                   { id: "layers", label: "图层", icon: Layers },
                   { id: "assets", label: "体检", icon: ShieldCheck },
                 ] as const).map(({ id, label, icon: Icon }) => {
@@ -1125,9 +1924,9 @@ function DesktopStudioWorkspace({
                         setLeftTab(id)
                         if (id === "assets" && !assetAnalysis && !assetScanning) void runAssetScan()
                       }}
-                      className={`maker-tab flex flex-1 items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors ${active ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                      className={`maker-tab flex flex-1 items-center justify-center gap-1 px-1 py-2.5 text-[11px] font-medium transition-colors ${active ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >
-                      <Icon className="size-3.5" aria-hidden="true" />{label}
+                      <Icon className="size-3.5 shrink-0" aria-hidden="true" />{label}
                     </button>
                   )
                 })}
@@ -1143,8 +1942,18 @@ function DesktopStudioWorkspace({
                       onChange={(event) => setFilter(event.target.value)}
                       placeholder="搜索包或组件…"
                       aria-label="搜索包或组件"
-                      className="h-8 w-full rounded-md border bg-background pl-8 pr-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-8 w-full rounded-md border bg-background pl-8 pr-6 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {filter ? (
+                      <button
+                        type="button"
+                        aria-label="清空组件搜索"
+                        onClick={() => setFilter("")}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    ) : null}
                   </label>
                   <Button
                     type="button"
@@ -1164,7 +1973,10 @@ function DesktopStudioWorkspace({
                     className="size-8 shrink-0"
                     title="批量导入切图（也可直接拖入切图）"
                     aria-label="批量导入切图"
-                    onClick={() => sliceInputRef.current?.click()}
+                    onClick={() => {
+                      setSliceTargetPkgId(rendered?.packageId ?? summary.packages[0]?.id)
+                      sliceInputRef.current?.click()
+                    }}
                   >
                     <ImagePlus className="size-3.5" />
                   </Button>
@@ -1175,67 +1987,151 @@ function DesktopStudioWorkspace({
                     accept=".png,.jpg,.jpeg,.webp"
                     className="hidden"
                     onChange={(event) => {
-                      if (event.target.files?.length) void handleFilesForSliceImport(event.target.files)
+                      if (event.target.files?.length) void handleFilesForSliceImport(event.target.files, sliceTargetPkgId)
                       event.target.value = ""
                     }}
                   />
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                  {viewerBundle.isFetching ? (
+                  {viewerBundle.isFetching && !viewerBundle.data ? (
                     <ViewerLoading message="读取工程组件…" compact />
                   ) : filteredPackages.length > 0 ? (
                     filteredPackages.map((pkg) => {
-                      const collapsed = collapsedPackages.has(pkg.packageId)
+                      const collapsed = !filter.trim() && collapsedPackages.has(pkg.packageId)
                       const pkgDirty = changedPkgSet.has(pkg.packageName)
                       return (
                         <div key={pkg.packageId}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = new Set(collapsedPackages)
-                              if (collapsed) next.delete(pkg.packageId)
-                              else next.add(pkg.packageId)
-                              setCollapsedPackages(next)
-                            }}
-                            className="flex w-full items-center gap-1.5 border-b bg-muted/35 px-2.5 py-1.5 text-left text-xs font-semibold text-muted-foreground hover:bg-muted/60"
-                          >
-                            {collapsed ? <ChevronRight className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
-                            <span className="truncate">{pkg.packageName}</span>
-                            {pkgDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="此包存在未保存改动" /> : null}
-                            <Badge variant="outline" className="ml-auto h-4 px-1 text-[10px]">{pkg.components.length}</Badge>
-                          </button>
+                          <ContextMenu>
+                            <ContextMenuTrigger asChild>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = new Set(collapsedPackages)
+                                  if (collapsedPackages.has(pkg.packageId)) next.delete(pkg.packageId)
+                                  else next.add(pkg.packageId)
+                                  setCollapsedPackages(next)
+                                }}
+                                className="flex w-full items-center gap-1.5 border-b bg-muted/35 px-2.5 py-1.5 text-left text-xs font-semibold text-muted-foreground hover:bg-muted/60"
+                              >
+                                {collapsed ? <ChevronRight className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
+                                <span className="truncate">{pkg.packageName}</span>
+                                {pkgDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="此包存在未保存改动" /> : null}
+                                <Badge variant="outline" className="ml-auto h-4 px-1 text-[10px]">{pkg.components.length}</Badge>
+                              </button>
+                            </ContextMenuTrigger>
+                            <ContextMenuContent>
+                              <ContextMenuLabel>{pkg.packageName} ({pkg.packageId})</ContextMenuLabel>
+                              <ContextMenuItem onSelect={() => void handleRevealResource(pkg.packageId, undefined, pkg.packageName)}>
+                                <FolderOpen />{revealLabel}（包目录）
+                              </ContextMenuItem>
+                              <ContextMenuItem onSelect={() => void handleRevealResource(pkg.packageId, undefined, pkg.packageName, { preferPackageXml: true })}>
+                                <FileCode2 />定位 package.xml
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                onSelect={() => {
+                                  setSliceTargetPkgId(pkg.packageId)
+                                  sliceInputRef.current?.click()
+                                }}
+                              >
+                                <ImagePlus />批量导入切图到此包
+                              </ContextMenuItem>
+                              <ContextMenuSeparator />
+                              <ContextMenuItem onSelect={() => copyToClipboard(pkg.packageName, "包名")}>
+                                <Copy />复制包名
+                              </ContextMenuItem>
+                              <ContextMenuItem onSelect={() => copyToClipboard(pkg.packageId, "包 ID")}>
+                                <Copy />复制包 ID
+                              </ContextMenuItem>
+                              <ContextMenuItem onSelect={() => void handleCopyResourceDiskPath(pkg.packageId)}>
+                                <Copy />复制包本地路径
+                              </ContextMenuItem>
+                              <ContextMenuSeparator />
+                              <ContextMenuItem
+                                onSelect={() => setCollapsedPackages(allCollapsed ? new Set() : new Set(filteredPackages.map((item) => item.packageId)))}
+                              >
+                                {allCollapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
+                                {allCollapsed ? "展开全部包" : "折叠全部包"}
+                              </ContextMenuItem>
+                            </ContextMenuContent>
+                          </ContextMenu>
                           {!collapsed ? pkg.components.map((component) => {
                             const active = rendered?.packageId === pkg.packageId && rendered.componentId === component.id
                             const compDirty = changedCompSet.has(`${pkg.packageId}:${component.id}`)
+                            const meta = componentMetaMap.get(`${pkg.packageId}:${component.id}`)
+                            const fairyUrl = `ui://${pkg.packageId}${component.id}`
+                            const pathHint = meta?.path && meta.path !== "/" ? `${meta.path.replace(/^\/+|\/+$/g, "")}/${component.name}` : component.name
                             return (
-                              <button
-                                key={`${pkg.packageId}:${component.id}`}
-                                type="button"
-                                draggable
-                                onDragStart={(event) => {
-                                  event.dataTransfer.setData(DRAG_COMPONENT_MIME, JSON.stringify({
-                                    packageId: pkg.packageId,
-                                    packageName: pkg.packageName,
-                                    componentId: component.id,
-                                    componentName: component.name,
-                                  }))
-                                  event.dataTransfer.effectAllowed = "copy"
-                                }}
-                                onClick={() => {
-                                  if (stageMode === "diff") setStageMode("viewer")
-                                  if (boardMode !== "single") {
-                                    pendingRenderTargetRef.current = { packageId: pkg.packageId, componentId: component.id }
-                                    setBoardMode("single")
-                                    return
-                                  }
-                                  void activeSession?.render(pkg.packageId, component.id).catch((err) => setStatusNotice(String(err)))
-                                }}
-                                className={`flex w-full items-center gap-1.5 px-4 py-1.5 text-left text-xs transition-colors hover:bg-accent ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"}`}
-                              >
-                                <span className="truncate">{component.name}</span>
-                                {compDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="未保存改动" /> : null}
-                                <code className="ml-auto pl-1 text-[10px] opacity-45">{component.id}</code>
-                              </button>
+                              <ContextMenu key={`${pkg.packageId}:${component.id}`}>
+                                <ContextMenuTrigger asChild>
+                                  <button
+                                    type="button"
+                                    draggable
+                                    title={`${pkg.packageName}/${pathHint} (${fairyUrl})`}
+                                    onDragStart={(event) => {
+                                      event.dataTransfer.setData(DRAG_COMPONENT_MIME, JSON.stringify({
+                                        packageId: pkg.packageId,
+                                        packageName: pkg.packageName,
+                                        componentId: component.id,
+                                        componentName: component.name,
+                                      }))
+                                      event.dataTransfer.effectAllowed = "copy"
+                                    }}
+                                    onClick={() => jumpToComponentPreview(pkg.packageId, component.id)}
+                                    className={`flex w-full items-center gap-1.5 px-4 py-1.5 text-left text-xs transition-colors hover:bg-accent ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"}`}
+                                  >
+                                    <span className="truncate">{component.name}</span>
+                                    {meta?.exported ? (
+                                      <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-300" title="已导出组件">导</span>
+                                    ) : null}
+                                    {compDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="未保存改动" /> : null}
+                                    <code className="ml-auto pl-1 text-[10px] opacity-45">{component.id}</code>
+                                  </button>
+                                </ContextMenuTrigger>
+                                <ContextMenuContent>
+                                  <ContextMenuLabel>{pkg.packageName}/{pathHint}</ContextMenuLabel>
+                                  <ContextMenuItem onSelect={() => void handleRevealResource(pkg.packageId, component.id, component.name)}>
+                                    <FolderOpen />{revealLabel}（.xml）
+                                  </ContextMenuItem>
+                                  <ContextMenuItem onSelect={() => void handleOpenLocalResource(pkg.packageId, component.id, component.name)}>
+                                    <ExternalLink />用默认编辑器打开 .xml
+                                  </ContextMenuItem>
+                                  <ContextMenuSeparator />
+                                  <ContextMenuItem onSelect={() => copyToClipboard(fairyUrl, "FairyGUI URL")}>
+                                    <Copy />复制 FairyGUI URL
+                                  </ContextMenuItem>
+                                  <ContextMenuItem onSelect={() => copyToClipboard(`${pkg.packageName}/${component.name}`, "组件名")}>
+                                    <Copy />复制包/组件名
+                                  </ContextMenuItem>
+                                  <ContextMenuItem onSelect={() => void handleCopyResourceDiskPath(pkg.packageId, component.id)}>
+                                    <Copy />复制本地文件路径
+                                  </ContextMenuItem>
+                                  <ContextMenuSeparator />
+                                  <ContextMenuItem
+                                    onSelect={() => addComponentToFreeBoard({
+                                      packageId: pkg.packageId,
+                                      packageName: pkg.packageName,
+                                      componentId: component.id,
+                                      componentName: component.name,
+                                    })}
+                                  >
+                                    <LayoutGrid />加入自由拼板对比
+                                  </ContextMenuItem>
+                                  <ContextMenuItem
+                                    onSelect={() => {
+                                      setPinnedContext({
+                                        packageId: pkg.packageId,
+                                        packageName: pkg.packageName,
+                                        componentId: component.id,
+                                        componentName: component.name,
+                                      })
+                                      setRightTab("chat")
+                                      setStatusNotice(`已将 ${pkg.packageName}/${component.name} 设为右侧 AI 对话上下文。`)
+                                    }}
+                                  >
+                                    <Bot />@此组件发给 AI
+                                  </ContextMenuItem>
+                                </ContextMenuContent>
+                              </ContextMenu>
                             )
                           }) : null}
                         </div>
@@ -1246,8 +2142,38 @@ function DesktopStudioWorkspace({
                   )}
                 </div>
                 <div className="shrink-0 border-t px-3 py-2 text-[11px] text-muted-foreground">
-                  提示：将 PNG / JPG / WebP 切图拖到此区域可直接批量入库
+                  提示：右击包或组件可定位本地文件；拖入切图可直接批量入库
                 </div>
+              </div>
+
+              {/* Tab Panel: Resources (Images / Fonts / Sounds / Motion / Misc) */}
+              <div role="tabpanel" aria-labelledby="studio-tab-resources" hidden={leftTab !== "resources"} className="flex min-h-0 flex-1 flex-col">
+                <DesktopResourcesPanel
+                  project={viewerBundle.data?.project ?? null}
+                  sourceRevision={viewerBundle.data?.sourceRevision ?? summary.project.sourceRevision}
+                  loading={viewerBundle.isFetching && !viewerBundle.data}
+                  revealLabel={revealLabel}
+                  changedPackages={changedPkgSet}
+                  readAssetBytes={viewerBundle.data?.readAssetBytes}
+                  onImportSlices={(pkgId) => {
+                    setSliceTargetPkgId(pkgId ?? rendered?.packageId ?? summary.packages[0]?.id)
+                    sliceInputRef.current?.click()
+                  }}
+                  onRevealPackage={(pkgId) => void handleRevealResource(pkgId)}
+                  onRevealPackageXml={(pkgId) => void handleRevealResource(pkgId, undefined, undefined, { preferPackageXml: true })}
+                  onRevealResource={(pkgId, resId, resName) => void handleRevealResource(pkgId, resId, resName)}
+                  onOpenResourceFile={(pkgId, resId, resName) => void handleOpenLocalResource(pkgId, resId, resName)}
+                  onCopyText={copyToClipboard}
+                  onCopyResourceDiskPath={(pkgId, resId) => void handleCopyResourceDiskPath(pkgId, resId)}
+                  onAskAiAboutResource={(info) => {
+                    setRightTab("chat")
+                    setInjectedPrompt({
+                      id: `res_${Date.now()}`,
+                      text: `关于本地资源 ${info.packageName}/${info.displayPath}（${info.resourceKind}，${info.fairyUrl}）：`,
+                    })
+                    setStatusNotice(`已将资源 ${info.resourceName} 信息带入右侧 AI 对话框。`)
+                  }}
+                />
               </div>
 
               {/* Tab Panel: Layers */}
@@ -1257,6 +2183,10 @@ function DesktopStudioWorkspace({
                     node={rendered.objectTree}
                     depth={0}
                     selectedId={selectedNode?.id ?? ""}
+                    revealLabel={revealLabel}
+                    resolveNodeInfo={(targetPath) =>
+                      resolveLayerNodeInfo(viewerBundle.data?.project, rendered.packageId, rendered.componentId, targetPath)
+                    }
                     onSelect={(node) => {
                       setSelectedNode(node)
                       setPinnedContext({
@@ -1271,6 +2201,44 @@ function DesktopStudioWorkspace({
                       void loadNodeInspector(node.id, rendered.packageId, rendered.componentId)
                       setRightTab("chat")
                       setStatusNotice(`已选中图层：${node.name || node.id} · 可微调属性或向 AI 提需求`)
+                    }}
+                    onRevealLinked={(pkgId, resId, label) => void handleRevealResource(pkgId, resId, label)}
+                    onOpenLinked={(pkgId, resId, label) => void handleOpenLocalResource(pkgId, resId, label)}
+                    onJumpToSourceComponent={(pkgId, compId) => jumpToComponentPreview(pkgId, compId)}
+                    onToggleVisibility={async (info, targetPath, nodeName) => {
+                      if (!info.displayNodeId) return
+                      const res = await desktop.patchNode({
+                        sessionId: summary.session.sessionId,
+                        expectedRevision: latestRevisionRef.current,
+                        packageId: info.ownerPackageId,
+                        componentId: info.ownerComponentId,
+                        displayNodeId: info.displayNodeId,
+                        targetPath,
+                        patch: { visible: !info.visible },
+                      })
+                      if (!res.ok) {
+                        setStatusNotice(`切换可见性失败：${res.error.message}`)
+                        return
+                      }
+                      latestRevisionRef.current = res.revision
+                      if (res.summary) onSummaryChange(res.summary)
+                      if (selectedNode?.id === targetPath && res.node) setInspectedNode(res.node)
+                      setStatusNotice(`已${!info.visible ? "显示" : "隐藏"}图层 ${nodeName}`)
+                    }}
+                    onCopyText={copyToClipboard}
+                    onAskAi={(node) => {
+                      setSelectedNode(node)
+                      setPinnedContext({
+                        packageId: rendered.packageId,
+                        packageName: rendered.packageName,
+                        componentId: rendered.componentId,
+                        componentName: rendered.componentName,
+                        nodeId: node.id,
+                        nodeName: node.name,
+                        nodeType: node.type,
+                      })
+                      setRightTab("chat")
+                      setStatusNotice(`已将图层 ${node.name || node.id} 设为右侧 AI 对话上下文。`)
                     }}
                   />
                 ) : (
@@ -1313,6 +2281,58 @@ function DesktopStudioWorkspace({
                               </div>
                               <p className="mt-1 font-medium">{issue.label}</p>
                               <p className="mt-0.5 text-[11px] text-muted-foreground">{issue.detail}</p>
+                              {issue.resourceKeys.length > 0 ? (
+                                <div className="mt-2 flex flex-wrap gap-1">
+                                  {issue.resourceKeys.slice(0, 6).map((resKey) => {
+                                    const res = assetResourceByKey.get(resKey)
+                                    const chipLabel = res ? `${res.packageName}/${res.name}` : resKey
+                                    const fairyUrl = res ? `ui://${res.packageId}${res.resourceId}` : resKey
+                                    return (
+                                      <ContextMenu key={resKey}>
+                                        <ContextMenuTrigger asChild>
+                                          <button
+                                            type="button"
+                                            title={res ? `${chipLabel}（左键${res.kind === "component" ? "预览" : "定位本地文件"}，右击更多）` : resKey}
+                                            onClick={() => {
+                                              if (!res) return
+                                              if (res.kind === "component") jumpToComponentPreview(res.packageId, res.resourceId)
+                                              else void handleRevealResource(res.packageId, res.resourceId, res.name)
+                                            }}
+                                            className="max-w-full truncate rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-foreground/85 hover:border-foreground/40 hover:bg-accent"
+                                          >
+                                            {chipLabel}
+                                          </button>
+                                        </ContextMenuTrigger>
+                                        <ContextMenuContent>
+                                          <ContextMenuLabel>{chipLabel}</ContextMenuLabel>
+                                          {res?.kind === "component" ? (
+                                            <ContextMenuItem onSelect={() => jumpToComponentPreview(res.packageId, res.resourceId)}>
+                                              <Eye />在画布中预览组件
+                                            </ContextMenuItem>
+                                          ) : null}
+                                          {res ? (
+                                            <>
+                                              <ContextMenuItem onSelect={() => void handleRevealResource(res.packageId, res.resourceId, res.name)}>
+                                                <FolderOpen />{revealLabel}
+                                              </ContextMenuItem>
+                                              <ContextMenuItem onSelect={() => void handleOpenLocalResource(res.packageId, res.resourceId, res.name)}>
+                                                <ExternalLink />用默认应用打开
+                                              </ContextMenuItem>
+                                              <ContextMenuSeparator />
+                                            </>
+                                          ) : null}
+                                          <ContextMenuItem onSelect={() => copyToClipboard(fairyUrl, "资源 URL")}>
+                                            <Copy />复制资源 URL / Key
+                                          </ContextMenuItem>
+                                        </ContextMenuContent>
+                                      </ContextMenu>
+                                    )
+                                  })}
+                                  {issue.resourceKeys.length > 6 ? (
+                                    <span className="self-center text-[10px] text-muted-foreground">+{issue.resourceKeys.length - 6}</span>
+                                  ) : null}
+                                </div>
+                              ) : null}
                               <div className="mt-2 flex justify-end">
                                 <Button
                                   type="button"
@@ -1586,7 +2606,7 @@ function DesktopStudioWorkspace({
                       style={resolution.width ? { width: Math.min(resolution.width, 1280), height: Math.min(resolution.height, 760) } : undefined}
                     >
                       <iframe
-                        key={`${viewerBundle.dataUpdatedAt}:${viewerBundle.isFetching}`}
+                        key={`${summary.project.projectId}:${viewerReconnectSeq}`}
                         ref={viewerFrameRef}
                         data-runtime="/viewer-runtime.html"
                         title="FairyGUI Viewer Runtime"
@@ -1664,7 +2684,12 @@ function DesktopStudioWorkspace({
                         node={inspectedNode}
                         loading={inspectLoading}
                         saving={inspectSaving}
+                        generatedAsset={inspectedGeneratedAsset}
+                        imageGenEnabled={imageGenEnabled}
+                        regeneratingImage={regeneratingImage}
                         onPatch={handlePatchInspectedNode}
+                        onRegenerateImage={handleRegenerateInspectedImage}
+                        onOpenImageGenSettings={onOpenSettings}
                         onAskAi={() => setRightTab("chat")}
                         onClose={() => setInspectedNode(null)}
                       />
@@ -1702,9 +2727,15 @@ function DesktopStudioWorkspace({
                           </Button>
                         </div>
                       ) : null}
-                      {(viewerBundle.isFetching || (viewerBundle.data && !viewerSession && !viewerError)) ? (
+                      {(!viewerSession && !viewerError && (viewerBundle.isFetching || viewerBundle.data)) ? (
                         <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-xs">
-                          <ViewerLoading message={viewerBundle.isFetching ? "读取工程会话模型…" : "启动 LayaAir 3.3.10 画布…"} />
+                          <ViewerLoading message={!viewerBundle.data ? "读取工程会话模型…" : "启动 LayaAir 3.3.10 画布…"} />
+                        </div>
+                      ) : null}
+                      {(viewerSession && !viewerError && (viewerHotSwapping || viewerBundle.isFetching)) ? (
+                        <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-md border border-white/10 bg-card/85 px-2 py-1 text-[10px] text-muted-foreground shadow backdrop-blur">
+                          <RefreshCw className="size-3 animate-spin text-sky-400" aria-hidden="true" />
+                          <span>同步画布…</span>
                         </div>
                       ) : null}
                       {viewerError ? (
@@ -1713,7 +2744,18 @@ function DesktopStudioWorkspace({
                             <ServerCog className="mx-auto size-8 text-destructive" aria-hidden="true" />
                             <p className="text-sm font-medium">编辑预览已停止</p>
                             <p className="text-xs text-muted-foreground">{viewerError}</p>
-                            <Button type="button" size="sm" variant="outline" onClick={() => void viewerBundle.refetch()}>重新连接</Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setViewerError("")
+                                setViewerReconnectSeq((seq) => seq + 1)
+                                void viewerBundle.refetch()
+                              }}
+                            >
+                              重新连接
+                            </Button>
                           </div>
                         </div>
                       ) : null}
@@ -1789,7 +2831,21 @@ function DesktopStudioWorkspace({
 
           {/* RIGHT PANE: Built-in AI Collaboration Chat + External Approvals & Activity */}
           <ResizablePanel id="studio-right" defaultSize={380} minSize={300} maxSize={520} className="min-w-0 bg-sidebar">
-            <div className="flex h-full min-h-0 flex-col border-l">
+            <div
+              className="flex h-full min-h-0 flex-col border-l"
+              onDragOver={(event) => {
+                if (Array.from(event.dataTransfer.items).some((item) => item.kind === "file")) {
+                  event.preventDefault()
+                }
+              }}
+              onDrop={(event) => {
+                const dropped = Array.from(event.dataTransfer.files)
+                if (dropped.some((file) => /\.(psd|fig)$/i.test(file.name))) {
+                  event.preventDefault()
+                  void handleFilesForSliceImport(dropped)
+                }
+              }}
+            >
               <div
                 role="tablist"
                 aria-label="右侧协作面板"
@@ -1832,6 +2888,10 @@ function DesktopStudioWorkspace({
                     componentName: rendered.componentName,
                   } : null)}
                   onClearContext={() => { setPinnedContext(null); setSelectedNode(null) }}
+                  handoffRef={activeHandoffRef}
+                  onClearHandoff={() => setActiveHandoffRef(null)}
+                  onPickDesignSource={() => void openDesignSourcePicker()}
+                  onSubmitFigmaUrl={(url) => setHandoffSource({ kind: "url", url })}
                   externalBusy={(sessionsQuery.data?.mcp.some((item) => !item.internalCli && item.activeRequests > 0) ?? false)}
                   externalPendingApprovals={pendingApprovals}
                   onDecideExternalApproval={handleApprovalDecision}
@@ -1844,6 +2904,7 @@ function DesktopStudioWorkspace({
                   onOpenSettings={onOpenSettings}
                   onSummaryChange={onSummaryChange}
                   onCanvasSync={handleCanvasSync}
+                  onStreamingChange={onAiStreamingChange}
                   onJumpToComponent={(target) => {
                     if (target.mode === "player" && target.artifactId) {
                       void getArtifact(target.artifactId).then(({ artifact }) => {
@@ -1969,6 +3030,14 @@ function DesktopStudioWorkspace({
           })
         }}
       />
+      <DesignHandoffDrawer
+        open={Boolean(handoffSource)}
+        source={handoffSource}
+        onClose={() => setHandoffSource(null)}
+        onExtracted={handleDesignHandoffExtracted}
+        onOpenSettings={onOpenSettings}
+        onSwitchToFile={() => void openDesignSourcePicker()}
+      />
       <SliceImportDialog
         open={sliceDialogOpen}
         onClose={() => setSliceDialogOpen(false)}
@@ -1982,6 +3051,46 @@ function DesktopStudioWorkspace({
           }
         }}
       />
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        title="确认丢弃全部未保存草稿？"
+        description={`将彻底清除当前未保存改动${summary.changedPackages.length > 0 ? `（涉及 ${summary.changedPackages.join("、")} 等 ${summary.changedPackages.length} 个包）` : ""}，并从磁盘重新载入工程。`}
+        detail="此操作无法撤销，未保存的微调、切图入库和 AI 草稿修改都会被还原。"
+        confirmLabel="确认丢弃草稿"
+        confirmVariant="destructive"
+        busy={busyAction === "discard"}
+        onCancel={() => setConfirmDiscardOpen(false)}
+        onConfirm={async () => {
+          await handleDiscard()
+          setConfirmDiscardOpen(false)
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingLeaveAction)}
+        title={pendingLeaveAction === "create" ? "新建工程前存在未保存状态" : "返回启动页前存在未保存状态"}
+        description={
+          summary.session.dirty
+            ? `工程「${summary.project.name}」还有未保存到磁盘的草稿改动${aiStreaming ? "，且 AI 任务仍在运行" : ""}。`
+            : "内置 AI 助手仍在执行当前修改任务，现在离开会中断界面预览联动。"
+        }
+        detail="你可以先将当前草稿写入磁盘后再继续，或暂不保存直接切换（草稿在应用关闭前仍暂存于当前后端会话）。"
+        confirmLabel={summary.session.dirty ? "保存并继续" : "继续"}
+        confirmVariant="default"
+        secondaryLabel={summary.session.dirty ? "暂不保存继续" : undefined}
+        secondaryVariant="outline"
+        busy={busyAction === "save"}
+        onCancel={() => setPendingLeaveAction(null)}
+        onSecondary={pendingLeaveAction ? () => executePendingLeaveAction(pendingLeaveAction) : undefined}
+        onConfirm={async () => {
+          if (!pendingLeaveAction) return
+          const action = pendingLeaveAction
+          if (summary.session.dirty) {
+            const saved = await handleSave(false)
+            if (!saved) return
+          }
+          executePendingLeaveAction(action)
+        }}
+      />
     </>
   )
 }
@@ -1990,42 +3099,116 @@ function LayerTreeNode({
   node,
   depth,
   selectedId,
+  revealLabel,
+  resolveNodeInfo,
   onSelect,
+  onRevealLinked,
+  onOpenLinked,
+  onJumpToSourceComponent,
+  onToggleVisibility,
+  onCopyText,
+  onAskAi,
 }: {
   node: ViewerRendered["objectTree"]
   depth: number
   selectedId: string
+  revealLabel: string
+  resolveNodeInfo: (targetPath: string) => LayerNodeResolvedInfo | null
   onSelect: (node: { id: string; name: string; type: string }) => void
+  onRevealLinked: (packageId: string, resourceId: string, label: string) => void
+  onOpenLinked: (packageId: string, resourceId: string, label: string) => void
+  onJumpToSourceComponent: (packageId: string, componentId: string) => void
+  onToggleVisibility: (info: LayerNodeResolvedInfo, targetPath: string, nodeName: string) => Promise<void>
+  onCopyText: (value: string, label: string) => void
+  onAskAi: (node: { id: string; name: string; type: string }) => void
 }) {
   const [expanded, setExpanded] = useState(depth < 2)
   const hasChildren = Boolean(node.children && node.children.length > 0)
   const active = selectedId === node.id
+  const info = resolveNodeInfo(node.id)
+  const linked = info?.linkedResource ?? null
+  const isHidden = node.visible === false
+
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => onSelect({ id: node.id, name: node.name, type: node.type })}
-        style={{ paddingLeft: `${depth * 14 + 8}px` }}
-        className={`flex w-full items-center gap-1 rounded px-2 py-1 text-left text-xs hover:bg-accent ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"}`}
-      >
-        {hasChildren ? (
-          <span
-            onClick={(event) => {
-              event.stopPropagation()
-              setExpanded((prev) => !prev)
-            }}
-            className="grid size-4 shrink-0 place-items-center"
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            onClick={() => onSelect({ id: node.id, name: node.name, type: node.type })}
+            style={{ paddingLeft: `${depth * 14 + 8}px` }}
+            className={`flex w-full items-center gap-1 rounded px-2 py-1 text-left text-xs hover:bg-accent ${active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"} ${isHidden ? "opacity-50" : ""}`}
           >
-            {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-          </span>
-        ) : (
-          <span className="size-4 shrink-0" />
-        )}
-        <span className="truncate">{node.name || node.id}</span>
-        <span className="ml-auto shrink-0 text-[10px] opacity-55">{node.type}</span>
-      </button>
+            {hasChildren ? (
+              <span
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setExpanded((prev) => !prev)
+                }}
+                className="grid size-4 shrink-0 place-items-center"
+              >
+                {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+              </span>
+            ) : (
+              <span className="size-4 shrink-0" />
+            )}
+            <span className="truncate">{node.name || node.id}</span>
+            {isHidden ? <EyeOff className="size-3 shrink-0 text-amber-400/80" aria-hidden="true" /> : null}
+            <span className="ml-auto shrink-0 text-[10px] opacity-55">{node.type}</span>
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuLabel>{node.name || node.id} ({node.type})</ContextMenuLabel>
+          {linked?.kind === "component" && info?.displayNodeId ? (
+            <ContextMenuItem onSelect={() => onJumpToSourceComponent(linked.packageId, linked.resourceId)}>
+              <Eye />预览源组件「{linked.label}」
+            </ContextMenuItem>
+          ) : null}
+          {linked ? (
+            <>
+              <ContextMenuItem onSelect={() => onRevealLinked(linked.packageId, linked.resourceId, linked.label)}>
+                <FolderOpen />{revealLabel}（{linked.kind === "component" ? "源组件" : "关联切图"}）
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onOpenLinked(linked.packageId, linked.resourceId, linked.label)}>
+                <ExternalLink />用默认程序打开关联资源
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+            </>
+          ) : null}
+          {info?.displayNodeId ? (
+            <ContextMenuItem onSelect={() => void onToggleVisibility(info, node.id, node.name || node.id)}>
+              {info.visible ? <EyeOff /> : <Eye />}
+              {info.visible ? "隐藏此图层" : "显示此图层"}
+            </ContextMenuItem>
+          ) : null}
+          <ContextMenuItem onSelect={() => onCopyText(node.name || node.id, "图层名称")}>
+            <Copy />复制图层名称
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => onCopyText(node.id, "节点路径")}>
+            <Copy />复制节点路径
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => onAskAi({ id: node.id, name: node.name, type: node.type })}>
+            <Bot />@此图层发给 AI
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {hasChildren && expanded ? node.children!.map((child) => (
-        <LayerTreeNode key={child.id} node={child} depth={depth + 1} selectedId={selectedId} onSelect={onSelect} />
+        <LayerTreeNode
+          key={child.id}
+          node={child}
+          depth={depth + 1}
+          selectedId={selectedId}
+          revealLabel={revealLabel}
+          resolveNodeInfo={resolveNodeInfo}
+          onSelect={onSelect}
+          onRevealLinked={onRevealLinked}
+          onOpenLinked={onOpenLinked}
+          onJumpToSourceComponent={onJumpToSourceComponent}
+          onToggleVisibility={onToggleVisibility}
+          onCopyText={onCopyText}
+          onAskAi={onAskAi}
+        />
       )) : null}
     </div>
   )

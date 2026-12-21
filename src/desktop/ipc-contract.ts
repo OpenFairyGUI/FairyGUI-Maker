@@ -1,32 +1,52 @@
 import type {
   AgentProviderId,
   AgentSkillTargetId,
+  AssetInsertMode,
   ExternalCliEngineId,
+  ImageGenProviderId,
   McpClientCategory,
   McpClientId,
 } from "../agent-catalog"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type {
+  DesignPluginExtractOptions,
+  DesignPluginExtractSelection,
+  DesignPluginSource,
+} from "../design-plugins/protocol"
+import type { DesignPluginPublicInfo } from "../design-plugins/registry"
+import type {
   AgentApprovalDecision,
+  AgentAssetApprovalDecision,
   AgentAttachment,
   AgentConnectionTestResult,
   AgentContextRef,
+  AgentHandoffRef,
   AgentProviderModelsResult,
   AgentStreamEvent,
   ChatThread,
   ChatThreadSummary,
+  PendingGeneratedAssetItem,
 } from "../server/agent-runner"
 import type { CaptureArtboardsInput, CaptureArtboardsResult } from "../server/board-capture"
+import type { DesignHandoffSummary, DesignInspectSessionResult } from "../server/design-handoff"
 import type { TurnCheckpointMeta } from "../server/desktop-checkpoints"
 import type {
+  CreateDesktopProjectInput,
   DesktopProjectSummary,
   InspectedDisplayNode,
   PatchDisplayNodeInput,
   PatchDisplayNodeResult,
   RecentDesktopProject,
+  ResolvedResourceDiskPath,
 } from "../server/desktop-projects"
 import type { ExternalCliEngineStatus } from "../server/external-cli-engine"
 import type { GameExportProfile, GameExportResult, GameExportTarget } from "../server/export-game"
+import type {
+  GeneratedAssetCategory,
+  GeneratedAssetMeta,
+  GeneratedAssetScale9Option,
+} from "../server/generated-assets"
+import type { ImageConnectionTestResult } from "../server/image-providers"
 import type { ProjectUiSpec, SaveProjectUiSpecInput } from "../server/project-spec"
 import type { SliceImportApplyResult, SliceImportPreviewResult } from "../server/slice-import"
 import type { UpdateCheckResult } from "./updater"
@@ -43,7 +63,14 @@ export type McpClientStatus = {
   configured: boolean
   endpointMatches: boolean
   tokenMatches: boolean
+  configMatches: boolean
+  configIssue?: string
+  pairedSkillTargetId?: AgentSkillTargetId
   previewSnippet: string
+}
+
+export type McpInstallOptions = {
+  includeSkill?: boolean
 }
 
 export type McpInstallResult = {
@@ -51,6 +78,9 @@ export type McpInstallResult = {
   clientId: McpClientId
   configPath: string
   message: string
+  skillInstalled?: boolean
+  skillTargetDir?: string
+  skillError?: string
 } | {
   ok: false
   clientId: McpClientId
@@ -73,6 +103,27 @@ export type McpSyncAllResult = {
   updated: McpClientId[]
   failed: Array<{ clientId: McpClientId; error: string }>
   message: string
+}
+
+export type McpSetupDetectedResult = {
+  installed: McpClientId[]
+  skipped: McpClientId[]
+  skillsInstalled: AgentSkillTargetId[]
+  failed: Array<{ clientId: McpClientId; error: string }>
+  message: string
+}
+
+export type McpEndpointVerifyResult = {
+  ok: true
+  latencyMs: number
+  toolCount: number
+  applyTransactionAvailable: boolean
+  textMirrorActive: boolean
+  summary: string
+} | {
+  ok: false
+  latencyMs: number
+  error: string
 }
 
 export type AgentSkillTargetStatus = {
@@ -125,6 +176,16 @@ export type DesktopPublishResult = {
 
 export type DesktopAgentEngineChoice = "builtin-api" | ExternalCliEngineId
 
+export type DesktopImageGenClientConfig = {
+  enabled: boolean
+  provider: ImageGenProviderId
+  model: string
+  baseUrl?: string
+  reuseChatApiKey?: boolean
+  reuseFromChatProvider?: AgentProviderId
+  maxImagesPerTurn?: number
+}
+
 export type DesktopSendChatTurnInput = {
   threadId?: string
   engine?: DesktopAgentEngineChoice
@@ -135,6 +196,7 @@ export type DesktopSendChatTurnInput = {
   packages: Array<{ id: string; name: string; componentCount: number }>
   prompt: string
   contextRef?: AgentContextRef | null
+  handoffRef?: AgentHandoffRef | null
   attachments?: AgentAttachment[]
   provider: AgentProviderId
   model: string
@@ -142,7 +204,43 @@ export type DesktopSendChatTurnInput = {
   visionEnabled: boolean
   cliExecutable?: string
   cliModel?: string
+  imageGen?: DesktopImageGenClientConfig | null
+  assetInsertMode?: AssetInsertMode
 }
+
+export type DesktopTestImageGenConnectionInput = {
+  provider: ImageGenProviderId
+  model: string
+  baseUrl?: string
+  reuseChatApiKey?: boolean
+  reuseFromChatProvider?: AgentProviderId
+  apiKeyOverride?: string
+}
+
+export type DesktopRegenerateResourceInput = {
+  projectId?: string
+  sessionId: string
+  expectedRevision: number
+  packageId: string
+  resourceId: string
+  prompt: string
+  transparent?: boolean
+  scale9?: GeneratedAssetScale9Option
+  category?: GeneratedAssetCategory
+  imageGen: DesktopImageGenClientConfig
+}
+
+export type DesktopRegenerateResourceResult =
+  | {
+    ok: true
+    asset: GeneratedAssetMeta
+    revision: number
+    packageId: string
+    resourceId: string
+    previewDataUrl: string
+    summary: DesktopProjectSummary | null
+  }
+  | { ok: false; error: { code: string; message: string } }
 
 export type DesktopTestAgentConnectionInput = {
   provider: AgentProviderId
@@ -169,9 +267,16 @@ export type MakerDesktopApi = {
   getHostInfo(): Promise<DesktopHostInfo>
   pickProjectDirectory(): Promise<string | null>
   pickDirectory(options?: { title?: string; defaultPath?: string }): Promise<string | null>
+  pickDesignSourceFile(): Promise<string | null>
   openInFolder(targetPath: string): Promise<void>
+  revealInFolder(targetPath: string): Promise<{ ok: boolean; error?: string }>
+  openLocalFile(targetPath: string): Promise<{ ok: boolean; error?: string }>
+  pathExists(targetPath: string): Promise<boolean>
+  resolveResourceDiskPath(input: { sessionId: string; packageId: string; resourceId?: string }): Promise<ResolvedResourceDiskPath | null>
+  setWindowGuardState(input: { sessionId: string | null; projectName?: string | null; isAiStreaming?: boolean }): Promise<void>
   listRecentProjects(): Promise<RecentDesktopProject[]>
   removeRecentProject(projectPath: string): Promise<RecentDesktopProject[]>
+  createProject(input: CreateDesktopProjectInput): Promise<DesktopProjectSummary>
   openProject(projectPath: string): Promise<DesktopProjectSummary>
   getProjectSummary(projectId: string): Promise<DesktopProjectSummary | null>
   saveProject(input: { sessionId: string; expectedRevision: number; publish?: boolean; exportToGame?: boolean }): Promise<DesktopSaveProjectResult>
@@ -205,12 +310,36 @@ export type MakerDesktopApi = {
     skipDuplicates?: boolean
     replaceExisting?: boolean
   }): Promise<SliceImportApplyResult & { summary?: DesktopProjectSummary | null }>
+  listDesignPlugins(): Promise<DesignPluginPublicInfo[]>
+  setDesignPluginEnabled(pluginId: string, enabled: boolean): Promise<DesignPluginPublicInfo>
+  installDesignPlugin(sourceDir: string): Promise<DesignPluginPublicInfo>
+  uninstallDesignPlugin(pluginId: string): Promise<boolean>
+  reloadDesignPlugins(): Promise<DesignPluginPublicInfo[]>
+  openDesignPluginsFolder(): Promise<void>
+  inspectDesignSource(input: { source: DesignPluginSource; pluginId?: string }): Promise<DesignInspectSessionResult>
+  extractDesignHandoff(input: {
+    source: DesignPluginSource
+    selection: DesignPluginExtractSelection
+    options?: Partial<DesignPluginExtractOptions>
+    pluginId?: string
+  }): Promise<DesignHandoffSummary>
+  compileHandoffToProject(input: { handoffId: string; outputDir: string }): Promise<unknown>
+  listDesignHandoffs(limit?: number): Promise<DesignHandoffSummary[]>
+  deleteDesignHandoff(handoffId: string): Promise<boolean>
+  getHandoffReferenceImage(handoffId: string, boardId?: string): Promise<{
+    name: string
+    mimeType: string
+    dataBase64: string
+    dataUrl: string
+  } | null>
   decideSaveApproval(approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke"): Promise<unknown>
   setProjectAutoSave(projectPath: string, enabled: boolean): Promise<string[]>
   getMcpClients(): Promise<McpClientStatus[]>
-  installMcpClient(clientId: McpClientId): Promise<McpInstallResult>
+  installMcpClient(clientId: McpClientId, options?: McpInstallOptions): Promise<McpInstallResult>
   uninstallMcpClient(clientId: McpClientId): Promise<McpUninstallResult>
   syncMcpClients(): Promise<McpSyncAllResult>
+  setupDetectedMcpClients(options?: McpInstallOptions): Promise<McpSetupDetectedResult>
+  verifyMcpEndpoint(): Promise<McpEndpointVerifyResult>
   getAgentSkills(): Promise<AgentSkillTargetStatus[]>
   installAgentSkill(targetId: AgentSkillTargetId): Promise<AgentSkillInstallResult>
   getSecretStatus(key: string): Promise<boolean>
@@ -218,6 +347,8 @@ export type MakerDesktopApi = {
   deleteSecret(key: string): Promise<void>
   testAgentConnection(input: DesktopTestAgentConnectionInput): Promise<AgentConnectionTestResult>
   listProviderModels(input: DesktopListProviderModelsInput): Promise<AgentProviderModelsResult>
+  testImageGenConnection(input: DesktopTestImageGenConnectionInput): Promise<ImageConnectionTestResult>
+  syncImageGenConfig(config: DesktopImageGenClientConfig | null): Promise<boolean>
   captureArtboards(input: CaptureArtboardsInput): Promise<CaptureArtboardsResult>
   listChatThreads(projectPath: string): Promise<ChatThreadSummary[]>
   getChatThread(projectPath: string, threadId: string): Promise<ChatThread | null>
@@ -225,6 +356,14 @@ export type MakerDesktopApi = {
   sendChatTurn(input: DesktopSendChatTurnInput): Promise<ChatThread>
   abortChatTurn(threadId: string): Promise<void>
   resolveAgentApproval(approvalRequestId: string, decision: AgentApprovalDecision): Promise<boolean>
+  resolveAgentAssetApproval(approvalRequestId: string, decision: AgentAssetApprovalDecision): Promise<boolean>
+  regeneratePendingAsset(input: {
+    approvalRequestId: string
+    assetId: string
+    prompt: string
+  }): Promise<{ ok: true; item: PendingGeneratedAssetItem; items: PendingGeneratedAssetItem[] } | { ok: false; error: string }>
+  findGeneratedAssetByResource(packageId: string, resourceId: string): Promise<GeneratedAssetMeta | null>
+  regenerateGeneratedResource(input: DesktopRegenerateResourceInput): Promise<DesktopRegenerateResourceResult>
   onAgentEvent(listener: (event: AgentStreamEvent) => void): () => void
   inspectNode(input: { sessionId: string; packageId: string; componentId: string; targetPath: string }): Promise<InspectedDisplayNode | null>
   patchNode(input: PatchDisplayNodeInput): Promise<PatchDisplayNodeResult>

@@ -1,32 +1,41 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { access } from "node:fs/promises"
+import { access, mkdir } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron"
 
 import {
   getAgentProviderPreset,
+  getImageGenProviderPreset,
   isExternalCliEngineId,
+  type AgentProviderId,
   type AgentSkillTargetId,
   type ExternalCliEngineId,
 } from "../agent-catalog"
-import type { AgentApprovalDecision } from "../server/agent-runner"
+import type { AgentApprovalDecision, AgentAssetApprovalDecision } from "../server/agent-runner"
 import { COOKIE_NAME } from "../server/auth"
 import { startMakerHost } from "../server/host"
+import type { ImageGenRuntimeConfig } from "../server/image-providers"
 import { createElectronHeadlessLauncher } from "./electron-headless"
 import type {
+  DesktopImageGenClientConfig,
   DesktopListProviderModelsInput,
+  DesktopRegenerateResourceInput,
   DesktopSendChatTurnInput,
   DesktopTestAgentConnectionInput,
+  DesktopTestImageGenConnectionInput,
   McpClientId,
+  McpInstallOptions,
 } from "./ipc-contract"
 import {
   inspectAgentSkills,
   inspectMcpClients,
   installAgentSkill,
   installMcpClientConfig,
+  setupDetectedMcpClients,
   syncConfiguredMcpClients,
   uninstallMcpClientConfig,
+  verifyMcpEndpoint,
 } from "./mcp-installer"
 import { DesktopSecretStore } from "./secret-store"
 import { checkForDesktopUpdates } from "./updater"
@@ -75,6 +84,38 @@ async function startHostWithFallback(options: Parameters<typeof startMakerHost>[
 let mainWindow: BrowserWindow | null = null
 let activeHost: Awaited<ReturnType<typeof startMakerHost>> | null = null
 let quitting = false
+let windowGuardState: { sessionId: string | null; projectName: string | null; isAiStreaming: boolean } = {
+  sessionId: null,
+  projectName: null,
+  isAiStreaming: false,
+}
+
+function configureApplicationMenu() {
+  if (process.platform === "darwin") {
+    const template: Electron.MenuItemConstructorOptions[] = [
+      { role: "appMenu" },
+      { role: "editMenu" },
+      {
+        label: "View",
+        submenu: [
+          { role: "reload" },
+          { role: "forceReload" },
+          { role: "toggleDevTools" },
+          { type: "separator" },
+          { role: "resetZoom" },
+          { role: "zoomIn" },
+          { role: "zoomOut" },
+          { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      },
+      { role: "windowMenu" },
+    ]
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+    return
+  }
+  Menu.setApplicationMenu(null)
+}
 
 const singleInstance = SMOKE_MODE || app.requestSingleInstanceLock()
 if (!singleInstance) {
@@ -93,7 +134,7 @@ async function createMainWindow(origin: string, token: string): Promise<BrowserW
     height: 920,
     minWidth: 1080,
     minHeight: 700,
-    show: !SMOKE_MODE,
+    show: false,
     title: "FairyGUI Maker",
     backgroundColor: "#14161a",
     webPreferences: {
@@ -104,6 +145,12 @@ async function createMainWindow(origin: string, token: string): Promise<BrowserW
       spellcheck: false,
     },
   })
+
+  if (!SMOKE_MODE) {
+    win.once("ready-to-show", () => {
+      if (!win.isDestroyed() && !win.isVisible()) win.show()
+    })
+  }
 
   await win.webContents.session.cookies.set({
     url: origin,
@@ -125,9 +172,115 @@ async function createMainWindow(origin: string, token: string): Promise<BrowserW
     return { action: "deny" }
   })
 
+  // Native text-editing context menu for inputs, textareas, and selected prose.
+  // Custom Radix ContextMenu triggers call event.preventDefault(), so they will not collide.
+  win.webContents.on("context-menu", (_event, params) => {
+    const hasSelection = Boolean(params.selectionText?.trim())
+    if (!params.isEditable && !hasSelection) return
+    const items: Electron.MenuItemConstructorOptions[] = []
+    if (params.isEditable) {
+      items.push({ label: "剪切", role: "cut", enabled: params.editFlags.canCut })
+    }
+    if (params.isEditable || hasSelection) {
+      items.push({ label: "复制", role: "copy", enabled: params.editFlags.canCopy })
+    }
+    if (params.isEditable) {
+      items.push({ label: "粘贴", role: "paste", enabled: params.editFlags.canPaste })
+      if (params.editFlags.canDelete) {
+        items.push({ label: "删除", role: "delete" })
+      }
+      items.push({ type: "separator" })
+      items.push({ label: "全选", role: "selectAll", enabled: params.editFlags.canSelectAll })
+    } else if (hasSelection) {
+      items.push({ type: "separator" })
+      items.push({ label: "全选", role: "selectAll", enabled: params.editFlags.canSelectAll })
+    }
+    if (items.length > 0) {
+      Menu.buildFromTemplate(items).popup({ window: win })
+    }
+  })
+
+  let allowWindowClose = false
+  let confirmingClose = false
+  win.on("close", (event) => {
+    if (SMOKE_MODE || allowWindowClose) return
+    const host = activeHost
+    const guardSessionId = windowGuardState.sessionId
+    const snapshot = host && guardSessionId ? host.desktop.getSessionGuardSnapshot(guardSessionId) : null
+    const hasUnsaved = Boolean(snapshot?.dirty)
+    const isAiStreaming = windowGuardState.isAiStreaming
+    if (!hasUnsaved && !isAiStreaming) return
+
+    event.preventDefault()
+    if (confirmingClose) return
+    confirmingClose = true
+
+    void (async () => {
+      try {
+        if (hasUnsaved && snapshot && host) {
+          const projectLabel = snapshot.projectName || windowGuardState.projectName || "当前工程"
+          const { response } = await dialog.showMessageBox(win, {
+            type: "warning",
+            title: "存在未保存的工程草稿",
+            message: `工程「${projectLabel}」还有未保存到磁盘的草稿改动${isAiStreaming ? "（且 AI 任务正在执行）" : ""}。`,
+            detail: "如果直接退出，当前内存中的未保存草稿将丢失。你可以选择先保存到磁盘后再退出。",
+            buttons: ["保存并退出", "放弃更改并退出", "取消"],
+            defaultId: 0,
+            cancelId: 2,
+            noLink: true,
+          })
+          if (response === 0) {
+            try {
+              await host.desktop.saveProject({
+                sessionId: snapshot.sessionId,
+                expectedRevision: snapshot.revision,
+              })
+              allowWindowClose = true
+              win.close()
+            } catch (error) {
+              dialog.showErrorBox(
+                "保存失败，已取消退出",
+                error instanceof Error ? error.message : String(error),
+              )
+            }
+            return
+          }
+          if (response === 1) {
+            allowWindowClose = true
+            win.close()
+          }
+          return
+        }
+
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          title: "AI 任务正在进行中",
+          message: "内置 AI 助手仍在执行当前修改任务，确定直接退出吗？",
+          detail: "退出后将中止当前轮次的生成与工具调用。",
+          buttons: ["强制退出", "取消"],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        })
+        if (response === 0) {
+          allowWindowClose = true
+          win.close()
+        }
+      } finally {
+        confirmingClose = false
+      }
+    })()
+  })
+
   await win.loadURL(`${origin}/`)
+  if (!SMOKE_MODE && !win.isDestroyed() && !win.isVisible()) {
+    win.show()
+  }
   win.on("closed", () => {
-    if (mainWindow === win) mainWindow = null
+    if (mainWindow === win) {
+      mainWindow = null
+      windowGuardState = { sessionId: null, projectName: null, isAiStreaming: false }
+    }
   })
   return win
 }
@@ -167,14 +320,76 @@ function registerIpc(
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
+  ipcMain.handle("maker:pick-design-source-file", async () => {
+    const win = getWindow()
+    const enabledExts = host.desktop
+      .listDesignPlugins()
+      .filter((plugin) => plugin.enabled)
+      .flatMap((plugin) => plugin.extensions.map((ext) => ext.replace(/^\./, "")))
+    const extensions = [...new Set(["psd", "fig", ...enabledExts])]
+    const result = await dialog.showOpenDialog(win ?? ({} as BrowserWindow), {
+      title: "选择设计稿文件（PSD / Figma .fig）",
+      properties: ["openFile"],
+      filters: [
+        { name: "支持的设计稿", extensions },
+        { name: "所有文件", extensions: ["*"] },
+      ],
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
   ipcMain.handle("maker:open-in-folder", async (_event, targetPath: string) => {
     if (typeof targetPath !== "string" || !targetPath.trim()) return
     const resolved = path.resolve(targetPath)
     await shell.openPath(resolved)
   })
 
+  ipcMain.handle("maker:reveal-in-folder", async (_event, targetPath: string) => {
+    if (typeof targetPath !== "string" || !targetPath.trim()) {
+      return { ok: false, error: "目标路径为空。" }
+    }
+    const resolved = path.resolve(targetPath)
+    const exists = await access(resolved).then(() => true, () => false)
+    if (!exists) {
+      return { ok: false, error: `本地路径不存在：${resolved}` }
+    }
+    shell.showItemInFolder(resolved)
+    return { ok: true }
+  })
+
+  ipcMain.handle("maker:open-local-file", async (_event, targetPath: string) => {
+    if (typeof targetPath !== "string" || !targetPath.trim()) {
+      return { ok: false, error: "目标路径为空。" }
+    }
+    const resolved = path.resolve(targetPath)
+    const exists = await access(resolved).then(() => true, () => false)
+    if (!exists) {
+      return { ok: false, error: `本地文件不存在：${resolved}` }
+    }
+    const errorMessage = await shell.openPath(resolved)
+    return errorMessage ? { ok: false, error: errorMessage } : { ok: true }
+  })
+
+  ipcMain.handle("maker:path-exists", async (_event, targetPath: string) => {
+    if (typeof targetPath !== "string" || !targetPath.trim()) return false
+    return access(path.resolve(targetPath)).then(() => true, () => false)
+  })
+
+  ipcMain.handle("maker:resolve-resource-disk-path", (_event, input: { sessionId: string; packageId: string; resourceId?: string }) =>
+    host.desktop.resolveResourceDiskPath(input),
+  )
+
+  ipcMain.handle("maker:set-window-guard-state", (_event, input: { sessionId: string | null; projectName?: string | null; isAiStreaming?: boolean }) => {
+    windowGuardState = {
+      sessionId: typeof input?.sessionId === "string" && input.sessionId.trim() ? input.sessionId : null,
+      projectName: typeof input?.projectName === "string" && input.projectName.trim() ? input.projectName : null,
+      isAiStreaming: Boolean(input?.isAiStreaming),
+    }
+  })
+
   ipcMain.handle("maker:list-recent-projects", () => host.desktop.listRecentProjects())
   ipcMain.handle("maker:remove-recent-project", (_event, projectPath: string) => host.desktop.removeRecentProject(projectPath))
+  ipcMain.handle("maker:create-project", (_event, input) => host.desktop.createProject(input))
   ipcMain.handle("maker:open-project", (_event, projectPath: string) => host.desktop.openProject(projectPath))
   ipcMain.handle("maker:get-project-summary", (_event, projectId: string) => host.desktop.getProjectSummary(projectId))
   ipcMain.handle("maker:save-project", (_event, input) => host.desktop.saveProject(input))
@@ -188,6 +403,39 @@ function registerIpc(
   ipcMain.handle("maker:analyze-project", (_event, projectId: string) => host.desktop.analyzeProject(projectId))
   ipcMain.handle("maker:preview-slices", (_event, input) => host.desktop.previewSlices(input))
   ipcMain.handle("maker:apply-slices", (_event, input) => host.desktop.applySlices(input))
+  ipcMain.handle("maker:list-design-plugins", () => host.desktop.listDesignPlugins())
+  ipcMain.handle("maker:set-design-plugin-enabled", (_event, input: { pluginId: string; enabled: boolean }) =>
+    host.desktop.setDesignPluginEnabled(input.pluginId, input.enabled),
+  )
+  ipcMain.handle("maker:install-design-plugin", (_event, sourceDir: string) =>
+    host.desktop.installExternalDesignPlugin(sourceDir),
+  )
+  ipcMain.handle("maker:uninstall-design-plugin", (_event, pluginId: string) =>
+    host.desktop.uninstallExternalDesignPlugin(pluginId),
+  )
+  ipcMain.handle("maker:reload-design-plugins", () => host.desktop.reloadDesignPlugins())
+  ipcMain.handle("maker:open-design-plugins-folder", async () => {
+    const dir = host.desktop.getExternalDesignPluginsDir()
+    await mkdir(dir, { recursive: true })
+    await shell.openPath(dir)
+  })
+  ipcMain.handle("maker:inspect-design-source", (_event, input) => host.desktop.inspectDesignSource(input))
+  ipcMain.handle("maker:extract-design-handoff", (_event, input) => host.desktop.extractDesignHandoff(input))
+  ipcMain.handle("maker:compile-handoff-to-project", (_event, input: { handoffId: string; outputDir: string }) =>
+    host.desktop.compileHandoffToProject(input),
+  )
+  ipcMain.handle("maker:list-design-handoffs", (_event, limit?: number) => host.desktop.listDesignHandoffs(limit))
+  ipcMain.handle("maker:delete-design-handoff", (_event, handoffId: string) => host.desktop.deleteDesignHandoff(handoffId))
+  ipcMain.handle("maker:get-handoff-reference-image", async (_event, input: { handoffId: string; boardId?: string }) => {
+    const ref = await host.desktop.getHandoffReferenceImage(input.handoffId, input.boardId)
+    if (!ref) return null
+    return {
+      name: `${ref.board.name || "reference"}.png`,
+      mimeType: "image/png",
+      dataBase64: ref.base64,
+      dataUrl: ref.dataUrl,
+    }
+  })
   ipcMain.handle("maker:decide-save-approval", (_event, input: { approvalRequestId: string; decision: "approve" | "approve-session" | "reject" | "revoke" }) =>
     host.desktop.decideSaveApproval(input.approvalRequestId, input.decision),
   )
@@ -195,14 +443,20 @@ function registerIpc(
     host.desktop.setProjectAutoSave(input.projectPath, input.enabled),
   )
   ipcMain.handle("maker:get-mcp-clients", () => inspectMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }))
-  ipcMain.handle("maker:install-mcp-client", (_event, clientId: McpClientId) =>
-    installMcpClientConfig(clientId, { mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
+  ipcMain.handle("maker:install-mcp-client", (_event, clientId: McpClientId, options?: McpInstallOptions) =>
+    installMcpClientConfig(clientId, { mcpEndpoint: `${host.origin}/mcp`, token: host.token }, options),
   )
   ipcMain.handle("maker:uninstall-mcp-client", (_event, clientId: McpClientId) =>
     uninstallMcpClientConfig(clientId, { mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
   )
   ipcMain.handle("maker:sync-mcp-clients", () =>
     syncConfiguredMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
+  )
+  ipcMain.handle("maker:setup-detected-mcp-clients", (_event, options?: McpInstallOptions) =>
+    setupDetectedMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }, options),
+  )
+  ipcMain.handle("maker:verify-mcp-endpoint", () =>
+    verifyMcpEndpoint({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }),
   )
   ipcMain.handle("maker:get-agent-skills", () => inspectAgentSkills())
   ipcMain.handle("maker:install-agent-skill", (_event, targetId: AgentSkillTargetId) => installAgentSkill(targetId))
@@ -230,6 +484,88 @@ function registerIpc(
     })
   })
 
+  const resolveImageGenRuntimeConfig = (
+    clientConfig: DesktopImageGenClientConfig | null | undefined,
+    fallbackChatProvider?: AgentProviderId,
+    apiKeyOverride?: string,
+  ): ImageGenRuntimeConfig | null => {
+    if (!clientConfig?.enabled) return null
+    const preset = getImageGenProviderPreset(clientConfig.provider)
+    let resolvedKey = apiKeyOverride?.trim() || ""
+    if (!resolvedKey && clientConfig.reuseChatApiKey) {
+      const chatProvider = clientConfig.reuseFromChatProvider
+        ?? fallbackChatProvider
+        ?? preset.linkedChatProviders[0]
+      if (chatProvider) {
+        resolvedKey = secretStore.get(`byok.${chatProvider}.apiKey`) ?? ""
+      }
+    }
+    if (!resolvedKey) {
+      resolvedKey = secretStore.get(`imageGen.${clientConfig.provider}.apiKey`) ?? ""
+    }
+    return {
+      enabled: true,
+      provider: clientConfig.provider,
+      model: clientConfig.model.trim() || preset.defaultModel,
+      apiKey: resolvedKey,
+      baseUrl: clientConfig.baseUrl?.trim() || undefined,
+      maxImagesPerTurn: clientConfig.maxImagesPerTurn,
+    }
+  }
+
+  ipcMain.handle("maker:test-image-gen-connection", async (_event, input: DesktopTestImageGenConnectionInput) => {
+    const runtimeCfg = resolveImageGenRuntimeConfig(
+      {
+        enabled: true,
+        provider: input.provider,
+        model: input.model,
+        baseUrl: input.baseUrl,
+        reuseChatApiKey: input.reuseChatApiKey,
+        reuseFromChatProvider: input.reuseFromChatProvider,
+      },
+      input.reuseFromChatProvider,
+      input.apiKeyOverride,
+    )
+    if (!runtimeCfg) {
+      return { ok: false as const, latencyMs: 0, error: "图像生成配置无效。" }
+    }
+    return await host.desktop.testImageGenConnection(runtimeCfg)
+  })
+  ipcMain.handle("maker:sync-image-gen-config", (_event, config: DesktopImageGenClientConfig | null) => {
+    const runtimeCfg = resolveImageGenRuntimeConfig(config, config?.reuseFromChatProvider)
+    return host.desktop.setHostImageGenConfig(runtimeCfg)
+  })
+  ipcMain.handle("maker:chat-resolve-asset-approval", (_event, input: { approvalRequestId: string; decision: AgentAssetApprovalDecision }) =>
+    host.desktop.agent.resolveAssetApproval(input.approvalRequestId, input.decision),
+  )
+  ipcMain.handle("maker:chat-regenerate-pending-asset", (_event, input: { approvalRequestId: string; assetId: string; prompt: string }) =>
+    host.desktop.agent.regeneratePendingAsset(input),
+  )
+  ipcMain.handle("maker:find-generated-asset-by-resource", (_event, input: { packageId: string; resourceId: string }) =>
+    host.desktop.findGeneratedAssetByResource(input.packageId, input.resourceId),
+  )
+  ipcMain.handle("maker:regenerate-generated-resource", async (_event, input: DesktopRegenerateResourceInput) => {
+    const runtimeCfg = resolveImageGenRuntimeConfig(input.imageGen, input.imageGen.reuseFromChatProvider)
+    if (!runtimeCfg) {
+      return {
+        ok: false as const,
+        error: { code: "image_gen_disabled", message: "请先在「设置 → 图像生成」中启用并配置 AI 生图模型。" },
+      }
+    }
+    return await host.desktop.regenerateGeneratedResource({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      expectedRevision: input.expectedRevision,
+      packageId: input.packageId,
+      resourceId: input.resourceId,
+      prompt: input.prompt,
+      transparent: input.transparent,
+      scale9: input.scale9,
+      category: input.category,
+      config: runtimeCfg,
+    })
+  })
+
   ipcMain.handle("maker:capture-artboards", (_event, input) => host.desktop.captureArtboards(input))
   ipcMain.handle("maker:chat-list-threads", (_event, projectPath: string) => host.desktop.agent.listThreads(projectPath))
   ipcMain.handle("maker:chat-get-thread", (_event, input: { projectPath: string; threadId: string }) =>
@@ -253,6 +589,8 @@ function registerIpc(
     }
 
     if (isExternalCliEngineId(input.engine)) {
+      const syncedImageGen = resolveImageGenRuntimeConfig(input.imageGen, input.provider)
+      host.desktop.setHostImageGenConfig(syncedImageGen)
       return await host.desktop.runExternalCliTurn(
         input.engine,
         {
@@ -264,6 +602,7 @@ function registerIpc(
           packages: input.packages,
           prompt: input.prompt,
           contextRef: input.contextRef,
+          handoffRef: input.handoffRef,
           attachments: input.attachments,
           cliExecutable: input.cliExecutable,
           cliModel: input.cliModel,
@@ -274,6 +613,7 @@ function registerIpc(
             baseUrl: input.baseUrl,
             visionEnabled: input.visionEnabled,
           },
+          imageGenConfig: syncedImageGen ? { ...syncedImageGen, apiKey: "" } : null,
         },
         emit,
       )
@@ -284,6 +624,7 @@ function registerIpc(
     if (preset.requiresApiKey && !apiKey) {
       throw new Error(`尚未配置 ${preset.name} 的 API Key，请先点击右上角「模型设置」填入密钥。`)
     }
+    const imageGenConfig = resolveImageGenRuntimeConfig(input.imageGen, input.provider)
     return await host.desktop.agent.runTurn(
       {
         threadId: input.threadId,
@@ -294,6 +635,7 @@ function registerIpc(
         packages: input.packages,
         prompt: input.prompt,
         contextRef: input.contextRef,
+        handoffRef: input.handoffRef,
         attachments: input.attachments,
         modelConfig: {
           provider: input.provider,
@@ -302,6 +644,8 @@ function registerIpc(
           baseUrl: input.baseUrl,
           visionEnabled: input.visionEnabled,
         },
+        imageGenConfig,
+        assetInsertMode: input.assetInsertMode,
       },
       emit,
     )
@@ -429,7 +773,7 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
 
 async function bootstrap() {
   if (!singleInstance) return
-  Menu.setApplicationMenu(null)
+  configureApplicationMenu()
 
   const dataDir = path.resolve(process.env.FAIRYGUI_MAKER_DATA_DIR ?? path.join(app.getPath("userData"), "maker-data"))
   const webDist = await resolveWebDist()
@@ -461,12 +805,53 @@ async function bootstrap() {
     dataDir,
     webDist,
     desktopMode: true,
+    checkLinkedMcpClient: async (clientId) => {
+      if (!activeHost) return null
+      const clients = await inspectMcpClients({ mcpEndpoint: `${activeHost.origin}/mcp`, token: activeHost.token })
+      const matched = clients.find((item) => item.id === clientId)
+      return matched
+        ? {
+          configured: matched.configured,
+          endpointMatches: matched.endpointMatches,
+          tokenMatches: matched.tokenMatches,
+          configMatches: matched.configMatches,
+          configIssue: matched.configIssue,
+          configPath: matched.configPath,
+        }
+        : null
+    },
+    syncLinkedMcpClient: async (clientId) => {
+      if (!activeHost) return { ok: false, error: "Maker Host 尚未就绪" }
+      const res = await installMcpClientConfig(
+        clientId,
+        { mcpEndpoint: `${activeHost.origin}/mcp`, token: activeHost.token },
+        { includeSkill: true },
+      )
+      return res.ok ? { ok: true, message: res.message } : { ok: false, error: res.error }
+    },
+    resolveDesignPluginSecrets: (keys) => {
+      const resolved: Record<string, string> = {}
+      for (const key of keys) {
+        if (!key.startsWith("plugin.")) continue
+        try {
+          const val = secretStore.get(key)
+          if (val) resolved[key] = val
+        } catch {
+          // Ignore unavailable OS credential storage.
+        }
+      }
+      return resolved
+    },
     headless: {
       launchBrowser: createElectronHeadlessLauncher(),
     },
   })
   activeHost = host
   registerIpc(host, dataDir, secretStore, tokenPersistent)
+  // Silently keep already-configured external MCP clients aligned with the current port, token, and latest tool rules.
+  if (!SMOKE_MODE) {
+    void syncConfiguredMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }).catch(() => undefined)
+  }
   mainWindow = await createMainWindow(host.origin, host.token)
 
   if (SMOKE_MODE) {
@@ -506,6 +891,17 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     void shutdown().finally(() => app.quit())
+  }
+})
+
+app.on("activate", () => {
+  if (process.platform !== "darwin" || SMOKE_MODE || quitting || !activeHost) return
+  if (BrowserWindow.getAllWindows().length === 0 && !mainWindow) {
+    void createMainWindow(activeHost.origin, activeHost.token).then((win) => {
+      mainWindow = win
+    }).catch((error) => {
+      console.error("Failed to recreate main window on macOS activate:", error)
+    })
   }
 })
 

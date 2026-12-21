@@ -8,6 +8,8 @@ import {
   Cpu,
   ExternalLink,
   FolderOpen,
+  FolderPlus,
+  ImagePlus,
   Info,
   KeyRound,
   PackageCheck,
@@ -27,31 +29,44 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { getDesktopApi } from "@/lib/desktop-bridge"
 import {
   AGENT_PROVIDER_PRESETS,
   EXTERNAL_CLI_CATALOG,
+  IMAGE_GEN_PROVIDER_PRESETS,
   getAgentProviderPreset,
   getExternalCliMeta,
+  getImageGenProviderPreset,
   isAgentProviderId,
   isExternalCliEngineId,
+  isImageGenProviderId,
   type AgentProviderId,
   type AgentSkillTargetId,
+  type AssetInsertMode,
   type ExternalCliEngineId,
+  type ImageGenProviderId,
   type McpClientCategory,
 } from "../../agent-catalog"
 import type {
   AgentSkillTargetStatus,
   DesktopAgentEngineChoice,
+  DesktopImageGenClientConfig,
   McpClientId,
   McpClientStatus,
+  McpEndpointVerifyResult,
   SliceTransferFile,
 } from "../../desktop/ipc-contract"
+import type { DesignPluginPublicInfo } from "../../design-plugins/registry"
 import type { UpdateCheckResult } from "../../desktop/updater"
 import type { AgentConnectionTestResult } from "../../server/agent-runner"
-import type { DesktopProjectSummary } from "../../server/desktop-projects"
+import type {
+  CreateProjectEngineTarget,
+  DesktopProjectSummary,
+} from "../../server/desktop-projects"
 import type { ExternalCliEngineStatus } from "../../server/external-cli-engine"
 import type { GameExportResult, GameExportTarget } from "../../server/export-game"
+import type { ImageConnectionTestResult } from "../../server/image-providers"
 import type { ProjectUiSpec } from "../../server/project-spec"
 import type { SliceImportApplyResult, SliceImportPreviewResult } from "../../server/slice-import"
 
@@ -136,6 +151,8 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
   const [expandedSnippetId, setExpandedSnippetId] = useState<string>("")
   const [statusMessage, setStatusMessage] = useState("")
   const [copiedId, setCopiedId] = useState<string>("")
+  const [includeSkillOnInstall, setIncludeSkillOnInstall] = useState(true)
+  const [verifyResult, setVerifyResult] = useState<McpEndpointVerifyResult | null>(null)
 
   const refresh = async () => {
     if (!desktop) return
@@ -150,15 +167,29 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
   }
 
   useEffect(() => {
-    if (open) void refresh()
+    if (open) {
+      setVerifyResult(null)
+      void refresh()
+    }
   }, [open])
 
+  const skillById = useMemo(
+    () => Object.fromEntries(skills.map((item) => [item.id, item])) as Partial<Record<AgentSkillTargetId, AgentSkillTargetStatus>>,
+    [skills],
+  )
+
+  const isClientReady = (c: McpClientStatus) => c.configured && c.endpointMatches && c.tokenMatches && c.configMatches
+
   const staleConfiguredCount = useMemo(
-    () => clients.filter((c) => c.configured && (!c.endpointMatches || !c.tokenMatches)).length,
+    () => clients.filter((c) => c.configured && !isClientReady(c)).length,
+    [clients],
+  )
+  const detectedActionableCount = useMemo(
+    () => clients.filter((c) => c.detected && !isClientReady(c)).length,
     [clients],
   )
   const readyConfiguredCount = useMemo(
-    () => clients.filter((c) => c.configured && c.endpointMatches && c.tokenMatches).length,
+    () => clients.filter((c) => isClientReady(c)).length,
     [clients],
   )
 
@@ -175,7 +206,7 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
     setBusyKey(`install:${clientId}`)
     setStatusMessage("")
     try {
-      const result = await desktop.installMcpClient(clientId)
+      const result = await desktop.installMcpClient(clientId, { includeSkill: includeSkillOnInstall })
       setStatusMessage(result.ok ? result.message : `写入失败：${result.error}`)
       await refresh()
     } finally {
@@ -204,6 +235,33 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
       const result = await desktop.syncMcpClients()
       setStatusMessage(result.message)
       await refresh()
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const setupAllDetected = async () => {
+    if (!desktop) return
+    setBusyKey("setup-detected")
+    setStatusMessage("")
+    try {
+      const result = await desktop.setupDetectedMcpClients({ includeSkill: includeSkillOnInstall })
+      setStatusMessage(result.message)
+      await refresh()
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const verifyEndpoint = async () => {
+    if (!desktop) return
+    setBusyKey("verify")
+    setVerifyResult(null)
+    try {
+      const result = await desktop.verifyMcpEndpoint()
+      setVerifyResult(result)
+    } catch (error) {
+      setVerifyResult({ ok: false, latencyMs: 0, error: error instanceof Error ? error.message : String(error) })
     } finally {
       setBusyKey(null)
     }
@@ -262,13 +320,21 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                 <code className="font-mono text-foreground">{hostInfo.mcpEndpoint}</code>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busyKey !== null} onClick={() => void verifyEndpoint()}>
+                  {busyKey === "verify" ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
+                  {busyKey === "verify" ? "自检中…" : "测试连通"}
+                </Button>
                 <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyText("endpoint", hostInfo.mcpEndpoint, "MCP Endpoint 已复制。")}>
                   {copiedId === "endpoint" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}复制地址
                 </Button>
                 <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyText("bearer", `Bearer ${hostInfo.token}`, "Authorization Bearer 请求头值已复制。")}>
-                  {copiedId === "bearer" ? <Check className="size-3.5" /> : <KeyRound className="size-3.5" />}复制 Bearer 令牌
+                  {copiedId === "bearer" ? <Check className="size-3.5" /> : <KeyRound className="size-3.5" />}复制令牌
                 </Button>
-                {staleConfiguredCount > 0 ? (
+                {detectedActionableCount > 0 ? (
+                  <Button type="button" size="sm" className="h-7 px-2.5 text-xs" disabled={busyKey !== null} onClick={() => void setupAllDetected()}>
+                    <Sparkles className="size-3" />一键接入已检测 ({detectedActionableCount})
+                  </Button>
+                ) : staleConfiguredCount > 0 ? (
                   <Button type="button" size="sm" className="h-7 px-2.5 text-xs" disabled={busyKey !== null} onClick={() => void syncAll()}>
                     <RefreshCw className={`size-3 ${busyKey === "sync-all" ? "animate-spin" : ""}`} />一键同步 {staleConfiguredCount} 个过期配置
                   </Button>
@@ -279,13 +345,21 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
               <span className="inline-flex items-center gap-1">
                 <ShieldCheck className={`size-3.5 ${hostInfo.tokenPersistent ? "text-emerald-400" : "text-amber-400"}`} aria-hidden="true" />
                 {hostInfo.tokenPersistent
-                  ? "令牌已加密持久化，重启桌面端后已接入的外部 Agent 无需重配。"
+                  ? "令牌已加密持久化，桌面端启动时也会自动同步已配置客户端的最新端口与工具规则。"
                   : "当前为临时会话令牌，重启桌面端后需点击同步更新外部客户端。"}
               </span>
               {readyConfiguredCount > 0 ? (
                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">已就绪 {readyConfiguredCount} 个客户端</Badge>
               ) : null}
             </div>
+            {verifyResult ? (
+              <div
+                role="status"
+                className={`rounded-md border px-2.5 py-1.5 text-[11px] ${verifyResult.ok && verifyResult.applyTransactionAvailable && verifyResult.textMirrorActive ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-amber-500/40 bg-amber-500/10 text-amber-200"}`}
+              >
+                {verifyResult.ok ? verifyResult.summary : `MCP 端点自检失败：${verifyResult.error}`}
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -327,10 +401,26 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
 
         {tab === "clients" ? (
           <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-1.5 text-[11px] text-muted-foreground">
+              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={includeSkillOnInstall}
+                  onChange={(event) => setIncludeSkillOnInstall(event.target.checked)}
+                />
+                <span>写入 MCP 配置时自动同步 <code className="font-mono text-foreground">use-fairygui-maker</code> Skill（免去切页重复安装）</span>
+              </label>
+            </div>
             {sortedClients.map((client) => {
-              const isReady = client.configured && client.endpointMatches && client.tokenMatches
-              const needsSync = client.configured && (!client.endpointMatches || !client.tokenMatches)
+              const isReady = isClientReady(client)
+              const needsSync = client.configured && !isReady
               const expanded = expandedSnippetId === client.id
+              const pairedSkill = client.pairedSkillTargetId ? skillById[client.pairedSkillTargetId] : undefined
+              const syncReasonLabel = !client.endpointMatches
+                ? "端口需同步"
+                : !client.tokenMatches
+                  ? "令牌需同步"
+                  : "配置需更新"
               return (
                 <div key={client.id} className="rounded-lg border p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -343,7 +433,15 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                         <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">已连接就绪</Badge>
                       ) : needsSync ? (
                         <Badge variant="outline" className="h-4 border-amber-500/50 bg-amber-500/15 px-1.5 text-[10px] text-amber-300">
-                          {!client.endpointMatches ? "端口需同步" : "令牌需同步"}
+                          {syncReasonLabel}
+                        </Badge>
+                      ) : null}
+                      {pairedSkill ? (
+                        <Badge
+                          variant="outline"
+                          className={`h-4 px-1.5 text-[10px] ${pairedSkill.upToDate ? "border-emerald-500/35 text-emerald-300/90" : "text-muted-foreground"}`}
+                        >
+                          {pairedSkill.upToDate ? "Skill 最新" : pairedSkill.installed ? "Skill 待更新" : "未装 Skill"}
                         </Badge>
                       ) : null}
                     </div>
@@ -361,7 +459,7 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                         {copiedId === client.id ? <Check className="size-3" /> : <Copy className="size-3" />}复制
                       </Button>
                       <Button type="button" size="sm" className="h-7 px-2.5 text-xs" onClick={() => void install(client.id)} disabled={busyKey !== null}>
-                        {busyKey === `install:${client.id}` ? "写入中…" : isReady ? "重新写入" : client.configured ? "同步更新" : "一键写入"}
+                        {busyKey === `install:${client.id}` ? "写入中…" : isReady ? "重新写入" : client.configured ? "同步更新" : includeSkillOnInstall && client.pairedSkillTargetId ? "一键接入" : "一键写入"}
                       </Button>
                       {client.configured ? (
                         <Button
@@ -383,6 +481,12 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                     <span className="truncate font-mono">{client.configPath}</span>
                     <span className="shrink-0 opacity-80">{client.transportNote}</span>
                   </div>
+                  {client.configIssue ? (
+                    <p className="mt-1.5 flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+                      <TriangleAlert className="size-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                      <span>{client.configIssue}</span>
+                    </p>
+                  ) : null}
                   {expanded ? (
                     <pre className="mt-2 overflow-x-auto rounded-md bg-muted/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">{client.previewSnippet}</pre>
                   ) : null}
@@ -738,6 +842,97 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
 }
 
 const BYOK_PREFS_KEY = "fairygui-maker.desktop.byok.v1"
+const IMAGE_GEN_PREFS_KEY = "fairygui-maker.desktop.image-gen.v1"
+
+export type ImageGenProviderProfile = {
+  model: string
+  baseUrl: string
+  reuseChatApiKey: boolean
+  reuseFromChatProvider?: AgentProviderId
+}
+
+export type ImageGenPreferences = {
+  enabled: boolean
+  provider: ImageGenProviderId
+  assetInsertMode: AssetInsertMode
+  maxImagesPerTurn: number
+  profiles: Partial<Record<ImageGenProviderId, ImageGenProviderProfile>>
+}
+
+export function loadImageGenPreferences(): ImageGenPreferences {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(IMAGE_GEN_PREFS_KEY) ?? "null")
+    if (parsed && typeof parsed === "object") {
+      const provider: ImageGenProviderId = isImageGenProviderId(parsed.provider) ? parsed.provider : "openai"
+      const assetInsertMode: AssetInsertMode = parsed.assetInsertMode === "confirm" ? "confirm" : "auto"
+      const maxImagesRaw = Number(parsed.maxImagesPerTurn)
+      const maxImagesPerTurn = Number.isFinite(maxImagesRaw) ? Math.max(1, Math.min(12, Math.round(maxImagesRaw))) : 6
+      const profiles = (parsed.profiles && typeof parsed.profiles === "object")
+        ? (parsed.profiles as Partial<Record<ImageGenProviderId, ImageGenProviderProfile>>)
+        : {}
+      return {
+        enabled: parsed.enabled === true,
+        provider,
+        assetInsertMode,
+        maxImagesPerTurn,
+        profiles,
+      }
+    }
+  } catch {
+    // Ignore malformed preferences.
+  }
+  return {
+    enabled: false,
+    provider: "openai",
+    assetInsertMode: "auto",
+    maxImagesPerTurn: 6,
+    profiles: {},
+  }
+}
+
+export const IMAGE_GEN_PREFS_EVENT = "fairygui-maker:image-gen-prefs-changed"
+
+export function saveImageGenPreferences(next: ImageGenPreferences): void {
+  localStorage.setItem(IMAGE_GEN_PREFS_KEY, JSON.stringify(next))
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(IMAGE_GEN_PREFS_EVENT))
+  }
+}
+
+export function resolveImageGenProfile(
+  prefs: ImageGenPreferences,
+  provider: ImageGenProviderId = prefs.provider,
+): ImageGenProviderProfile {
+  const preset = getImageGenProviderPreset(provider)
+  const stored = prefs.profiles[provider]
+  return {
+    model: stored?.model ?? preset.defaultModel,
+    baseUrl: stored?.baseUrl ?? preset.defaultBaseUrl,
+    reuseChatApiKey: stored?.reuseChatApiKey ?? (preset.linkedChatProviders.length > 0),
+    reuseFromChatProvider: stored?.reuseFromChatProvider ?? preset.linkedChatProviders[0],
+  }
+}
+
+export function toDesktopImageGenClientConfig(
+  prefs: ImageGenPreferences,
+  byokPrefs?: ByokPreferences,
+): DesktopImageGenClientConfig | null {
+  if (!prefs.enabled) return null
+  const profile = resolveImageGenProfile(prefs, prefs.provider)
+  const preset = getImageGenProviderPreset(prefs.provider)
+  const fallbackChatProvider = byokPrefs && preset.linkedChatProviders.includes(byokPrefs.provider)
+    ? byokPrefs.provider
+    : preset.linkedChatProviders[0]
+  return {
+    enabled: true,
+    provider: prefs.provider,
+    model: profile.model.trim() || preset.defaultModel,
+    baseUrl: profile.baseUrl.trim() || undefined,
+    reuseChatApiKey: profile.reuseChatApiKey,
+    reuseFromChatProvider: profile.reuseFromChatProvider ?? fallbackChatProvider,
+    maxImagesPerTurn: prefs.maxImagesPerTurn,
+  }
+}
 
 export type ProviderProfile = {
   model: string
@@ -798,7 +993,7 @@ export function loadByokPreferences(): ByokPreferences {
   }
 }
 
-type SettingsTabId = "cloud" | "local" | "cli" | "about"
+type SettingsTabId = "cloud" | "local" | "cli" | "image-gen" | "plugins" | "about"
 
 const CLOUD_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category !== "local")
 const LOCAL_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category === "local")
@@ -827,8 +1022,15 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [cloudQuery, setCloudQuery] = useState("")
   const [apiKeyDraft, setApiKeyDraft] = useState("")
   const [savedKeys, setSavedKeys] = useState<Partial<Record<AgentProviderId, boolean>>>({})
+  const [imagePrefs, setImagePrefs] = useState<ImageGenPreferences>(loadImageGenPreferences)
+  const [imageApiKeyDraft, setImageApiKeyDraft] = useState("")
+  const [savedImageKeys, setSavedImageKeys] = useState<Partial<Record<ImageGenProviderId, boolean>>>({})
+  const [testingImageConn, setTestingImageConn] = useState(false)
+  const [imageTestResult, setImageTestResult] = useState<ImageConnectionTestResult | null>(null)
   const [status, setStatus] = useState("")
   const [externalClis, setExternalClis] = useState<ExternalCliEngineStatus[]>([])
+  const [mcpClients, setMcpClients] = useState<McpClientStatus[]>([])
+  const [syncingLinkedMcp, setSyncingLinkedMcp] = useState(false)
   const [detectingClis, setDetectingClis] = useState(false)
   const [testingConn, setTestingConn] = useState(false)
   const [testResult, setTestResult] = useState<AgentConnectionTestResult | null>(null)
@@ -838,6 +1040,12 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [appVersion, setAppVersion] = useState("")
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
+  const [designPlugins, setDesignPlugins] = useState<DesignPluginPublicInfo[]>([])
+  const [hasFigmaPat, setHasFigmaPat] = useState(false)
+  const [figmaPatDraft, setFigmaPatDraft] = useState("")
+  const [savingFigmaPat, setSavingFigmaPat] = useState(false)
+  const [pendingUninstallPlugin, setPendingUninstallPlugin] = useState<DesignPluginPublicInfo | null>(null)
+  const [uninstallingPlugin, setUninstallingPlugin] = useState(false)
 
   const selectedProvider: AgentProviderId = activeTab === "local" ? editingLocalProvider : editingCloudProvider
   const selectedPreset = getAgentProviderPreset(selectedProvider)
@@ -877,6 +1085,9 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const selectedCliMeta = getExternalCliMeta(editingCliId)
   const selectedCliProfile = prefs.cliProfiles[editingCliId] ?? { command: "", model: "" }
   const selectedCliStatus = externalClis.find((c) => c.id === editingCliId)
+  const linkedMcpStatus = selectedCliMeta.linkedMcpClientId
+    ? mcpClients.find((c) => c.id === selectedCliMeta.linkedMcpClientId)
+    : undefined
 
   const isViewingActiveTarget = (
     (activeTab === "cloud" && prefs.engine === "builtin-api" && prefs.provider === editingCloudProvider)
@@ -893,6 +1104,13 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       ] as const),
     )
     setSavedKeys(Object.fromEntries(entries))
+    const imageEntries = await Promise.all(
+      IMAGE_GEN_PROVIDER_PRESETS.map(async (preset) => [
+        preset.id,
+        await desktop.getSecretStatus(`imageGen.${preset.id}.apiKey`).catch(() => false),
+      ] as const),
+    )
+    setSavedImageKeys(Object.fromEntries(imageEntries))
   }
 
   const refreshExternalClis = async (profiles?: Partial<Record<ExternalCliEngineId, ExternalCliProfile>>) => {
@@ -918,6 +1136,9 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     if (!open || !desktop) return
     const loaded = loadByokPreferences()
     setPrefs(loaded)
+    setImagePrefs(loadImageGenPreferences())
+    setImageApiKeyDraft("")
+    setImageTestResult(null)
     const nextTab = tabForPreferences(loaded)
     setActiveTab(nextTab)
     if (getAgentProviderPreset(loaded.provider).category === "local") {
@@ -932,7 +1153,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     setApiKeyDraft("")
     setTestResult(null)
     setProbeError("")
+    setFigmaPatDraft("")
     void refreshSavedKeyStatuses()
+    void desktop.listDesignPlugins().then(setDesignPlugins).catch(() => setDesignPlugins([]))
+    void desktop.getSecretStatus("plugin.figma.pat").then(setHasFigmaPat).catch(() => setHasFigmaPat(false))
+    void desktop.getMcpClients().then(setMcpClients).catch(() => setMcpClients([]))
     void refreshExternalClis(loaded.cliProfiles)
     void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
   }, [open, desktop])
@@ -994,6 +1219,9 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
       setPrefs(nextPrefs)
       localStorage.setItem(BYOK_PREFS_KEY, JSON.stringify(nextPrefs))
+      if (desktop) {
+        void desktop.syncImageGenConfig(toDesktopImageGenClientConfig(loadImageGenPreferences(), nextPrefs))
+      }
       setStatus(
         activateCurrent
           ? `已保存并启用「${selectedPreset.name}」${form.model ? `（${form.model}）` : ""}。`
@@ -1015,6 +1243,75 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           ? `已切换协作引擎为 ${selectedCliMeta.name}。`
           : `已保存 ${selectedCliMeta.name} 的路径与模型覆写配置。`,
       )
+      return
+    }
+
+    if (activeTab === "image-gen") {
+      const imgProvider = imagePrefs.provider
+      const imgProfile = resolveImageGenProfile(imagePrefs, imgProvider)
+      const nextImgPrefs: ImageGenPreferences = {
+        ...imagePrefs,
+        profiles: {
+          ...imagePrefs.profiles,
+          [imgProvider]: imgProfile,
+        },
+      }
+      if (desktop && imageApiKeyDraft.trim()) {
+        try {
+          await desktop.setSecret(`imageGen.${imgProvider}.apiKey`, imageApiKeyDraft.trim())
+          setSavedImageKeys((prev) => ({ ...prev, [imgProvider]: true }))
+          setImageApiKeyDraft("")
+        } catch (err) {
+          setStatus(err instanceof Error ? err.message : "生图 API Key 加密保存失败。")
+          return
+        }
+      }
+      setImagePrefs(nextImgPrefs)
+      saveImageGenPreferences(nextImgPrefs)
+      if (desktop) {
+        void desktop.syncImageGenConfig(toDesktopImageGenClientConfig(nextImgPrefs, prefs))
+      }
+      const imgPreset = getImageGenProviderPreset(imgProvider)
+      setStatus(
+        nextImgPrefs.enabled
+          ? `已保存并启用图像生成（${imgPreset.shortName} · ${imgProfile.model || imgPreset.defaultModel} · ${nextImgPrefs.assetInsertMode === "confirm" ? "先选再入" : "自动入包"}）。`
+          : "已保存图像生成配置（当前为关闭状态，SVG 矢量切图仍可免配置使用）。",
+      )
+    }
+  }
+
+  const updateImageProfile = (providerId: ImageGenProviderId, patch: Partial<ImageGenProviderProfile>) => {
+    setImagePrefs((prev) => {
+      const base = resolveImageGenProfile(prev, providerId)
+      return {
+        ...prev,
+        profiles: {
+          ...prev.profiles,
+          [providerId]: { ...base, ...patch },
+        },
+      }
+    })
+  }
+
+  const testImageConnection = async () => {
+    if (!desktop) return
+    const imgProfile = resolveImageGenProfile(imagePrefs, imagePrefs.provider)
+    setTestingImageConn(true)
+    setImageTestResult(null)
+    try {
+      const res = await desktop.testImageGenConnection({
+        provider: imagePrefs.provider,
+        model: imgProfile.model.trim() || getImageGenProviderPreset(imagePrefs.provider).defaultModel,
+        baseUrl: imgProfile.baseUrl.trim() || undefined,
+        reuseChatApiKey: imgProfile.reuseChatApiKey,
+        reuseFromChatProvider: imgProfile.reuseFromChatProvider,
+        apiKeyOverride: imageApiKeyDraft.trim() || undefined,
+      })
+      setImageTestResult(res)
+    } catch (err) {
+      setImageTestResult({ ok: false, latencyMs: 0, error: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setTestingImageConn(false)
     }
   }
 
@@ -1074,6 +1371,20 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     await desktop.deleteSecret(secretKeyName)
     setSavedKeys((prev) => ({ ...prev, [selectedProvider]: false }))
     setStatus(`已清除 ${selectedPreset.name} 的加密 API Key。`)
+  }
+
+  const syncLinkedMcp = async (clientId: McpClientId) => {
+    if (!desktop) return
+    setSyncingLinkedMcp(true)
+    setStatus("")
+    try {
+      const res = await desktop.installMcpClient(clientId, { includeSkill: true })
+      setStatus(res.ok ? res.message : `同步失败：${res.error}`)
+      const list = await desktop.getMcpClients().catch(() => [])
+      setMcpClients(list)
+    } finally {
+      setSyncingLinkedMcp(false)
+    }
   }
 
   const checkUpdates = async () => {
@@ -1146,12 +1457,14 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           )}
         </div>
 
-        {/* 4-Category Navigation Tabs */}
-        <div role="tablist" aria-label="设置分类" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/25 p-1 sm:grid-cols-4">
+        {/* 6-Category Navigation Tabs */}
+        <div role="tablist" aria-label="设置分类" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/25 p-1 sm:grid-cols-6">
           {([
             { id: "cloud", label: "云端 API", count: CLOUD_PROVIDERS.length, Icon: Cloud },
             { id: "local", label: "本地模型", count: LOCAL_PROVIDERS.length, Icon: Cpu },
             { id: "cli", label: "本机 CLI", count: EXTERNAL_CLI_CATALOG.length, Icon: Terminal },
+            { id: "image-gen", label: "图像生成", count: imagePrefs.enabled ? 1 : 0, Icon: ImagePlus },
+            { id: "plugins", label: "设计源插件", count: designPlugins.length, Icon: Plug },
             { id: "about", label: "应用与更新", count: null, Icon: Info },
           ] as const).map(({ id, label, count, Icon }) => {
             const selected = activeTab === id
@@ -1553,12 +1866,48 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                     当前 PATH 中未检测到 `{selectedCliStatus?.command ?? selectedCliMeta.defaultCommand}`，请先安装对应 CLI 或在下方指定可执行路径。
                   </p>
                 )}
-                {!selectedCliMeta.supportsDynamicMcp ? (
-                  <p className="mt-1 text-[11px] opacity-85">
-                    提示：请先在顶栏「外部 MCP」中点击一键写入 {selectedCliMeta.shortName.replace(" CLI", "")} 配置，此引擎将自动复用。
-                  </p>
-                ) : null}
               </div>
+
+              {!selectedCliMeta.supportsDynamicMcp && selectedCliMeta.linkedMcpClientId ? (() => {
+                const linkedId = selectedCliMeta.linkedMcpClientId as McpClientId
+                const mcpReady = Boolean(linkedMcpStatus?.configured && linkedMcpStatus.endpointMatches && linkedMcpStatus.tokenMatches && linkedMcpStatus.configMatches)
+                return (
+                  <div className={`rounded-md border px-3 py-2 text-xs ${mcpReady ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-amber-500/40 bg-amber-500/10 text-amber-200"}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {mcpReady
+                            ? `关联 MCP 配置已同步（${linkedMcpStatus?.name ?? linkedId}）`
+                            : !linkedMcpStatus?.configured
+                              ? `尚未写入 ${linkedMcpStatus?.name ?? linkedId} MCP 配置`
+                              : !linkedMcpStatus.endpointMatches
+                                ? "关联 MCP 端口已变动，需同步"
+                                : !linkedMcpStatus.tokenMatches
+                                  ? "关联 MCP 令牌已变动，需同步"
+                                  : "关联 MCP 工具规则已更新，需同步"}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] opacity-85">
+                          {linkedMcpStatus?.configIssue
+                            ?? (mcpReady
+                              ? "发送对话前若端口、令牌或工具配置有变动也会自动同步。"
+                              : "点击右侧即可一键写入 MCP 配置并同步 Skill（发起对话时也会自动补齐）。")}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={mcpReady ? "outline" : "default"}
+                        className="h-7 shrink-0 px-2.5 text-xs"
+                        disabled={syncingLinkedMcp}
+                        onClick={() => void syncLinkedMcp(linkedId)}
+                      >
+                        <RefreshCw className={`size-3 ${syncingLinkedMcp ? "animate-spin" : ""}`} />
+                        {syncingLinkedMcp ? "同步中…" : mcpReady ? "重新同步" : "一键写入 MCP + Skill"}
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })() : null}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1">
@@ -1582,8 +1931,408 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               </div>
             </div>
           </div>
+        ) : activeTab === "image-gen" ? (() => {
+          const activeImgPreset = getImageGenProviderPreset(imagePrefs.provider)
+          const activeImgProfile = resolveImageGenProfile(imagePrefs, imagePrefs.provider)
+          const linkedChatProvider = activeImgProfile.reuseFromChatProvider ?? activeImgPreset.linkedChatProviders[0]
+          const linkedChatHasKey = linkedChatProvider ? Boolean(savedKeys[linkedChatProvider]) : false
+          const hasDedicatedKey = Boolean(savedImageKeys[imagePrefs.provider])
+          return (
+            <div className="space-y-3 rounded-lg border bg-muted/10 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card/80 p-3">
+                <div>
+                  <p className="font-semibold">AI 位图素材生成（Banner / 头图 / 拟物图标）</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    几何底板、按钮与扁平图标由内置 SVG 光栅化免密钥生成；开启本项后 Agent 可额外调用 AI 位图模型补齐氛围图与道具图标。
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={imagePrefs.enabled}
+                    onChange={(event) => setImagePrefs((prev) => ({ ...prev, enabled: event.target.checked }))}
+                  />
+                  <span>{imagePrefs.enabled ? "已启用" : "未启用"}</span>
+                </label>
+              </div>
+
+              {/* Provider Selector */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {IMAGE_GEN_PROVIDER_PRESETS.map((preset) => {
+                  const selected = imagePrefs.provider === preset.id
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setImagePrefs((prev) => ({ ...prev, provider: preset.id }))
+                        setImageApiKeyDraft("")
+                        setImageTestResult(null)
+                      }}
+                      className={`rounded-lg border p-2.5 text-left transition ${
+                        selected
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border bg-card/60 text-muted-foreground hover:bg-muted/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-foreground">{preset.name}</span>
+                        {preset.supportsNativeTransparency ? (
+                          <Badge variant="secondary" className="h-4 px-1 text-[9px] text-emerald-300">原生透明</Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-muted-foreground">{preset.note}</p>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">图像模型 ID</span>
+                  <input
+                    value={activeImgProfile.model}
+                    onChange={(event) => updateImageProfile(imagePrefs.provider, { model: event.target.value })}
+                    placeholder={activeImgPreset.modelPlaceholder}
+                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
+                  />
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {activeImgPreset.suggestedModels.map((candidate) => (
+                      <button
+                        key={candidate}
+                        type="button"
+                        onClick={() => updateImageProfile(imagePrefs.provider, { model: candidate })}
+                        className="rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+                      >
+                        {candidate}
+                      </button>
+                    ))}
+                  </div>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    Base URL {imagePrefs.provider === "openai-compatible" ? "（必填）" : "（可选中转）"}
+                  </span>
+                  <input
+                    value={activeImgProfile.baseUrl}
+                    onChange={(event) => updateImageProfile(imagePrefs.provider, { baseUrl: event.target.value })}
+                    placeholder={activeImgPreset.baseUrlPlaceholder}
+                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
+                  />
+                </label>
+              </div>
+
+              {/* API Key Reuse or Dedicated Secret */}
+              <div className="space-y-2 rounded-lg border bg-card/70 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={activeImgProfile.reuseChatApiKey}
+                      onChange={(event) => updateImageProfile(imagePrefs.provider, { reuseChatApiKey: event.target.checked })}
+                    />
+                    <span>沿用对话模型 API Key（免重复配置）</span>
+                  </label>
+                  {activeImgProfile.reuseChatApiKey && activeImgPreset.linkedChatProviders.length > 0 ? (
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        aria-label="选择沿用的对话模型密钥来源"
+                        value={linkedChatProvider ?? ""}
+                        onChange={(event) => updateImageProfile(imagePrefs.provider, { reuseFromChatProvider: event.target.value as AgentProviderId })}
+                        className="h-7 rounded border bg-background px-2 text-[11px]"
+                      >
+                        {activeImgPreset.linkedChatProviders.map((cid) => (
+                          <option key={cid} value={cid}>
+                            {getAgentProviderPreset(cid).name} {savedKeys[cid] ? "（已存密钥）" : "（未配置）"}
+                          </option>
+                        ))}
+                      </select>
+                      <Badge variant={linkedChatHasKey ? "secondary" : "outline"} className="text-[10px]">
+                        {linkedChatHasKey ? "可复用" : "未存密钥"}
+                      </Badge>
+                    </div>
+                  ) : null}
+                </div>
+
+                {!activeImgProfile.reuseChatApiKey ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="password"
+                      value={imageApiKeyDraft}
+                      onChange={(event) => setImageApiKeyDraft(event.target.value)}
+                      placeholder={hasDedicatedKey ? "已加密保存独立密钥（留空保持不变，输入新值可覆盖）" : "输入生图专用 API Key（经 OS 安全存储加密）"}
+                      className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2.5 font-mono text-xs"
+                    />
+                    {hasDedicatedKey ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 px-2 text-[11px] text-destructive"
+                        onClick={async () => {
+                          if (!desktop) return
+                          await desktop.deleteSecret(`imageGen.${imagePrefs.provider}.apiKey`)
+                          setSavedImageKeys((prev) => ({ ...prev, [imagePrefs.provider]: false }))
+                          setStatus(`已清除 ${activeImgPreset.name} 的独立密钥。`)
+                        }}
+                      >
+                        清除密钥
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Dual-mode + Turn Quota */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">默认素材入包模式（右栏输入框亦可随时切换）</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {([
+                      { id: "auto", label: "全自动入包", desc: "丝滑直出草稿，支持单轮回退" },
+                      { id: "confirm", label: "先选再入", desc: "右栏确认卡挑图/单张重抽" },
+                    ] as const).map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setImagePrefs((prev) => ({ ...prev, assetInsertMode: mode.id }))}
+                        className={`rounded-md border px-2.5 py-1.5 text-left ${
+                          imagePrefs.assetInsertMode === mode.id
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <div className="font-medium">{mode.label}</div>
+                        <div className="text-[10px] text-muted-foreground">{mode.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">单轮 AI 生图上限（防失控护栏，1–12 张）</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={imagePrefs.maxImagesPerTurn}
+                    onChange={(event) => {
+                      const val = Number(event.target.value)
+                      if (Number.isFinite(val)) {
+                        setImagePrefs((prev) => ({ ...prev, maxImagesPerTurn: Math.max(1, Math.min(12, Math.round(val))) }))
+                      }
+                    }}
+                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
+                  />
+                  <p className="text-[10px] text-muted-foreground">生成图默认落入目标包 /ai_generated/，不污染正式美术目录。</p>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs" disabled={testingImageConn} onClick={() => void testImageConnection()}>
+                  <Wifi className="size-3.5" />{testingImageConn ? "检测中…" : "测试生图连通性"}
+                </Button>
+                {imageTestResult ? (
+                  <span className={`text-[11px] ${imageTestResult.ok ? "text-emerald-400" : "text-destructive"}`}>
+                    {imageTestResult.ok
+                      ? `✓ ${imageTestResult.message} (${imageTestResult.latencyMs}ms)`
+                      : `✗ ${imageTestResult.error}`}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          )
+        })() : activeTab === "plugins" ? (
+          <div className="space-y-3 rounded-lg border bg-muted/10 p-4 text-xs">
+            {/* Figma REST PAT Configuration */}
+            <div className="space-y-2 rounded-lg border bg-card/80 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="size-3.5 text-violet-400" aria-hidden="true" />
+                  <span className="font-semibold">Figma 链接直连凭据（可选增强）</span>
+                </div>
+                <Badge variant={hasFigmaPat ? "secondary" : "outline"} className="h-5 text-[10px]">
+                  {hasFigmaPat ? "已加密保存" : "未配置（可继续使用离线 .fig）"}
+                </Badge>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                配置 Figma Personal Access Token（需勾选 <code className="rounded bg-muted px-1">File content: Read</code>）后，可直接粘贴 Figma Frame 链接拉取官方云端 100% 渲染切图与整页真图；断网或内网环境仍可随时直接拖入离线 <code className="rounded bg-muted px-1">.fig</code> 文件。
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="password"
+                  value={figmaPatDraft}
+                  onChange={(event) => setFigmaPatDraft(event.target.value)}
+                  placeholder={hasFigmaPat ? "已加密存储，留空保持不变或输入新 Token 覆盖…" : "输入 figd_... 个人访问令牌"}
+                  className="h-8 min-w-52 flex-1 rounded-md border bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingFigmaPat || !figmaPatDraft.trim()}
+                  onClick={() => {
+                    if (!desktop || !figmaPatDraft.trim()) return
+                    setSavingFigmaPat(true)
+                    setStatus("")
+                    void desktop.setSecret("plugin.figma.pat", figmaPatDraft.trim())
+                      .then(() => {
+                        setHasFigmaPat(true)
+                        setFigmaPatDraft("")
+                        setStatus("Figma Personal Access Token 已通过操作系统安全存储加密保存。")
+                      })
+                      .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                      .finally(() => setSavingFigmaPat(false))
+                  }}
+                >
+                  保存 Token
+                </Button>
+                {hasFigmaPat ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={savingFigmaPat}
+                    onClick={() => {
+                      if (!desktop) return
+                      setSavingFigmaPat(true)
+                      setStatus("")
+                      void desktop.deleteSecret("plugin.figma.pat")
+                        .then(() => {
+                          setHasFigmaPat(false)
+                          setStatus("已清除已保存的 Figma Token。")
+                        })
+                        .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                        .finally(() => setSavingFigmaPat(false))
+                    }}
+                  >
+                    清除
+                  </Button>
+                ) : null}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Token 仅通过系统 DPAPI / Keychain 加密存储，且只定向透传给隔离的 <code className="rounded bg-muted px-1">maker.builtin.figma</code> 子进程，绝不向模型对话、日志或外部 MCP 泄露。
+              </p>
+            </div>
+
+            {/* Installed Design Source Plugins List */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold">已注册设计源解析插件（{designPlugins.length}）</h3>
+                  <p className="text-[11px] text-muted-foreground">独立 Node 子进程隔离运行；外部插件默认停用，确认来源可信后再手动启用</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 text-[11px]"
+                    onClick={() => {
+                      if (!desktop) return
+                      setStatus("")
+                      void desktop.pickDirectory({ title: "选择包含 plugin.json 的外部设计源插件目录" })
+                        .then(async (picked) => {
+                          if (!picked) return
+                          const installed = await desktop.installDesignPlugin(picked)
+                          const refreshed = await desktop.listDesignPlugins()
+                          setDesignPlugins(refreshed)
+                          setStatus(`已安装外部插件「${installed.name}」（默认停用，请核实来源后点击启用）。`)
+                        })
+                        .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                    }}
+                  >
+                    <Upload className="size-3" />安装外部插件…
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() => {
+                      if (!desktop) return
+                      void desktop.openDesignPluginsFolder()
+                    }}
+                  >
+                    <FolderOpen className="size-3" />插件目录
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[11px]"
+                    onClick={() => {
+                      if (!desktop) return
+                      void desktop.reloadDesignPlugins()
+                        .then((list) => {
+                          setDesignPlugins(list)
+                          setStatus(`已刷新插件列表，共发现 ${list.length} 个插件。`)
+                        })
+                        .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                    }}
+                  >
+                    <RefreshCw className="size-3" />刷新
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {designPlugins.map((plugin) => (
+                  <div key={plugin.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card/60 px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-foreground">{plugin.name}</span>
+                        <Badge variant="outline" className="h-4 px-1 text-[10px]">v{plugin.version}</Badge>
+                        <Badge variant={plugin.kind === "builtin" ? "secondary" : "outline"} className="h-4 px-1 text-[10px]">
+                          {plugin.kind === "builtin" ? "官方内置" : "外部扩展"}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        ID: {plugin.id} · 支持：{plugin.extensions.join(", ") || "—"}
+                        {plugin.urlPatterns.length > 0 ? " + 官方链接直连" : ""}
+                      </p>
+                    </div>
+                    {plugin.kind === "external" ? (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={plugin.enabled ? "secondary" : "outline"}
+                          className="h-7 text-[11px]"
+                          onClick={() => {
+                            if (!desktop) return
+                            void desktop.setDesignPluginEnabled(plugin.id, !plugin.enabled)
+                              .then((updated) => {
+                                setDesignPlugins((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+                                setStatus(`外部插件 ${updated.name} 已${updated.enabled ? "启用" : "停用"}。`)
+                              })
+                              .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                          }}
+                        >
+                          {plugin.enabled ? "已启用" : "启用"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                          aria-label={`卸载插件 ${plugin.name}`}
+                          onClick={() => setPendingUninstallPlugin(plugin)}
+                        >
+                          <Trash2 className="size-3" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <Badge variant="secondary" className="h-5 border border-emerald-500/35 bg-emerald-500/15 text-[10px] text-emerald-300">
+                        内置就绪
+                      </Badge>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         ) : (
-          /* Tab 4: App Version & Updates */
+          /* Tab 5: App Version & Updates */
           <div className="space-y-3 rounded-lg border bg-card/50 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1622,7 +2371,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
-          {activeTab !== "about" ? (
+          {activeTab === "image-gen" ? (
+            <Button type="button" onClick={() => void saveConfig(true)}>
+              保存图像生成配置
+            </Button>
+          ) : activeTab !== "about" && activeTab !== "plugins" ? (
             <>
               {!isViewingActiveTarget ? (
                 <Button type="button" variant="secondary" onClick={() => void saveConfig(false)}>
@@ -1636,6 +2389,33 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           ) : null}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingUninstallPlugin)}
+        title="卸载外部设计源插件？"
+        description={`确定卸载外部插件「${pendingUninstallPlugin?.name ?? ""}」吗？`}
+        detail="将从桌面端插件目录移除该插件文件，之后需重新安装才可解析其支持的设计稿格式。"
+        confirmLabel="确认卸载"
+        confirmVariant="destructive"
+        busy={uninstallingPlugin}
+        onCancel={() => setPendingUninstallPlugin(null)}
+        onConfirm={async () => {
+          if (!desktop || !pendingUninstallPlugin) return
+          const target = pendingUninstallPlugin
+          setUninstallingPlugin(true)
+          try {
+            await desktop.uninstallDesignPlugin(target.id)
+            setDesignPlugins(await desktop.listDesignPlugins())
+            setStatus(`已卸载外部插件 ${target.name}。`)
+            setPendingUninstallPlugin(null)
+          } catch (err) {
+            setStatus(err instanceof Error ? err.message : String(err))
+            setPendingUninstallPlugin(null)
+          } finally {
+            setUninstallingPlugin(false)
+          }
+        }}
+      />
     </NativeModal>
   )
 }
@@ -1814,6 +2594,276 @@ export function ProjectSpecDialog({
           <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
           <Button type="button" disabled={saving || loading} onClick={() => void save()}>
             <BookOpen className="size-3.5" />{saving ? "保存中…" : "保存规范卡"}
+          </Button>
+        </div>
+      </div>
+    </NativeModal>
+  )
+}
+
+const LAST_CREATE_PARENT_KEY = "fairygui-maker.desktop.last-create-parent-dir.v1"
+
+const CREATE_ENGINE_OPTIONS: ReadonlyArray<{ id: CreateProjectEngineTarget; label: string; note: string }> = [
+  { id: "unity", label: "Unity", note: "最常见商业游戏客户端" },
+  { id: "layabox", label: "LayaBox", note: "H5 / 小游戏 / 与内置预览同源" },
+  { id: "cocos", label: "Cocos Creator", note: "跨端与微信/抖音小游戏" },
+  { id: "unreal", label: "Unreal", note: "虚幻引擎 UI 工程" },
+  { id: "egret", label: "Egret", note: "Egret H5 运行时" },
+  { id: "pixi", label: "PixiJS", note: "Web 2D 渲染引擎" },
+]
+
+const CREATE_RESOLUTION_PRESETS = [
+  { label: "横屏 16:9 (1920×1080)", width: 1920, height: 1080 },
+  { label: "轻横屏 (1280×720)", width: 1280, height: 720 },
+  { label: "竖屏手游 (750×1334)", width: 750, height: 1334 },
+  { label: "竖屏高清 (1080×1920)", width: 1080, height: 1920 },
+] as const
+
+export function CreateProjectDialog({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean
+  onClose: () => void
+  onCreated: (summary: DesktopProjectSummary) => void
+}) {
+  const desktop = getDesktopApi()
+  const [name, setName] = useState("MyGameUI")
+  const [parentDir, setParentDir] = useState(() => localStorage.getItem(LAST_CREATE_PARENT_KEY) ?? "")
+  const [projectType, setProjectType] = useState<CreateProjectEngineTarget>("unity")
+  const [designWidth, setDesignWidth] = useState(1920)
+  const [designHeight, setDesignHeight] = useState(1080)
+  const [initialPackageName, setInitialPackageName] = useState("Main")
+  const [initialComponentName, setInitialComponentName] = useState("MainPanel")
+  const [includeCommonPackage, setIncludeCommonPackage] = useState(true)
+  const [seedUiSpec, setSeedUiSpec] = useState(true)
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!open) return
+    setError("")
+    const remembered = localStorage.getItem(LAST_CREATE_PARENT_KEY) ?? ""
+    if (remembered && !parentDir) setParentDir(remembered)
+  }, [open])
+
+  const pickParentDir = async () => {
+    if (!desktop) return
+    const picked = await desktop.pickDirectory({
+      title: "选择新 FairyGUI 工程的存放父目录",
+      defaultPath: parentDir || undefined,
+    })
+    if (picked) {
+      setParentDir(picked)
+      localStorage.setItem(LAST_CREATE_PARENT_KEY, picked)
+      setError("")
+    }
+  }
+
+  const trimmedName = name.trim()
+  const previewPath = parentDir.trim() && trimmedName
+    ? `${parentDir.trim().replace(/[\\/]+$/, "")}${desktop?.platform === "win32" ? "\\" : "/"}${trimmedName}`
+    : ""
+
+  const submit = async () => {
+    if (!desktop || creating) return
+    if (!trimmedName) {
+      setError("请填写工程名称。")
+      return
+    }
+    if (!parentDir.trim()) {
+      setError("请选择工程存放目录。")
+      return
+    }
+    setCreating(true)
+    setError("")
+    try {
+      const summary = await desktop.createProject({
+        parentDir: parentDir.trim(),
+        name: trimmedName,
+        projectType,
+        initialPackageName: initialPackageName.trim() || "Main",
+        initialComponentName: initialComponentName.trim() || "MainPanel",
+        includeCommonPackage,
+        designWidth: Math.max(128, Math.min(4096, Math.round(Number(designWidth) || 1920))),
+        designHeight: Math.max(128, Math.min(4096, Math.round(Number(designHeight) || 1080))),
+        seedUiSpec,
+      })
+      localStorage.setItem(LAST_CREATE_PARENT_KEY, parentDir.trim())
+      onCreated(summary)
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <NativeModal
+      open={open}
+      onClose={onClose}
+      title="新建 FairyGUI 工程"
+      subtitle="从零初始化标准 .fairy 工程目录（绝不覆盖非空文件夹），创建后立即进入工作台与 AI 协作。"
+      widthClass="max-w-xl"
+    >
+      <div className="space-y-4 text-xs">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="font-medium text-muted-foreground">工程名称（同时作为文件夹名与 .fairy 名）</span>
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  void submit()
+                }
+              }}
+              placeholder="例如：MyGameUI"
+              className="h-9 w-full rounded-md border bg-background px-3 text-xs"
+              autoFocus
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="font-medium text-muted-foreground">目标游戏引擎</span>
+            <select
+              value={projectType}
+              onChange={(event) => setProjectType(event.target.value as CreateProjectEngineTarget)}
+              className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
+            >
+              {CREATE_ENGINE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label} — {opt.note}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="space-y-1">
+          <span className="block font-medium text-muted-foreground">存放位置（将在此目录下新建同名工程文件夹）</span>
+          <div className="flex gap-2">
+            <input
+              value={parentDir}
+              onChange={(event) => setParentDir(event.target.value)}
+              placeholder="点击右侧按钮选择本地目录…"
+              className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs"
+            />
+            <Button type="button" variant="outline" className="h-9 shrink-0 px-3 text-xs" onClick={() => void pickParentDir()}>
+              <FolderOpen className="size-3.5" />选择目录
+            </Button>
+          </div>
+          {previewPath ? (
+            <p className="truncate font-mono text-[10px] text-muted-foreground" title={previewPath}>
+              将创建：{previewPath}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2 rounded-lg border bg-muted/15 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-muted-foreground">初始画布设计分辨率</span>
+            <div className="flex flex-wrap gap-1">
+              {CREATE_RESOLUTION_PRESETS.map((preset) => {
+                const active = designWidth === preset.width && designHeight === preset.height
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setDesignWidth(preset.width)
+                      setDesignHeight(preset.height)
+                    }}
+                    className={`rounded border px-2 py-0.5 text-[10px] transition ${
+                      active
+                        ? "border-primary bg-primary/15 text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <label className="block space-y-1">
+              <span className="text-[10px] text-muted-foreground">画布宽 (px)</span>
+              <input
+                type="number"
+                min={128}
+                max={4096}
+                value={designWidth}
+                onChange={(event) => setDesignWidth(Number(event.target.value))}
+                className="h-8 w-full rounded-md border bg-background px-2 font-mono text-xs"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[10px] text-muted-foreground">画布高 (px)</span>
+              <input
+                type="number"
+                min={128}
+                max={4096}
+                value={designHeight}
+                onChange={(event) => setDesignHeight(Number(event.target.value))}
+                className="h-8 w-full rounded-md border bg-background px-2 font-mono text-xs"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[10px] text-muted-foreground">初始主包</span>
+              <input
+                value={initialPackageName}
+                onChange={(event) => setInitialPackageName(event.target.value)}
+                placeholder="Main"
+                className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[10px] text-muted-foreground">初始主组件</span>
+              <input
+                value={initialComponentName}
+                onChange={(event) => setInitialComponentName(event.target.value)}
+                placeholder="MainPanel"
+                className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={includeCommonPackage}
+              onChange={(event) => setIncludeCommonPackage(event.target.checked)}
+            />
+            <span>同时预建 <code className="rounded bg-muted px-1 py-0.5 text-[10px]">Common</code> 通用包（推荐，便于沉淀可复用按钮与底框组件）</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={seedUiSpec}
+              onChange={(event) => setSeedUiSpec(event.target.checked)}
+            />
+            <span>自动初始化工程 UI 规范卡（将目标分辨率、通用包与 <code className="rounded bg-muted px-1 py-0.5 text-[10px]">/ai_generated/</code> 约定同步给 AI）</span>
+          </label>
+        </div>
+
+        {error ? (
+          <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end gap-2 border-t pt-3">
+          <Button type="button" variant="outline" onClick={onClose} disabled={creating}>取消</Button>
+          <Button type="button" onClick={() => void submit()} disabled={creating || !trimmedName || !parentDir.trim()}>
+            <FolderPlus className="size-3.5" />
+            {creating ? "正在创建工程…" : "创建并进入工作台"}
           </Button>
         </div>
       </div>

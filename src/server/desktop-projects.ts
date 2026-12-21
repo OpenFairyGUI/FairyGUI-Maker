@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises"
+import { access, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { liftDocumentToUamProject, type UamDisplayNode, type UamDisplayNodePropsUpdate, type UamTransactionOperation } from "@openfairygui/core"
+import {
+  Document,
+  generateId,
+  liftDocumentToUamProject,
+  ProjectType,
+  type UamDisplayNode,
+  type UamDisplayNodePropsUpdate,
+  type UamTransactionOperation,
+} from "@openfairygui/core"
+import { NodeIO } from "@openfairygui/core/node"
 import { ProjectReader } from "@openfairygui/core/project-io"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
@@ -13,6 +22,7 @@ import type { DesktopCheckpointService } from "./desktop-checkpoints"
 import type { GameExportProfile, GameExportResult, GameExportService, GameExportTarget } from "./export-game"
 import type { RegisteredProject } from "./host-types"
 import { createHostProjectSnapshot } from "./project-snapshot"
+import type { ProjectSpecService } from "./project-spec"
 import type { createSessionPublisher } from "./publish"
 import type { HostSaveGrants } from "./save-grants"
 import { applySliceImport, previewSliceImport, type SliceInputFile } from "./slice-import"
@@ -100,10 +110,101 @@ export type PatchDisplayNodeResult =
   | { ok: true; summary: DesktopProjectSummary | null; node: InspectedDisplayNode | null; revision: number }
   | { ok: false; error: { code: string; message: string } }
 
+export type ResolvedResourceDiskPath = {
+  projectDir: string
+  packageId: string
+  packageName: string
+  packageDir: string
+  packageXmlPath: string
+  resourceId?: string
+  resourceName?: string
+  resourceKind?: string
+  filePath: string
+  existsOnDisk: boolean
+  fallbackDir: string
+  fallbackDirExists: boolean
+}
+
+export type SessionGuardSnapshot = {
+  sessionId: string
+  canonicalProjectPath: string
+  projectName: string
+  revision: number
+  dirty: boolean
+}
+
+export const createProjectEngineTargetSchema = z.enum(["unity", "layabox", "cocos", "unreal", "egret", "pixi"])
+export type CreateProjectEngineTarget = z.infer<typeof createProjectEngineTargetSchema>
+
+const SAFE_SEGMENT_PATTERN = /^[^<>:"/\\|?*\x00-\x1f]+$/
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
+function validateSafeProjectSegment(raw: string, label: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 64) {
+    throw new Error(`${label}长度须为 1–64 个字符。`)
+  }
+  if (trimmed === "." || trimmed === ".." || trimmed.endsWith(".") || trimmed.endsWith(" ")) {
+    throw new Error(`${label}不能为 "." / ".."，也不能以点号结尾。`)
+  }
+  if (!SAFE_SEGMENT_PATTERN.test(trimmed) || WINDOWS_RESERVED_NAME.test(trimmed)) {
+    throw new Error(`${label}包含非法字符或系统保留名称：${trimmed}`)
+  }
+  return trimmed
+}
+
+export const createDesktopProjectInputSchema = z.object({
+  parentDir: z.string().trim().min(1).max(4_096),
+  name: z.string().trim().min(1).max(64),
+  projectType: createProjectEngineTargetSchema.default("unity"),
+  initialPackageName: z.string().trim().min(1).max(64).default("Main"),
+  initialComponentName: z.string().trim().min(1).max(64).default("MainPanel"),
+  includeCommonPackage: z.boolean().default(true),
+  designWidth: z.number().int().min(128).max(4096).default(1920),
+  designHeight: z.number().int().min(128).max(4096).default(1080),
+  seedUiSpec: z.boolean().default(true),
+})
+
+export type CreateDesktopProjectInput = z.input<typeof createDesktopProjectInputSchema>
+
+function mapCreateTargetToProjectType(target: CreateProjectEngineTarget): ProjectType {
+  switch (target) {
+    case "unity": return ProjectType.Unity
+    case "layabox": return ProjectType.LayaBox
+    case "cocos": return ProjectType.CocosCreator
+    case "unreal": return ProjectType.Unreal
+    case "egret": return ProjectType.Egret
+    case "pixi": return ProjectType.Pixi
+  }
+}
+
 const samePath = (left: string, right: string) => {
   const a = path.resolve(left)
   const b = path.resolve(right)
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+function isPathInsideDir(rootDir: string, candidatePath: string): boolean {
+  const root = path.resolve(rootDir)
+  const target = path.resolve(candidatePath)
+  const rel = path.relative(
+    process.platform === "win32" ? root.toLowerCase() : root,
+    process.platform === "win32" ? target.toLowerCase() : target,
+  )
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
+}
+
+function resolveSafeProjectPath(canonicalDir: string, ...segments: string[]): string | null {
+  const cleaned = segments
+    .flatMap((seg) => seg.split(/[\\/]+/))
+    .filter((seg) => seg.length > 0 && seg !== ".")
+  if (cleaned.some((seg) => seg === "..")) return null
+  const candidate = path.resolve(canonicalDir, ...cleaned)
+  return isPathInsideDir(canonicalDir, candidate) ? candidate : null
+}
+
+async function pathExistsOnDisk(targetPath: string): Promise<boolean> {
+  return access(targetPath).then(() => true, () => false)
 }
 
 async function resolveProjectDirectoryAndFairy(inputPath: string) {
@@ -166,6 +267,7 @@ export class DesktopProjectService {
     publisher: ReturnType<typeof createSessionPublisher>
     gameExport: GameExportService
     checkpoints?: DesktopCheckpointService
+    projectSpecs?: ProjectSpecService
     authorizeProjectRoot(canonicalDir: string): void
     ensureSessionPreview(sessionId: string, expectedRevision: number, meta?: { name?: string; directoryName?: string; fairyPath?: string }): { ok: true; project: RegisteredProject } | { ok: false; error: { code: string; message: string } }
   }) {
@@ -254,6 +356,88 @@ export class DesktopProjectService {
     } catch {
       return null
     }
+  }
+
+  async createProject(rawInput: CreateDesktopProjectInput): Promise<DesktopProjectSummary> {
+    const input = createDesktopProjectInputSchema.parse(rawInput)
+    const projectName = validateSafeProjectSegment(input.name, "工程名称")
+    const mainPackageName = validateSafeProjectSegment(input.initialPackageName, "初始主包名")
+    const mainComponentName = validateSafeProjectSegment(input.initialComponentName, "初始组件名")
+
+    const parentResolved = path.resolve(input.parentDir)
+    let parentInfo
+    try {
+      parentInfo = await stat(parentResolved)
+    } catch {
+      throw new Error(`所选存放目录不存在：${parentResolved}`)
+    }
+    if (!parentInfo.isDirectory()) {
+      throw new Error("所选存放路径不是有效的文件夹。")
+    }
+    const canonicalParent = await realpath(parentResolved)
+    const targetDir = path.join(canonicalParent, projectName)
+    await assertNotPrivateMakerPath(targetDir, this.deps.dataDir)
+
+    let createdNewDir = false
+    try {
+      const existingInfo = await stat(targetDir)
+      if (!existingInfo.isDirectory()) {
+        throw new Error(`目标路径 "${targetDir}" 已存在同名文件，请更换工程名称。`)
+      }
+      const existingEntries = await readdir(targetDir)
+      if (existingEntries.length > 0) {
+        throw new Error(`目标文件夹 "${targetDir}" 已存在且不为空，为避免覆盖已有内容请更换工程名称或选择其他目录。`)
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error
+      await mkdir(targetDir, { recursive: false })
+      createdNewDir = true
+    }
+
+    try {
+      const document = new Document()
+      document.getRoot().setProjectId(generateId())
+      document.getRoot().setProjectType(mapCreateTargetToProjectType(input.projectType))
+
+      const shouldCreateCommon = input.includeCommonPackage && mainPackageName.toLowerCase() !== "common"
+      if (shouldCreateCommon) {
+        document.createPackage("Common").setId(generateId())
+      }
+
+      const mainPkg = document.createPackage(mainPackageName).setId(generateId())
+      const mainComp = document
+        .createComponent(mainComponentName)
+        .setId(generateId())
+        .setExported(true)
+        .setSize(input.designWidth, input.designHeight)
+      mainPkg.addResource(mainComp)
+
+      const fairyPath = path.join(targetDir, `${projectName}.fairy`)
+      await new NodeIO().writeProject(document, fairyPath)
+
+      if (input.seedUiSpec && this.deps.projectSpecs) {
+        const canonicalTarget = await realpath(targetDir)
+        await this.deps.projectSpecs.saveSpec({
+          projectPath: canonicalTarget,
+          enabled: true,
+          commonPackages: shouldCreateCommon ? ["Common"] : [],
+          componentTemplates: shouldCreateCommon
+            ? "新建的通用按钮、弹窗底框、关闭按钮等高频基础组件建议沉淀至 Common 包并设为导出，便于跨页面复用。"
+            : "",
+          paletteAndTypography: "",
+          layoutRules: `目标设计分辨率：${input.designWidth}×${input.designHeight}；主页面与弹窗请合理配置 Relations 自适应锚点与安全区留白。`,
+          forbiddenPatterns: "禁止直接覆盖已有正式美术切图；新建 AI / SVG 占位切图默认归入 /ai_generated/ 目录，便于后续美术同名无损替换。",
+          extraNotes: `通过 FairyGUI Maker 桌面端新建（目标引擎：${input.projectType}，初始画布：${mainPackageName}/${mainComponentName}）。`,
+        })
+      }
+    } catch (error) {
+      if (createdNewDir) {
+        await rm(targetDir, { recursive: true, force: true }).catch(() => undefined)
+      }
+      throw error
+    }
+
+    return await this.openProject(targetDir)
   }
 
   async openProject(inputPath: string): Promise<DesktopProjectSummary> {
@@ -851,6 +1035,100 @@ export class DesktopProjectService {
       replayedCount: result.replayedCount,
       threadId: result.meta.threadId,
       turnMessageId: result.meta.turnMessageId,
+    }
+  }
+
+  getSessionGuardSnapshot(sessionId: string): SessionGuardSnapshot | null {
+    const session = this.deps.runtime.getSession({ sessionId })
+    if (!session.ok) return null
+    const meta = this.sessionPaths.get(sessionId)
+    const projectName = meta?.fairyFile.replace(/\.fairy$/i, "") ?? path.basename(session.data.canonicalProjectPath)
+    return {
+      sessionId: session.data.sessionId,
+      canonicalProjectPath: session.data.canonicalProjectPath,
+      projectName,
+      revision: session.data.revision,
+      dirty: session.data.dirty,
+    }
+  }
+
+  async resolveResourceDiskPath(input: {
+    sessionId: string
+    packageId: string
+    resourceId?: string
+  }): Promise<ResolvedResourceDiskPath | null> {
+    const canonicalDir = this.getCanonicalPathForSession(input.sessionId)
+    if (!canonicalDir) return null
+    const state = this.deps.runtime.readSessionState({ sessionId: input.sessionId })
+    if (!state.ok) return null
+    const pkg = state.data.project.packages.find((item) => item.id === input.packageId)
+    if (!pkg) return null
+
+    const defaultPackageDir = resolveSafeProjectPath(canonicalDir, "assets", pkg.name)
+    if (!defaultPackageDir) return null
+    const defaultPackageXmlPath = path.join(defaultPackageDir, "package.xml")
+
+    if (!input.resourceId) {
+      const existsOnDisk = await pathExistsOnDisk(defaultPackageDir)
+      const fallbackDirExists = await pathExistsOnDisk(canonicalDir)
+      return {
+        projectDir: canonicalDir,
+        packageId: pkg.id,
+        packageName: pkg.name,
+        packageDir: defaultPackageDir,
+        packageXmlPath: defaultPackageXmlPath,
+        filePath: defaultPackageDir,
+        existsOnDisk,
+        fallbackDir: canonicalDir,
+        fallbackDirExists,
+      }
+    }
+
+    const resource = pkg.resources.find((item) => item.id === input.resourceId)
+    if (!resource) return null
+
+    const assetsRoot = resource.branch ? `assets_${resource.branch}` : "assets"
+    const packageDir = resolveSafeProjectPath(canonicalDir, assetsRoot, pkg.name) ?? defaultPackageDir
+    const packageXmlPath = path.join(packageDir, "package.xml")
+    const rawFileName = resource.kind === "component"
+      ? (resource.name.toLowerCase().endsWith(".xml") ? resource.name : `${resource.name}.xml`)
+      : (resource.fileName || ("file" in resource && typeof resource.file === "string" ? resource.file : "") || resource.name)
+
+    const primaryPath = resolveSafeProjectPath(canonicalDir, assetsRoot, pkg.name, resource.path || "", rawFileName)
+    let filePath = primaryPath ?? packageDir
+    let existsOnDisk = primaryPath ? await pathExistsOnDisk(primaryPath) : false
+
+    if (!existsOnDisk && resource.kind !== "component" && resource.sourcePath) {
+      const fromPkg = resolveSafeProjectPath(packageDir, resource.sourcePath)
+      if (fromPkg && await pathExistsOnDisk(fromPkg)) {
+        filePath = fromPkg
+        existsOnDisk = true
+      } else {
+        const fromProject = resolveSafeProjectPath(canonicalDir, resource.sourcePath)
+        if (fromProject && await pathExistsOnDisk(fromProject)) {
+          filePath = fromProject
+          existsOnDisk = true
+        }
+      }
+    }
+
+    const packageDirExists = await pathExistsOnDisk(packageDir)
+    const fallbackDir = packageDirExists ? packageDir : canonicalDir
+    const fallbackDirExists = packageDirExists || await pathExistsOnDisk(canonicalDir)
+
+    return {
+      projectDir: canonicalDir,
+      packageId: pkg.id,
+      packageName: pkg.name,
+      packageDir,
+      packageXmlPath,
+      resourceId: resource.id,
+      resourceName: resource.name,
+      resourceKind: resource.kind,
+      filePath,
+      existsOnDisk,
+      fallbackDir,
+      fallbackDirExists,
     }
   }
 

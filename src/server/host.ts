@@ -13,6 +13,8 @@ import { z } from "zod"
 import { EXTERNAL_CLI_CATALOG } from "../agent-catalog"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import { ImportDraftStore } from "../design-import/draft-store"
+import { DesignPluginHost } from "../design-plugins/host"
+import { DesignPluginRegistry } from "../design-plugins/registry"
 import { UploadError } from "../upload"
 import { registerApi } from "./api"
 import { DesktopAgentService } from "./agent-runner"
@@ -21,13 +23,17 @@ import { hostGuard, tokensMatch } from "./auth"
 import { createHostBackendFileSystem, assertNotPrivateMakerPath } from "./backend-files"
 import { createTrackedRuntime, trackBackendResult } from "./backend-tracking"
 import { BoardCaptureService } from "./board-capture"
+import { DesignHandoffStore, registerDesignHandoffTools } from "./design-handoff"
 import { DesktopCheckpointService } from "./desktop-checkpoints"
 import { DesktopProjectService } from "./desktop-projects"
 import { detectExternalCliEngines, ExternalCliAgentEngine, type ExternalCliEngineId } from "./external-cli-engine"
 import { GameExportService } from "./export-game"
+import { GeneratedAssetStore, registerGeneratedAssetTools } from "./generated-assets"
 import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, logger } from "./host-config"
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
+import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
 import { createMcpEndpoint } from "./mcp-endpoint"
+import { wrapBackendToolsForTextMirroring } from "./mcp-text-mirror"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
 import { formatProjectUiSpecForPrompt, ProjectSpecService } from "./project-spec"
 import { createSessionPublisher, sessionPublishInput } from "./publish"
@@ -183,6 +189,17 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   await gameExport.init()
   const visualBaselines = new VisualBaselineStore(dataDir)
   await visualBaselines.init()
+  const designPluginRegistry = new DesignPluginRegistry({
+    dataDir,
+    builtinPluginsDir: options.builtinPluginsDir,
+  })
+  await designPluginRegistry.init()
+  const designPluginHost = new DesignPluginHost(designPluginRegistry, options.resolveDesignPluginSecrets)
+  const designHandoffs = new DesignHandoffStore(dataDir, designPluginRegistry, designPluginHost)
+  await designHandoffs.init()
+  const generatedAssets = new GeneratedAssetStore(dataDir)
+  await generatedAssets.init()
+  let hostImageGenConfig: ImageGenRuntimeConfig | null = options.imageGenConfig ?? null
   const app = new Hono()
   let allowedHosts = new Set<string>()
   let allowedOrigins = new Set<string>()
@@ -223,6 +240,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     publisher,
     gameExport,
     checkpoints,
+    projectSpecs,
     authorizeProjectRoot,
     ensureSessionPreview,
   })
@@ -310,6 +328,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         openfairygui_backend_save_session: savePolicy("saveSession"),
         openfairygui_backend_materialize_session: savePolicy("materializeSession"),
       } })
+    if (!viewOnly) wrapBackendToolsForTextMirroring(server)
     registerViewerMcpTools(
       server,
       renderBroker,
@@ -322,6 +341,11 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     )
     // Baselines live in Maker's data directory, never in projects, so view mode offers them too.
     registerVisualBaselineTools(server, renderBroker, visualBaselines)
+    registerDesignHandoffTools(server, designHandoffs, runtime, viewOnly)
+    registerGeneratedAssetTools(server, generatedAssets, runtime, viewOnly, {
+      getImageGenConfig: () => hostImageGenConfig,
+      generateImage: options.generateImage,
+    })
     if (!viewOnly) server.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
       description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
@@ -387,6 +411,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     resolveUiSpecMarkdown,
     createTurnCheckpoint,
     getSessionRevision,
+    generatedAssets,
+    importGeneratedAssets: (importInput) => generatedAssets.importAssetsToSession(importInput, runtime),
+    generateImage: options.generateImage,
   })
   const externalCliEngines = Object.fromEntries(
     EXTERNAL_CLI_CATALOG.map((item) => [
@@ -397,6 +424,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         threadStore: desktopAgent,
         createCheckpoint: createTurnCheckpoint,
         getCurrentRevision: getSessionRevision,
+        checkLinkedMcpClient: options.checkLinkedMcpClient,
+        syncLinkedMcpClient: options.syncLinkedMcpClient,
         spawner: options.externalCliSpawner,
       }),
     ]),
@@ -565,6 +594,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       },
       listRecentProjects: () => desktopProjects.listRecent(),
       removeRecentProject: (projectPath: string) => desktopProjects.removeRecent(projectPath),
+      createProject: (input: Parameters<DesktopProjectService["createProject"]>[0]) => desktopProjects.createProject(input),
       openProject: (projectPath: string) => desktopProjects.openProject(projectPath),
       getProjectSummary: (projectId: string) => desktopProjects.getProjectSummary(projectId),
       saveProject: (input: Parameters<DesktopProjectService["saveProject"]>[0]) => desktopProjects.saveProject(input),
@@ -576,6 +606,62 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       analyzeProject: (projectId: string) => desktopProjects.analyzeProject(projectId),
       previewSlices: (input: Parameters<DesktopProjectService["previewSlices"]>[0]) => desktopProjects.previewSlices(input),
       applySlices: (input: Parameters<DesktopProjectService["applySlices"]>[0]) => desktopProjects.applySlices(input),
+      listDesignPlugins: () => designHandoffs.listPlugins(),
+      setDesignPluginEnabled: (pluginId: string, enabled: boolean) => designHandoffs.setExternalPluginEnabled(pluginId, enabled),
+      installExternalDesignPlugin: (sourceDir: string) => designHandoffs.installExternalPlugin(sourceDir),
+      uninstallExternalDesignPlugin: (pluginId: string) => designHandoffs.uninstallExternalPlugin(pluginId),
+      reloadDesignPlugins: () => designHandoffs.reloadPlugins(),
+      getExternalDesignPluginsDir: () => designHandoffs.getExternalPluginsDir(),
+      inspectDesignSource: (input: Parameters<DesignHandoffStore["inspectSource"]>[0]) => designHandoffs.inspectSource(input),
+      extractDesignHandoff: (input: Parameters<DesignHandoffStore["extractToHandoff"]>[0]) => designHandoffs.extractToHandoff(input),
+      compileHandoffToProject: (input: Parameters<DesignHandoffStore["compileHandoffToProject"]>[0]) => designHandoffs.compileHandoffToProject(input),
+      listDesignHandoffs: (limit?: number) => designHandoffs.list(limit),
+      getDesignHandoff: (handoffId: string) => designHandoffs.get(handoffId)?.summary ?? null,
+      deleteDesignHandoff: (handoffId: string) => designHandoffs.delete(handoffId),
+      getHandoffReferenceImage: (handoffId: string, boardId?: string) => designHandoffs.getReferenceImage(handoffId, boardId),
+      listGeneratedAssets: (limit?: number) => generatedAssets.list(limit),
+      getGeneratedAsset: (assetId: string) => generatedAssets.get(assetId),
+      getGeneratedAssetImage: (assetId: string) => generatedAssets.getImageBytes(assetId),
+      findGeneratedAssetByResource: (packageId: string, resourceId: string) => generatedAssets.findByImportedResource(packageId, resourceId),
+      importGeneratedAssets: (input: Parameters<GeneratedAssetStore["importAssetsToSession"]>[0]) => generatedAssets.importAssetsToSession(input, runtime),
+      deleteGeneratedAsset: (assetId: string) => generatedAssets.delete(assetId),
+      setHostImageGenConfig: (config: ImageGenRuntimeConfig | null) => {
+        hostImageGenConfig = config?.enabled ? { ...config } : null
+        return Boolean(hostImageGenConfig?.enabled)
+      },
+      getHostImageGenConfigured: () => Boolean(hostImageGenConfig?.enabled),
+      testImageGenConnection: (config: ImageGenRuntimeConfig) => testImageProviderConnection(config),
+      regenerateGeneratedResource: async (input: {
+        projectId?: string
+        sessionId: string
+        expectedRevision: number
+        packageId: string
+        resourceId: string
+        prompt: string
+        transparent?: boolean
+        scale9?: Parameters<GeneratedAssetStore["regenerateImportedResource"]>[0]["scale9"]
+        category?: Parameters<GeneratedAssetStore["regenerateImportedResource"]>[0]["category"]
+        config: ImageGenRuntimeConfig
+      }) => {
+        const result = await generatedAssets.regenerateImportedResource(
+          {
+            sessionId: input.sessionId,
+            expectedRevision: input.expectedRevision,
+            packageId: input.packageId,
+            resourceId: input.resourceId,
+            prompt: input.prompt,
+            transparent: input.transparent,
+            scale9: input.scale9,
+            category: input.category,
+            config: input.config,
+            generator: options.generateImage,
+          },
+          runtime,
+        )
+        if (!result.ok) return result
+        const summary = input.projectId ? await desktopProjects.getProjectSummary(input.projectId) : null
+        return { ...result, summary }
+      },
       decideSaveApproval: (approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke") => saveGrants.decide(approvalRequestId, decision),
       setProjectAutoSave: async (projectPath: string, enabled: boolean) => {
         const canonical = await realpath(resolve(projectPath))
@@ -584,6 +670,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       captureArtboards: (input: Parameters<BoardCaptureService["capture"]>[0]) => boardCapture.capture(input),
       inspectNode: (input: Parameters<DesktopProjectService["inspectNode"]>[0]) => desktopProjects.inspectNode(input),
       patchNode: (input: Parameters<DesktopProjectService["patchNode"]>[0]) => desktopProjects.patchNode(input),
+      resolveResourceDiskPath: (input: Parameters<DesktopProjectService["resolveResourceDiskPath"]>[0]) =>
+        desktopProjects.resolveResourceDiskPath(input),
+      getSessionGuardSnapshot: (sessionId: string) => desktopProjects.getSessionGuardSnapshot(sessionId),
       getProjectSpec: (projectPath: string) => projectSpecs.getSpec(projectPath),
       saveProjectSpec: (input: Parameters<ProjectSpecService["saveSpec"]>[0]) => projectSpecs.saveSpec(input),
       generateProjectSpecDraft: (sessionId: string, projectPath: string) => projectSpecs.generateDraftFromSession(runtime, sessionId, projectPath),
@@ -617,6 +706,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       clearInterval(uploadCleanup)
       // Its pages hold long-poll requests; close them before the HTTP server waits for connections.
       await headless?.close()
+      designPluginHost.close()
       saveGrants.close()
       ownerSessions.clear()
       await Promise.all([artifactStore.close(), importDraftStore.close()])

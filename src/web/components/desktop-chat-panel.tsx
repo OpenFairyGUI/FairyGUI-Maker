@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  FileCode2,
   ImagePlus,
+  Link2,
   Loader2,
   MessageSquarePlus,
   Play,
@@ -12,6 +14,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  Sparkles,
   Square,
   Trash2,
   User,
@@ -19,21 +22,37 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
-import { loadByokPreferences } from "@/components/desktop-dialogs"
+import {
+  IMAGE_GEN_PREFS_EVENT,
+  loadByokPreferences,
+  loadImageGenPreferences,
+  saveImageGenPreferences,
+  toDesktopImageGenClientConfig,
+  type ImageGenPreferences,
+} from "@/components/desktop-dialogs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { getDesktopApi } from "@/lib/desktop-bridge"
-import { getAgentProviderPreset, getExternalCliMeta, isExternalCliEngineId } from "../../agent-catalog"
+import {
+  getAgentProviderPreset,
+  getExternalCliMeta,
+  getImageGenProviderPreset,
+  isExternalCliEngineId,
+  type AssetInsertMode,
+} from "../../agent-catalog"
 import type {
   AgentApprovalDecision,
   AgentAttachment,
   AgentCanvasSyncEvent,
   AgentContextRef,
+  AgentHandoffRef,
   AgentStreamEvent,
   AgentToolStep,
   ChatMessage,
   ChatThread,
   ChatThreadSummary,
+  PendingGeneratedAssetItem,
 } from "../../server/agent-runner"
 import type { DesktopProjectSummary } from "../../server/desktop-projects"
 
@@ -53,6 +72,15 @@ type PendingAgentApproval = {
   sessionEligible: boolean
 }
 
+type PendingAssetApprovalState = {
+  approvalRequestId: string
+  batchId: string
+  sessionId: string
+  packageId: string
+  folderPath: string
+  items: PendingGeneratedAssetItem[]
+}
+
 type ExternalPendingApproval = {
   approvalRequestId: string
   operation: string
@@ -65,6 +93,10 @@ export function DesktopChatPanel({
   summary,
   contextRef,
   onClearContext,
+  handoffRef,
+  onClearHandoff,
+  onPickDesignSource,
+  onSubmitFigmaUrl,
   externalBusy,
   externalPendingApprovals = [],
   onDecideExternalApproval,
@@ -78,10 +110,15 @@ export function DesktopChatPanel({
   onSummaryChange,
   onCanvasSync,
   onJumpToComponent,
+  onStreamingChange,
 }: {
   summary: DesktopProjectSummary
   contextRef: AgentContextRef | null
   onClearContext: () => void
+  handoffRef?: AgentHandoffRef | null
+  onClearHandoff?: () => void
+  onPickDesignSource?: () => void
+  onSubmitFigmaUrl?: (url: string) => void
   externalBusy: boolean
   externalPendingApprovals?: ExternalPendingApproval[]
   onDecideExternalApproval?: (approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke") => Promise<void>
@@ -95,6 +132,7 @@ export function DesktopChatPanel({
   onSummaryChange?: (next: DesktopProjectSummary) => void
   onCanvasSync: (sync: AgentCanvasSyncEvent) => void
   onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
+  onStreamingChange?: (streaming: boolean) => void
 }) {
   const desktop = getDesktopApi()!
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -105,16 +143,30 @@ export function DesktopChatPanel({
   const [streamingMessage, setStreamingMessage] = useState<ChatMessage | null>(null)
   const [streamingThreadId, setStreamingThreadId] = useState<string>("")
   const [pendingApproval, setPendingApproval] = useState<PendingAgentApproval | null>(null)
+  const [pendingAssetApproval, setPendingAssetApproval] = useState<PendingAssetApprovalState | null>(null)
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null)
+  const [editingAssetPrompt, setEditingAssetPrompt] = useState("")
+  const [regeneratingAssetId, setRegeneratingAssetId] = useState<string | null>(null)
+  const [imageGenPrefs, setImageGenPrefs] = useState<ImageGenPreferences>(loadImageGenPreferences)
   const [prompt, setPrompt] = useState("")
   const [attachments, setAttachments] = useState<AgentAttachment[]>([])
   const [byokHasKey, setByokHasKey] = useState(false)
   const [chatError, setChatError] = useState("")
   const [chatNotice, setChatNotice] = useState("")
   const [rollingBackId, setRollingBackId] = useState("")
+  const [figmaUrlInputOpen, setFigmaUrlInputOpen] = useState(false)
+  const [figmaUrlDraft, setFigmaUrlDraft] = useState("")
+  const [confirmDeleteThreadOpen, setConfirmDeleteThreadOpen] = useState(false)
+  const [deletingThread, setDeletingThread] = useState(false)
 
   const prefs = loadByokPreferences()
   const activeProviderPreset = getAgentProviderPreset(prefs.provider)
   const isStreaming = Boolean(streamingMessage)
+
+  useEffect(() => {
+    onStreamingChange?.(isStreaming)
+  }, [isStreaming, onStreamingChange])
 
   const refreshThreads = async () => {
     const list = await desktop.listChatThreads(summary.session.canonicalProjectPath)
@@ -153,7 +205,19 @@ export function DesktopChatPanel({
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
-  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, pendingApproval])
+  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, pendingApproval, pendingAssetApproval])
+
+  useEffect(() => {
+    const syncPrefs = () => setImageGenPrefs(loadImageGenPreferences())
+    window.addEventListener("focus", syncPrefs)
+    window.addEventListener("storage", syncPrefs)
+    window.addEventListener(IMAGE_GEN_PREFS_EVENT, syncPrefs)
+    return () => {
+      window.removeEventListener("focus", syncPrefs)
+      window.removeEventListener("storage", syncPrefs)
+      window.removeEventListener(IMAGE_GEN_PREFS_EVENT, syncPrefs)
+    }
+  }, [])
 
   // Subscribe to real-time Electron IPC Agent stream events.
   useEffect(() => {
@@ -168,6 +232,9 @@ export function DesktopChatPanel({
           steps: [],
         })
         setPendingApproval(null)
+        setPendingAssetApproval(null)
+        setSelectedAssetIds([])
+        setEditingAssetId(null)
         return
       }
       if (event.type === "text-delta") {
@@ -196,6 +263,28 @@ export function DesktopChatPanel({
         })
         return
       }
+      if (event.type === "asset-approval-required") {
+        setPendingAssetApproval({
+          approvalRequestId: event.approvalRequestId,
+          batchId: event.batchId,
+          sessionId: event.sessionId,
+          packageId: event.packageId,
+          folderPath: event.folderPath,
+          items: event.items,
+        })
+        setSelectedAssetIds(event.items.map((item) => item.assetId))
+        setEditingAssetId(null)
+        setEditingAssetPrompt("")
+        return
+      }
+      if (event.type === "asset-approval-updated") {
+        setPendingAssetApproval((prev) => (
+          prev && prev.approvalRequestId === event.approvalRequestId
+            ? { ...prev, items: event.items }
+            : prev
+        ))
+        return
+      }
       if (event.type === "canvas-sync") {
         onCanvasSync(event.sync)
         return
@@ -204,6 +293,9 @@ export function DesktopChatPanel({
         setStreamingMessage(null)
         setStreamingThreadId("")
         setPendingApproval(null)
+        setPendingAssetApproval(null)
+        setSelectedAssetIds([])
+        setEditingAssetId(null)
         if (event.type === "turn-error") setChatError(event.error)
       }
     })
@@ -255,8 +347,10 @@ export function DesktopChatPanel({
     setChatError("")
     setChatNotice("")
     const outgoingAttachments = [...attachments]
+    const outgoingHandoff = handoffRef ?? null
     setPrompt("")
     setAttachments([])
+    if (outgoingHandoff) onClearHandoff?.()
 
     // Optimistically show user message while awaiting stream start.
     const optimisticUser: ChatMessage = {
@@ -265,6 +359,7 @@ export function DesktopChatPanel({
       text,
       createdAt: new Date().toISOString(),
       contextRef,
+      ...(outgoingHandoff ? { handoffRef: outgoingHandoff } : {}),
       ...(outgoingAttachments.length ? { attachments: outgoingAttachments.map((att) => ({ name: att.name, mimeType: att.mimeType, dataUrl: `data:${att.mimeType};base64,${att.dataBase64}` })) } : {}),
     }
     setActiveThread((prev) => prev
@@ -272,6 +367,8 @@ export function DesktopChatPanel({
       : { threadId: "", projectPath: summary.session.canonicalProjectPath, title: text.slice(0, 42), updatedAt: optimisticUser.createdAt, messageCount: 1, messages: [optimisticUser] })
 
     try {
+      const latestImagePrefs = loadImageGenPreferences()
+      setImageGenPrefs(latestImagePrefs)
       const cliProfile = isExternalCliEngineId(currentPrefs.engine) ? currentPrefs.cliProfiles[currentPrefs.engine] : undefined
       const updated = await desktop.sendChatTurn({
         threadId: activeThread?.threadId || undefined,
@@ -283,6 +380,7 @@ export function DesktopChatPanel({
         packages: summary.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
         prompt: text,
         contextRef,
+        handoffRef: outgoingHandoff,
         attachments: outgoingAttachments,
         provider: currentPrefs.provider,
         model: currentPrefs.model,
@@ -290,6 +388,8 @@ export function DesktopChatPanel({
         visionEnabled: currentPrefs.visionEnabled,
         cliExecutable: cliProfile?.command?.trim() || undefined,
         cliModel: cliProfile?.model?.trim() || undefined,
+        imageGen: toDesktopImageGenClientConfig(latestImagePrefs, currentPrefs),
+        assetInsertMode: latestImagePrefs.assetInsertMode,
       })
       setActiveThread(updated)
       await refreshThreads()
@@ -330,6 +430,63 @@ export function DesktopChatPanel({
     if (!pendingApproval) return
     await desktop.resolveAgentApproval(pendingApproval.approvalRequestId, decision)
     setPendingApproval(null)
+  }
+
+  const toggleAssetInsertMode = () => {
+    const latest = loadImageGenPreferences()
+    const nextMode: AssetInsertMode = latest.assetInsertMode === "confirm" ? "auto" : "confirm"
+    const updated: ImageGenPreferences = { ...latest, assetInsertMode: nextMode }
+    saveImageGenPreferences(updated)
+    setImageGenPrefs(updated)
+  }
+
+  const toggleAssetSelection = (assetId: string) => {
+    setSelectedAssetIds((prev) => (
+      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
+    ))
+  }
+
+  const handleRegeneratePendingItem = async (assetId: string, nextPrompt: string) => {
+    if (!pendingAssetApproval || regeneratingAssetId) return
+    const trimmed = nextPrompt.trim()
+    if (!trimmed) return
+    setRegeneratingAssetId(assetId)
+    setChatError("")
+    try {
+      const res = await desktop.regeneratePendingAsset({
+        approvalRequestId: pendingAssetApproval.approvalRequestId,
+        assetId,
+        prompt: trimmed,
+      })
+      if (!res.ok) {
+        setChatError(`单张重抽失败：${res.error}`)
+        return
+      }
+      setPendingAssetApproval((prev) => (prev ? { ...prev, items: res.items } : prev))
+      setSelectedAssetIds((prev) => {
+        const replaced = prev.map((id) => (id === assetId ? res.item.assetId : id))
+        return replaced.includes(res.item.assetId) ? replaced : [...replaced, res.item.assetId]
+      })
+      setEditingAssetId(null)
+      setEditingAssetPrompt("")
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setRegeneratingAssetId(null)
+    }
+  }
+
+  const respondAssetApproval = async (action: "approve" | "skip") => {
+    if (!pendingAssetApproval) return
+    await desktop.resolveAgentAssetApproval(
+      pendingAssetApproval.approvalRequestId,
+      action === "approve"
+        ? { action: "approve", selectedAssetIds }
+        : { action: "skip" },
+    )
+    setPendingAssetApproval(null)
+    setSelectedAssetIds([])
+    setEditingAssetId(null)
   }
 
   const displayedMessages = [
@@ -375,11 +532,7 @@ export function DesktopChatPanel({
               title="删除当前对话"
               aria-label="删除当前对话"
               disabled={isStreaming}
-              onClick={async () => {
-                await desktop.deleteChatThread(summary.session.canonicalProjectPath, activeThread.threadId)
-                setActiveThread(null)
-                await refreshThreads()
-              }}
+              onClick={() => setConfirmDeleteThreadOpen(true)}
             >
               <Trash2 className="size-3.5" />
             </Button>
@@ -415,8 +568,8 @@ export function DesktopChatPanel({
         </div>
       </div>
 
-      {/* External MCP active lock banner */}
-      {externalBusy ? (
+      {/* External MCP active lock banner (suppressed while our own turn is streaming via external CLI) */}
+      {externalBusy && !isStreaming ? (
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           <ShieldAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
           <span>外部 MCP Agent 正在操作当前工程，内置对话已临时锁定以防冲突。</span>
@@ -461,6 +614,151 @@ export function DesktopChatPanel({
             />
           ))
         )}
+
+        {/* Inline Generated Asset Approval Card while Agent Turn is paused (Stage & Confirm mode) */}
+        {pendingAssetApproval ? (
+          <div role="region" aria-label="待选 AI 素材确认卡" className="rounded-xl border border-sky-500/50 bg-sky-500/10 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 font-semibold text-sky-200">
+                <Sparkles className="size-3.5 text-sky-300" aria-hidden="true" />
+                挑选要入包的 AI 素材（{selectedAssetIds.length}/{pendingAssetApproval.items.length}）
+              </p>
+              <Badge variant="outline" className="h-4 border-sky-400/40 px-1.5 font-mono text-[9px] text-sky-200">
+                {pendingAssetApproval.folderPath}
+              </Badge>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              确认后仅写入当前未保存草稿（绝不直写磁盘），可勾选采用或对单张改词重抽。
+            </p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              {pendingAssetApproval.items.map((item) => {
+                const checked = selectedAssetIds.includes(item.assetId)
+                const isEditing = editingAssetId === item.assetId
+                const isRegen = regeneratingAssetId === item.assetId
+                return (
+                  <div
+                    key={item.assetId}
+                    className={`rounded-lg border p-1.5 transition ${
+                      checked ? "border-sky-400/60 bg-card/90" : "border-border/60 bg-card/40 opacity-65"
+                    }`}
+                  >
+                    <div
+                      className="relative flex h-24 items-center justify-center overflow-hidden rounded border border-white/10"
+                      style={{
+                        backgroundImage: "linear-gradient(45deg, #222631 25%, transparent 25%), linear-gradient(-45deg, #222631 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #222631 75%), linear-gradient(-45deg, transparent 75%, #222631 75%)",
+                        backgroundSize: "12px 12px",
+                        backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0",
+                        backgroundColor: "#171a22",
+                      }}
+                    >
+                      <img src={item.previewDataUrl} alt={item.name} className="max-h-full max-w-full object-contain" />
+                      <label className="absolute right-1 top-1 flex cursor-pointer items-center rounded bg-background/85 p-0.5 shadow">
+                        <input
+                          type="checkbox"
+                          aria-label={`选择采用 ${item.name}`}
+                          checked={checked}
+                          onChange={() => toggleAssetSelection(item.assetId)}
+                        />
+                      </label>
+                      {isRegen ? (
+                        <div className="absolute inset-0 flex items-center justify-center bg-background/70">
+                          <Loader2 className="size-4 animate-spin text-sky-300" />
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-1">
+                      <span className="truncate font-mono text-[10px] font-medium" title={item.name}>{item.name}</span>
+                      <span className="shrink-0 font-mono text-[9px] text-muted-foreground">{item.width}×{item.height}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-1">
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant="outline" className="h-4 px-1 text-[9px]">{item.category}</Badge>
+                        {item.appliedScale9Grid ? (
+                          <Badge variant="secondary" className="h-4 px-1 text-[9px]">9-slice</Badge>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(regeneratingAssetId)}
+                        onClick={() => {
+                          if (isEditing) {
+                            setEditingAssetId(null)
+                          } else {
+                            setEditingAssetId(item.assetId)
+                            setEditingAssetPrompt(item.prompt)
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                        title="修改提示词并重抽这一张"
+                      >
+                        <RotateCcw className="size-2.5" />重抽
+                      </button>
+                    </div>
+                    {isEditing ? (
+                      <div className="mt-1.5 space-y-1 border-t pt-1.5">
+                        <textarea
+                          rows={2}
+                          value={editingAssetPrompt}
+                          onChange={(event) => setEditingAssetPrompt(event.target.value)}
+                          placeholder="微调提示词…"
+                          className="w-full resize-none rounded border bg-background px-1.5 py-1 text-[10px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        />
+                        <div className="flex justify-end gap-1">
+                          <Button type="button" size="sm" variant="ghost" className="h-5 px-1.5 text-[10px]" onClick={() => setEditingAssetId(null)}>
+                            取消
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-5 px-2 text-[10px]"
+                            disabled={!editingAssetPrompt.trim() || Boolean(regeneratingAssetId)}
+                            onClick={() => void handleRegeneratePendingItem(item.assetId, editingAssetPrompt)}
+                          >
+                            重新生成
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                disabled={selectedAssetIds.length === 0 || Boolean(regeneratingAssetId)}
+                onClick={() => void respondAssetApproval("approve")}
+              >
+                采用已选 ({selectedAssetIds.length}) 并继续
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-[11px]"
+                disabled={Boolean(regeneratingAssetId)}
+                onClick={() => {
+                  const allIds = pendingAssetApproval.items.map((i) => i.assetId)
+                  setSelectedAssetIds((prev) => (prev.length === allIds.length ? [] : allIds))
+                }}
+              >
+                {selectedAssetIds.length === pendingAssetApproval.items.length ? "取消全选" : "全选"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-[11px]"
+                disabled={Boolean(regeneratingAssetId)}
+                onClick={() => void respondAssetApproval("skip")}
+              >
+                跳过素材继续
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Inline Save Approval Card while Agent Turn is paused */}
         {pendingApproval ? (
@@ -533,9 +831,61 @@ export function DesktopChatPanel({
 
       {/* Bottom Composer */}
       <div className="shrink-0 border-t bg-card/80 p-2.5">
-        {/* Context & Attachment Chips */}
-        {(contextRef || attachments.length > 0) ? (
+        {figmaUrlInputOpen && onSubmitFigmaUrl ? (
+          <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/10 p-1.5">
+            <input
+              type="url"
+              value={figmaUrlDraft}
+              onChange={(event) => setFigmaUrlDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && figmaUrlDraft.trim()) {
+                  event.preventDefault()
+                  onSubmitFigmaUrl(figmaUrlDraft.trim())
+                  setFigmaUrlDraft("")
+                  setFigmaUrlInputOpen(false)
+                } else if (event.key === "Escape") {
+                  setFigmaUrlInputOpen(false)
+                }
+              }}
+              placeholder="粘贴 https://www.figma.com/design/...?node-id=... 链接"
+              className="h-7 min-w-0 flex-1 rounded border bg-background px-2 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              autoFocus
+            />
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              disabled={!figmaUrlDraft.trim()}
+              onClick={() => {
+                if (!figmaUrlDraft.trim()) return
+                onSubmitFigmaUrl(figmaUrlDraft.trim())
+                setFigmaUrlDraft("")
+                setFigmaUrlInputOpen(false)
+              }}
+            >
+              解析
+            </Button>
+            <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="关闭链接输入" onClick={() => setFigmaUrlInputOpen(false)}>
+              <X className="size-3" />
+            </Button>
+          </div>
+        ) : null}
+        {/* Context, Design Hand-off & Attachment Chips */}
+        {(contextRef || handoffRef || attachments.length > 0) ? (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {handoffRef ? (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-500/45 bg-violet-500/15 px-2 py-0.5 text-[11px] text-violet-200">
+                <FileCode2 className="size-3 shrink-0 text-violet-300" aria-hidden="true" />
+                <span className="truncate">
+                  {handoffRef.name} · {handoffRef.boardName} ({Math.round(handoffRef.width)}×{Math.round(handoffRef.height)} · {handoffRef.assetCount}切图/{handoffRef.textCount}文本)
+                </span>
+                {onClearHandoff ? (
+                  <button type="button" aria-label="移除设计交付包" onClick={onClearHandoff} className="hover:text-white">
+                    <X className="size-3" />
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
             {contextRef ? (
               <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-200">
                 <span className="truncate">
@@ -598,6 +948,58 @@ export function DesktopChatPanel({
             >
               <ImagePlus className="size-3.5" />参考图
             </Button>
+            {onPickDesignSource ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground"
+                disabled={externalBusy || isStreaming}
+                title="导入本地 PSD / Figma (.fig) 设计稿并提取给 AI 按需拼装"
+                onClick={onPickDesignSource}
+              >
+                <FileCode2 className="size-3.5" />设计稿
+              </Button>
+            ) : null}
+            {onSubmitFigmaUrl ? (
+              <Button
+                type="button"
+                variant={figmaUrlInputOpen ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground"
+                disabled={externalBusy || isStreaming}
+                title="粘贴 Figma Frame 链接通过官方 REST API 直拉高保真切图与参考图"
+                onClick={() => setFigmaUrlInputOpen((prev) => !prev)}
+              >
+                <Link2 className="size-3.5" />Figma 链接
+              </Button>
+            ) : null}
+            {imageGenPrefs.enabled ? (
+              <Button
+                type="button"
+                variant={imageGenPrefs.assetInsertMode === "confirm" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2 text-[11px] text-sky-300"
+                disabled={externalBusy || isStreaming}
+                title={`AI 位图生图已开启（${getImageGenProviderPreset(imageGenPrefs.provider).shortName}，单轮上限 ${imageGenPrefs.maxImagesPerTurn} 张）。点击切换「自动入包 / 先选再入」。`}
+                onClick={toggleAssetInsertMode}
+              >
+                <Sparkles className="size-3" />
+                {imageGenPrefs.assetInsertMode === "confirm" ? "素材:先选再入" : "素材:自动入包"}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px] text-muted-foreground"
+                disabled={externalBusy || isStreaming}
+                title="SVG 矢量切图已内置可用；点击打开「设置 → 图像生成」启用 AI 位图生图"
+                onClick={onOpenSettings}
+              >
+                <Sparkles className="size-3" />AI生图
+              </Button>
+            )}
             <input
               ref={fileInputRef}
               type="file"
@@ -634,6 +1036,29 @@ export function DesktopChatPanel({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteThreadOpen}
+        title="删除当前对话记录？"
+        description={`将永久移除会话「${activeThread?.title || "未命名对话"}」中的 ${activeThread?.messages.length ?? 0} 条消息记录。`}
+        detail="工程当前的草稿与磁盘文件不受影响，但对话上下文与本会话检查点索引将无法恢复。"
+        confirmLabel="确认删除"
+        confirmVariant="destructive"
+        busy={deletingThread}
+        onCancel={() => setConfirmDeleteThreadOpen(false)}
+        onConfirm={async () => {
+          if (!activeThread?.threadId) return
+          setDeletingThread(true)
+          try {
+            await desktop.deleteChatThread(summary.session.canonicalProjectPath, activeThread.threadId)
+            setActiveThread(null)
+            await refreshThreads()
+            setConfirmDeleteThreadOpen(false)
+          } finally {
+            setDeletingThread(false)
+          }
+        }}
+      />
     </div>
   )
 }
@@ -672,6 +1097,11 @@ function ChatBubble({
           {message.contextRef ? (
             <Badge variant="outline" className="h-4 px-1 text-[10px]">
               @{message.contextRef.componentName}{message.contextRef.nodeName ? `/${message.contextRef.nodeName}` : ""}
+            </Badge>
+          ) : null}
+          {message.handoffRef ? (
+            <Badge variant="outline" className="h-4 border-violet-500/45 bg-violet-500/15 px-1 text-[10px] text-violet-200">
+              设计稿:{message.handoffRef.boardName}
             </Badge>
           ) : null}
         </div>
