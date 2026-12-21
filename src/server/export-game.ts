@@ -8,7 +8,7 @@ import { publishNode } from "@openfairygui/functions/node"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
-import { assertNotPrivateMakerPath } from "./backend-files"
+import { assertNotPrivateMakerPath, canonicalPathKey } from "./backend-files"
 
 export const GAME_EXPORT_TARGETS = ["project", "unity", "layabox", "cocos", "unreal"] as const
 export type GameExportTarget = typeof GAME_EXPORT_TARGETS[number]
@@ -61,10 +61,7 @@ export const exportGameInput = z.object({
   packageNames: z.array(z.string().min(1).max(256)).max(500).optional(),
 }).strict()
 
-const normalizeKey = (target: string) => {
-  const resolved = path.resolve(target)
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved
-}
+const normalizeKey = (target: string) => canonicalPathKey(target)
 
 const isContained = (parent: string, child: string) => {
   const rel = path.relative(parent, child)

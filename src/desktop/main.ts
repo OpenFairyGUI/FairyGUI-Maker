@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { access, mkdir } from "node:fs/promises"
+import { access, mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron"
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, screen, shell } from "electron"
 
 import {
   getAgentProviderPreset,
@@ -16,11 +16,14 @@ import type { AgentApprovalDecision, AgentAssetApprovalDecision } from "../serve
 import { COOKIE_NAME } from "../server/auth"
 import { startMakerHost } from "../server/host"
 import type { ImageGenRuntimeConfig } from "../server/image-providers"
+import { compareBaselineWithPng, saveBaselineFromPng } from "../server/visual-baselines"
 import { createElectronHeadlessLauncher } from "./electron-headless"
 import type {
+  DesktopCompareVisualBaselineInput,
   DesktopImageGenClientConfig,
   DesktopListProviderModelsInput,
   DesktopRegenerateResourceInput,
+  DesktopSaveVisualBaselineInput,
   DesktopSendChatTurnInput,
   DesktopTestAgentConnectionInput,
   DesktopTestImageGenConnectionInput,
@@ -39,6 +42,7 @@ import {
 } from "./mcp-installer"
 import { DesktopSecretStore } from "./secret-store"
 import { checkForDesktopUpdates } from "./updater"
+import { loadWindowState, saveWindowState, type PersistedWindowState } from "./window-state"
 
 const PREFERRED_PORT = Number(process.env.FAIRYGUI_MAKER_PORT ?? 3847)
 const SMOKE_MODE = process.env.FAIRYGUI_MAKER_DESKTOP_SMOKE === "1" || process.argv.includes("--desktop-smoke")
@@ -83,6 +87,7 @@ async function startHostWithFallback(options: Parameters<typeof startMakerHost>[
 
 let mainWindow: BrowserWindow | null = null
 let activeHost: Awaited<ReturnType<typeof startMakerHost>> | null = null
+let activeDataDir: string | null = null
 let quitting = false
 let windowGuardState: { sessionId: string | null; projectName: string | null; isAiStreaming: boolean } = {
   sessionId: null,
@@ -128,10 +133,16 @@ app.on("second-instance", () => {
   mainWindow.focus()
 })
 
-async function createMainWindow(origin: string, token: string): Promise<BrowserWindow> {
+async function createMainWindow(origin: string, token: string, dataDir?: string): Promise<BrowserWindow> {
+  const windowStatePath = dataDir ? path.join(dataDir, "desktop-window-state.json") : null
+  const initialState: PersistedWindowState = !SMOKE_MODE && windowStatePath
+    ? await loadWindowState(windowStatePath, screen.getAllDisplays())
+    : { width: 1440, height: 920, isMaximized: false }
+
   const win = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    ...(initialState.x !== undefined && initialState.y !== undefined ? { x: initialState.x, y: initialState.y } : {}),
+    width: initialState.width,
+    height: initialState.height,
     minWidth: 1080,
     minHeight: 700,
     show: false,
@@ -146,9 +157,50 @@ async function createMainWindow(origin: string, token: string): Promise<BrowserW
     },
   })
 
+  let lastNormalBounds = {
+    x: initialState.x,
+    y: initialState.y,
+    width: initialState.width,
+    height: initialState.height,
+  }
+  let saveBoundsTimer: ReturnType<typeof setTimeout> | null = null
+  const persistCurrentWindowState = () => {
+    if (SMOKE_MODE || !windowStatePath || win.isDestroyed()) return
+    const maximized = win.isMaximized()
+    if (!maximized && !win.isMinimized()) {
+      lastNormalBounds = win.getBounds()
+    }
+    const payload: PersistedWindowState = {
+      ...(lastNormalBounds.x !== undefined && lastNormalBounds.y !== undefined
+        ? { x: lastNormalBounds.x, y: lastNormalBounds.y }
+        : {}),
+      width: lastNormalBounds.width,
+      height: lastNormalBounds.height,
+      isMaximized: maximized,
+    }
+    void saveWindowState(windowStatePath, payload).catch(() => undefined)
+  }
+  const schedulePersistWindowState = () => {
+    if (SMOKE_MODE || !windowStatePath) return
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer)
+    saveBoundsTimer = setTimeout(() => {
+      saveBoundsTimer = null
+      persistCurrentWindowState()
+    }, 250)
+  }
+
+  if (!SMOKE_MODE && windowStatePath) {
+    win.on("resize", schedulePersistWindowState)
+    win.on("move", schedulePersistWindowState)
+    win.on("maximize", schedulePersistWindowState)
+    win.on("unmaximize", schedulePersistWindowState)
+  }
+
   if (!SMOKE_MODE) {
     win.once("ready-to-show", () => {
-      if (!win.isDestroyed() && !win.isVisible()) win.show()
+      if (win.isDestroyed()) return
+      if (initialState.isMaximized) win.maximize()
+      if (!win.isVisible()) win.show()
     })
   }
 
@@ -203,6 +255,11 @@ async function createMainWindow(origin: string, token: string): Promise<BrowserW
   let allowWindowClose = false
   let confirmingClose = false
   win.on("close", (event) => {
+    if (saveBoundsTimer) {
+      clearTimeout(saveBoundsTimer)
+      saveBoundsTimer = null
+    }
+    persistCurrentWindowState()
     if (SMOKE_MODE || allowWindowClose) return
     const host = activeHost
     const guardSessionId = windowGuardState.sessionId
@@ -375,6 +432,41 @@ function registerIpc(
     return access(path.resolve(targetPath)).then(() => true, () => false)
   })
 
+  ipcMain.handle("maker:copy-image-to-clipboard", async (_event, pngBytes: Uint8Array) => {
+    try {
+      const buffer = Buffer.from(pngBytes)
+      const img = nativeImage.createFromBuffer(buffer)
+      if (img.isEmpty()) {
+        return { ok: false, error: "截图数据无效，无法写入系统剪贴板。" }
+      }
+      const normalized = new Uint8Array(buffer.byteLength)
+      normalized.set(buffer)
+      await clipboard.write([new ClipboardItem({ "image/png": new Blob([normalized.buffer], { type: "image/png" }) })])
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  ipcMain.handle("maker:save-png-dialog", async (_event, input: { defaultFileName: string; pngBytes: Uint8Array }) => {
+    const win = getWindow()
+    const safeName = (input?.defaultFileName || "fairygui-capture.png").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+    const result = await dialog.showSaveDialog(win ?? ({} as BrowserWindow), {
+      title: "保存画布截图",
+      defaultPath: path.join(app.getPath("pictures"), safeName.toLowerCase().endsWith(".png") ? safeName : `${safeName}.png`),
+      filters: [{ name: "PNG 图片", extensions: ["png"] }],
+    })
+    if (result.canceled || !result.filePath) {
+      return { ok: false as const, canceled: true }
+    }
+    try {
+      await writeFile(result.filePath, Buffer.from(input.pngBytes))
+      return { ok: true as const, filePath: result.filePath }
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
   ipcMain.handle("maker:resolve-resource-disk-path", (_event, input: { sessionId: string; packageId: string; resourceId?: string }) =>
     host.desktop.resolveResourceDiskPath(input),
   )
@@ -385,6 +477,34 @@ function registerIpc(
       projectName: typeof input?.projectName === "string" && input.projectName.trim() ? input.projectName : null,
       isAiStreaming: Boolean(input?.isAiStreaming),
     }
+  })
+
+  ipcMain.handle("maker:save-visual-baseline", (_event, input: DesktopSaveVisualBaselineInput) => {
+    const win = getWindow()
+    return saveBaselineFromPng(host.visualBaselines, {
+      suite: input.suite,
+      key: input.key,
+      png: Buffer.from(input.pngBytes),
+      mode: input.mode,
+      view: input.view,
+      userAgent: win?.webContents.getUserAgent() ?? null,
+      source: input.source,
+      replace: input.replace,
+      reason: input.reason ?? null,
+    })
+  })
+
+  ipcMain.handle("maker:compare-visual-baseline", (_event, input: DesktopCompareVisualBaselineInput) => {
+    const win = getWindow()
+    return compareBaselineWithPng(host.visualBaselines, {
+      suite: input.suite,
+      key: input.key,
+      png: Buffer.from(input.pngBytes),
+      mode: input.mode,
+      view: input.view,
+      userAgent: win?.webContents.getUserAgent() ?? null,
+      tolerance: input.tolerance,
+    })
   })
 
   ipcMain.handle("maker:list-recent-projects", () => host.desktop.listRecentProjects())
@@ -847,12 +967,13 @@ async function bootstrap() {
     },
   })
   activeHost = host
+  activeDataDir = dataDir
   registerIpc(host, dataDir, secretStore, tokenPersistent)
   // Silently keep already-configured external MCP clients aligned with the current port, token, and latest tool rules.
   if (!SMOKE_MODE) {
     void syncConfiguredMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }).catch(() => undefined)
   }
-  mainWindow = await createMainWindow(host.origin, host.token)
+  mainWindow = await createMainWindow(host.origin, host.token, dataDir)
 
   if (SMOKE_MODE) {
     try {
@@ -897,7 +1018,7 @@ app.on("window-all-closed", () => {
 app.on("activate", () => {
   if (process.platform !== "darwin" || SMOKE_MODE || quitting || !activeHost) return
   if (BrowserWindow.getAllWindows().length === 0 && !mainWindow) {
-    void createMainWindow(activeHost.origin, activeHost.token).then((win) => {
+    void createMainWindow(activeHost.origin, activeHost.token, activeDataDir ?? undefined).then((win) => {
       mainWindow = win
     }).catch((error) => {
       console.error("Failed to recreate main window on macOS activate:", error)

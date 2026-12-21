@@ -111,6 +111,11 @@ export async function startPlayerRenderer(artifact: ArtifactManifest, iframe: HT
     renderSessionId: delivery.renderSessionId,
     setPickMode: (enabled: boolean) => frame.setPickMode(enabled),
     setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => frame.setPickHandler(handler),
+    setSelectedTarget: (targetId: string | null) => frame.setSelectedTarget?.(targetId) ?? Promise.resolve({}),
+    setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean }) =>
+      frame.setStageDisplay?.(display) ?? Promise.resolve({}),
+    setWheelZoomHandler: (handler: ((deltaZoom: number) => void) | null) => frame.setWheelZoomHandler?.(handler),
+    setPanChangedHandler: (handler: ((pan: { panX: number; panY: number }) => void) | null) => frame.setPanChangedHandler?.(handler),
     stop: () => { delivery.stop(); frame.destroy() },
   }
 }

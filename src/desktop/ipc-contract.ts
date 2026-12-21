@@ -48,6 +48,11 @@ import type {
 } from "../server/generated-assets"
 import type { ImageConnectionTestResult } from "../server/image-providers"
 import type { ProjectUiSpec, SaveProjectUiSpecInput } from "../server/project-spec"
+import type {
+  CompareVisualBaselinePngResult,
+  SaveVisualBaselinePngResult,
+  VisualEnvironment,
+} from "../server/visual-baselines"
 import type { SliceImportApplyResult, SliceImportPreviewResult } from "../server/slice-import"
 import type { UpdateCheckResult } from "./updater"
 
@@ -260,6 +265,26 @@ export type DesktopRollbackTurnResult =
   | { ok: true; summary: DesktopProjectSummary; replayedCount: number; threadId: string; turnMessageId: string; thread: ChatThread | null }
   | { ok: false; error: string }
 
+export type DesktopSaveVisualBaselineInput = {
+  suite: string
+  key: string
+  pngBytes: Uint8Array
+  mode: "viewer" | "player"
+  view: VisualEnvironment["view"]
+  source: Record<string, unknown>
+  replace?: boolean
+  reason?: string
+}
+
+export type DesktopCompareVisualBaselineInput = {
+  suite: string
+  key: string
+  pngBytes: Uint8Array
+  mode: "viewer" | "player"
+  view: VisualEnvironment["view"]
+  tolerance?: { maxDifferentPixels?: number; maxMeanAbsoluteError?: number }
+}
+
 export type MakerDesktopApi = {
   readonly isDesktop: true
   readonly platform: string
@@ -272,6 +297,11 @@ export type MakerDesktopApi = {
   revealInFolder(targetPath: string): Promise<{ ok: boolean; error?: string }>
   openLocalFile(targetPath: string): Promise<{ ok: boolean; error?: string }>
   pathExists(targetPath: string): Promise<boolean>
+  copyImageToClipboard(pngBytes: Uint8Array): Promise<{ ok: boolean; error?: string }>
+  savePngDialog(input: { defaultFileName: string; pngBytes: Uint8Array }): Promise<
+    | { ok: true; filePath: string }
+    | { ok: false; canceled?: boolean; error?: string }
+  >
   resolveResourceDiskPath(input: { sessionId: string; packageId: string; resourceId?: string }): Promise<ResolvedResourceDiskPath | null>
   setWindowGuardState(input: { sessionId: string | null; projectName?: string | null; isAiStreaming?: boolean }): Promise<void>
   listRecentProjects(): Promise<RecentDesktopProject[]>
@@ -350,6 +380,8 @@ export type MakerDesktopApi = {
   testImageGenConnection(input: DesktopTestImageGenConnectionInput): Promise<ImageConnectionTestResult>
   syncImageGenConfig(config: DesktopImageGenClientConfig | null): Promise<boolean>
   captureArtboards(input: CaptureArtboardsInput): Promise<CaptureArtboardsResult>
+  saveVisualBaseline(input: DesktopSaveVisualBaselineInput): Promise<SaveVisualBaselinePngResult>
+  compareVisualBaseline(input: DesktopCompareVisualBaselineInput): Promise<CompareVisualBaselinePngResult>
   listChatThreads(projectPath: string): Promise<ChatThreadSummary[]>
   getChatThread(projectPath: string, threadId: string): Promise<ChatThread | null>
   deleteChatThread(projectPath: string, threadId: string): Promise<void>

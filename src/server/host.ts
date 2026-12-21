@@ -583,6 +583,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     token,
     approvalToken,
     project,
+    visualBaselines,
     preauthorizedProjects,
     desktop: {
       enabled: desktopMode,

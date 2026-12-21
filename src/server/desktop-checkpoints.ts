@@ -5,6 +5,8 @@ import type { UamTransactionOperation } from "@openfairygui/core"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
+import { canonicalPathKey } from "./backend-files"
+
 export type TurnCheckpointMeta = {
   checkpointId: string
   projectPath: string
@@ -45,8 +47,7 @@ const storedCheckpointSchema = z.object({
 })
 
 function projectHash(projectPath: string) {
-  const normalized = process.platform === "win32" ? path.resolve(projectPath).toLowerCase() : path.resolve(projectPath)
-  return createHash("sha256").update(normalized).digest("hex").slice(0, 16)
+  return createHash("sha256").update(canonicalPathKey(projectPath)).digest("hex").slice(0, 16)
 }
 
 function serializeValue(value: unknown): unknown {

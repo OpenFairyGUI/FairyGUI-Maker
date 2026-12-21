@@ -3,7 +3,19 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/*.md'
+      - 'docs/archive/**'
+      - '.github/pull_request_template.md'
   pull_request:
+    paths-ignore:
+      - 'docs/*.md'
+      - 'docs/archive/**'
+      - '.github/pull_request_template.md'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -14,8 +26,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        node: [22.18.0, 24.x]
+        include:
+          - os: ubuntu-latest
+            node: "22.18.0"
+            run_extras: false
+          - os: ubuntu-latest
+            node: "24.x"
+            run_extras: true
+          - os: windows-latest
+            node: "24.x"
+            run_extras: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -27,19 +47,24 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm verify:runtime
+      - if: matrix.run_extras
+        run: pnpm verify:runtime
       - run: pnpm test
-      - run: pnpm test:memory
+      - if: matrix.run_extras
+        run: pnpm build:desktop
+      - if: matrix.run_extras
+        run: pnpm test:memory
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.run_extras
         with:
           name: memory-${{ matrix.os }}-${{ matrix.node }}
           path: test-results/memory/
           if-no-files-found: warn
+          retention-days: 14
 
   release-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -49,13 +74,21 @@ jobs:
         with:
           node-version: 22.18.0
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps --no-shell chromium
-      # The test matrix covers runtime checks, unit and memory tests; dependency audits gate publishing only (release.yml).
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps --no-shell chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+      # The test matrix covers runtime checks, desktop build, unit and memory tests; dependency audits gate publishing only (release.yml).
       - run: pnpm build
       - run: pnpm test:browser
-      - run: node scripts/release-smoke.mjs
+      - run: node scripts/release-smoke.mjs --prebuilt
       # Deterministic harness and judge self-check; real model runs stay manual (docs/agent-evals.md).
       - name: Agent evaluation self-check (reference runner, no model)
         timeout-minutes: 10

@@ -4,6 +4,8 @@ import path from "node:path"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
+import { canonicalPathKey } from "./backend-files"
+
 export const projectUiSpecSchema = z.object({
   projectPath: z.string().min(1).max(4_096),
   updatedAt: z.string(),
@@ -21,8 +23,7 @@ export type ProjectUiSpec = z.infer<typeof projectUiSpecSchema>
 export type SaveProjectUiSpecInput = Omit<ProjectUiSpec, "updatedAt">
 
 function projectHash(projectPath: string) {
-  const normalized = process.platform === "win32" ? path.resolve(projectPath).toLowerCase() : path.resolve(projectPath)
-  return createHash("sha256").update(normalized).digest("hex").slice(0, 16)
+  return createHash("sha256").update(canonicalPathKey(projectPath)).digest("hex").slice(0, 16)
 }
 
 export function createEmptyProjectUiSpec(projectPath: string): ProjectUiSpec {

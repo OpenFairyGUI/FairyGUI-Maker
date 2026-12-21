@@ -17,6 +17,8 @@ const packageMetadata = JSON.parse(await readFile(path.join(root, "package.json"
 const expectedVersion = packageMetadata.version
 // verify:release passes --audit so a release fails on any advisory in what users install; CI leaves audits to the release path.
 const auditConsumer = process.argv.includes("--audit")
+// CI / verify:release can pass --prebuilt after running `pnpm build` right before packing to avoid running `prepack` twice.
+const prebuilt = process.argv.includes("--prebuilt")
 
 function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -159,7 +161,7 @@ try {
   }
 
   console.log("Release smoke: packing candidate")
-  await run(npmCommand, ["pack", "--silent", "--pack-destination", tempRoot], { env: npmEnv })
+  await run(npmCommand, ["pack", "--silent", "--pack-destination", tempRoot, ...(prebuilt ? ["--ignore-scripts"] : [])], { env: npmEnv })
   const tarballs = (await readdir(tempRoot)).filter((file) => file.endsWith(".tgz"))
   if (tarballs.length !== 1) throw new Error(`Expected one package tarball, found ${tarballs.length}`)
   const tarball = path.join(tempRoot, tarballs[0])
@@ -302,7 +304,8 @@ try {
   const status = await fetch(`${origin}/api/status`, { headers })
   if (!status.ok) throw new Error(await status.text())
   const home = await fetch(origin, { headers })
-  if (!home.ok || !(await home.text()).includes("FairyGUI Workbench")) throw new Error("Installed Host did not serve the Workbench")
+  const homeHtml = await home.text()
+  if (!home.ok || !homeHtml.includes("<title>FairyGUI Maker</title>")) throw new Error("Installed Host did not serve the FairyGUI Maker UI")
   for (const mode of ["viewer", "player"]) {
     const entry = await fetch(`${origin}/${mode}-runtime.html`)
     if (!entry.ok || !entry.headers.get("content-security-policy")?.includes("sandbox allow-scripts;")) throw new Error("Installed runtime entry is not sandboxed")

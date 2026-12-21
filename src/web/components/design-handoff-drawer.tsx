@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import { useEffect, useId, useMemo, useState } from "react"
 
+import type { SettingsTabId } from "@/components/desktop-dialogs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { getDesktopApi } from "@/lib/desktop-bridge"
@@ -80,7 +81,7 @@ export function DesignHandoffDrawer({
   source: DesignPluginSource | null
   onClose: () => void
   onExtracted: (payload: DesignHandoffExtractedPayload) => void
-  onOpenSettings?: () => void
+  onOpenSettings?: (tab?: SettingsTabId) => void
   onSwitchToFile?: () => void
 }) {
   const desktop = getDesktopApi()!
@@ -286,7 +287,7 @@ export function DesignHandoffDrawer({
               {source?.kind === "url" ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {onOpenSettings ? (
-                    <Button type="button" size="sm" variant="secondary" onClick={() => { onClose(); onOpenSettings() }}>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => { onClose(); onOpenSettings("plugins") }}>
                       前往「设置 → 设计源插件」配置 Figma Token
                     </Button>
                   ) : null}

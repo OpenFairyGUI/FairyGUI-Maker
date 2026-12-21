@@ -21,10 +21,14 @@ export type RendererFrameSession = {
   observe(): Promise<ViewerObservation & { runtimeEventSeq: number }>
   setView(view: Partial<ViewerViewState>): Promise<Record<string, unknown>>
   setPickMode(enabled: boolean): Promise<Record<string, unknown>>
+  setSelectedTarget?(targetId: string | null): Promise<Record<string, unknown>>
+  setStageDisplay?(display: { panX?: number; panY?: number; checkerboard?: boolean }): Promise<Record<string, unknown>>
   syncSourceRevision?(sourceRevision: string): Promise<Record<string, unknown>>
   applyOperations(operations: ViewerOperation[], expectedRuntimeEventSeq?: number): Promise<Record<string, unknown>>
   setInteractionHandler(handler: ((event: ViewerInteractionEvent) => void) | null): void
   setPickHandler(handler: ((picked: ViewerPickedElement) => void) | null): void
+  setWheelZoomHandler?(handler: ((deltaZoom: number) => void) | null): void
+  setPanChangedHandler?(handler: ((pan: { panX: number; panY: number }) => void) | null): void
   destroy(): void
 }
 
@@ -35,6 +39,8 @@ export async function connectRendererChannel(target: Window, mode: RendererMode,
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void; timeout: ReturnType<typeof setTimeout> }>()
   let interactionHandler: ((event: ViewerInteractionEvent) => void) | null = null
   let pickHandler: ((picked: ViewerPickedElement) => void) | null = null
+  let wheelZoomHandler: ((deltaZoom: number) => void) | null = null
+  let panChangedHandler: ((pan: { panX: number; panY: number }) => void) | null = null
   let closed = false
   let closeReason: unknown
   let resolveReady!: () => void
@@ -51,6 +57,8 @@ export async function connectRendererChannel(target: Window, mode: RendererMode,
     pending.clear()
     interactionHandler = null
     pickHandler = null
+    wheelZoomHandler = null
+    panChangedHandler = null
     channel.port1.onmessage = null
     channel.port1.close()
     channel.port2.close()
@@ -70,6 +78,8 @@ export async function connectRendererChannel(target: Window, mode: RendererMode,
     if (message.kind === "fatal") { close(new Error(message.error)); return }
     if (message.kind === "interaction") { interactionHandler?.(message.value); return }
     if (message.kind === "element-picked") { pickHandler?.(message.value); return }
+    if (message.kind === "wheel-zoom") { wheelZoomHandler?.(message.deltaZoom); return }
+    if (message.kind === "pan-changed") { panChangedHandler?.({ panX: message.panX, panY: message.panY }); return }
     if (message.kind !== "response") return
     const request = pending.get(message.requestId)
     if (!request) return
@@ -107,10 +117,15 @@ export async function connectRendererChannel(target: Window, mode: RendererMode,
     observe: () => send<ViewerObservation & { runtimeEventSeq: number }>({ kind: "observe" }),
     setView: (view: Partial<ViewerViewState>) => send<Record<string, unknown>>({ kind: "set-view", view }),
     setPickMode: (enabled: boolean) => send<Record<string, unknown>>({ kind: "set-pick-mode", enabled }),
+    setSelectedTarget: (targetId: string | null) => send<Record<string, unknown>>({ kind: "set-selected-target", targetId }),
+    setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean }) =>
+      send<Record<string, unknown>>({ kind: "set-stage-display", ...display }),
     syncSourceRevision: (sourceRevision: string) => send<Record<string, unknown>>({ kind: "sync-source-revision", sourceRevision }),
     applyOperations: (operations: ViewerOperation[], expectedRuntimeEventSeq?: number) => send<Record<string, unknown>>({ kind: "apply-operations", operations, expectedRuntimeEventSeq }),
     setInteractionHandler(handler: ((event: ViewerInteractionEvent) => void) | null) { if (!closed) interactionHandler = handler },
     setPickHandler(handler: ((picked: ViewerPickedElement) => void) | null) { if (!closed) pickHandler = handler },
+    setWheelZoomHandler(handler: ((deltaZoom: number) => void) | null) { if (!closed) wheelZoomHandler = handler },
+    setPanChangedHandler(handler: ((pan: { panX: number; panY: number }) => void) | null) { if (!closed) panChangedHandler = handler },
     destroy: () => close(new Error(`${mode} runtime session closed.`)),
   }
 }

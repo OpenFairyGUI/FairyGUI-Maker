@@ -50,7 +50,7 @@
 		"test:memory": "node --import tsx scripts/memory-stress.ts",
 		"eval:agent": "node --import tsx scripts/agent-evals.ts",
 		"verify:runtime": "node scripts/verify-release-inputs.mjs",
-		"verify:release": "pnpm verify:runtime && pnpm test && pnpm test:memory && pnpm test:browser && pnpm audit --prod && node scripts/release-smoke.mjs --audit"
+		"verify:release": "pnpm verify:runtime && pnpm test && pnpm test:memory && pnpm test:browser && pnpm audit --prod && node scripts/release-smoke.mjs --audit --prebuilt"
 	},
 	"dependencies": {
 		"@ai-sdk/anthropic": "4.0.125",

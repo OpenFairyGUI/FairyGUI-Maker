@@ -1,15 +1,20 @@
 import {
+  ArrowDown,
   BookOpen,
   Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileCode2,
   ImagePlus,
   Link2,
   Loader2,
+  Maximize2,
   MessageSquarePlus,
   Play,
+  RefreshCw,
   RotateCcw,
   Send,
   Settings,
@@ -20,18 +25,22 @@ import {
   User,
   X,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import {
+  BYOK_PREFS_EVENT,
   IMAGE_GEN_PREFS_EVENT,
   loadByokPreferences,
   loadImageGenPreferences,
   saveImageGenPreferences,
   toDesktopImageGenClientConfig,
+  type ByokPreferences,
   type ImageGenPreferences,
+  type SettingsTabId,
 } from "@/components/desktop-dialogs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ChatMarkdown } from "@/components/ui/chat-markdown"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { getDesktopApi } from "@/lib/desktop-bridge"
 import {
@@ -128,7 +137,7 @@ export function DesktopChatPanel({
   onConsumeInjectedPrompt?: () => void
   hasUiSpec?: boolean
   onOpenProjectSpec?: () => void
-  onOpenSettings: () => void
+  onOpenSettings: (tab?: SettingsTabId) => void
   onSummaryChange?: (next: DesktopProjectSummary) => void
   onCanvasSync: (sync: AgentCanvasSyncEvent) => void
   onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
@@ -136,7 +145,17 @@ export function DesktopChatPanel({
 }) {
   const desktop = getDesktopApi()!
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const feedScrollRef = useRef<HTMLDivElement>(null)
   const scrollEndRef = useRef<HTMLDivElement>(null)
+  const composerInputRef = useRef<HTMLTextAreaElement>(null)
+  const pinnedToBottomRef = useRef(true)
+  const lastTurnErroredRef = useRef(false)
+  const lastOutgoingRef = useRef<{
+    prompt: string
+    attachments: AgentAttachment[]
+    handoffRef: AgentHandoffRef | null
+    optimisticId: string
+  } | null>(null)
 
   const [threads, setThreads] = useState<ChatThreadSummary[]>([])
   const [activeThread, setActiveThread] = useState<ChatThread | null>(null)
@@ -148,21 +167,51 @@ export function DesktopChatPanel({
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null)
   const [editingAssetPrompt, setEditingAssetPrompt] = useState("")
   const [regeneratingAssetId, setRegeneratingAssetId] = useState<string | null>(null)
+  const [byokPrefs, setByokPrefs] = useState<ByokPreferences>(loadByokPreferences)
   const [imageGenPrefs, setImageGenPrefs] = useState<ImageGenPreferences>(loadImageGenPreferences)
   const [prompt, setPrompt] = useState("")
   const [attachments, setAttachments] = useState<AgentAttachment[]>([])
   const [byokHasKey, setByokHasKey] = useState(false)
   const [chatError, setChatError] = useState("")
   const [chatNotice, setChatNotice] = useState("")
+  const [failedDraft, setFailedDraft] = useState<{
+    prompt: string
+    attachments: AgentAttachment[]
+    handoffRef: AgentHandoffRef | null
+  } | null>(null)
+  const [pinnedToBottom, setPinnedToBottom] = useState(true)
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null)
   const [rollingBackId, setRollingBackId] = useState("")
   const [figmaUrlInputOpen, setFigmaUrlInputOpen] = useState(false)
   const [figmaUrlDraft, setFigmaUrlDraft] = useState("")
   const [confirmDeleteThreadOpen, setConfirmDeleteThreadOpen] = useState(false)
   const [deletingThread, setDeletingThread] = useState(false)
 
-  const prefs = loadByokPreferences()
+  const prefs = byokPrefs
   const activeProviderPreset = getAgentProviderPreset(prefs.provider)
   const isStreaming = Boolean(streamingMessage)
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    pinnedToBottomRef.current = true
+    setPinnedToBottom(true)
+    scrollEndRef.current?.scrollIntoView({ behavior, block: "end" })
+  }, [])
+
+  const handleFeedScroll = useCallback(() => {
+    const el = feedScrollRef.current
+    if (!el) return
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    const nearBottom = distanceFromBottom <= 60
+    pinnedToBottomRef.current = nearBottom
+    setPinnedToBottom(nearBottom)
+  }, [])
+
+  const copyChatText = useCallback((value: string, label: string) => {
+    void navigator.clipboard?.writeText(value).then(() => {
+      setChatNotice(`已复制${label}。`)
+      window.setTimeout(() => setChatNotice((prev) => (prev === `已复制${label}。` ? "" : prev)), 1800)
+    }).catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     onStreamingChange?.(isStreaming)
@@ -178,12 +227,13 @@ export function DesktopChatPanel({
     setStreamingMessage(null)
     setPendingApproval(null)
     setChatError("")
+    setFailedDraft(null)
     void refreshThreads()
   }, [summary.session.canonicalProjectPath])
 
   useEffect(() => {
     void desktop.getSecretStatus(`byok.${prefs.provider}.apiKey`).then(setByokHasKey)
-  }, [prefs.provider, onOpenSettings])
+  }, [desktop, prefs.provider])
 
   useEffect(() => {
     if (!injectedAttachment) return
@@ -200,24 +250,42 @@ export function DesktopChatPanel({
       void sendMessage(nextText)
     } else {
       setPrompt((prev) => (prev.trim() ? `${prev}\n${nextText}` : nextText))
+      window.requestAnimationFrame(() => composerInputRef.current?.focus())
     }
   }, [injectedPrompt?.id])
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
-  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, pendingApproval, pendingAssetApproval])
+    if (!pinnedToBottomRef.current) return
+    scrollEndRef.current?.scrollIntoView({ behavior: isStreaming ? "auto" : "smooth", block: "end" })
+  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, pendingApproval, pendingAssetApproval, isStreaming])
 
   useEffect(() => {
-    const syncPrefs = () => setImageGenPrefs(loadImageGenPreferences())
-    window.addEventListener("focus", syncPrefs)
-    window.addEventListener("storage", syncPrefs)
-    window.addEventListener(IMAGE_GEN_PREFS_EVENT, syncPrefs)
-    return () => {
-      window.removeEventListener("focus", syncPrefs)
-      window.removeEventListener("storage", syncPrefs)
-      window.removeEventListener(IMAGE_GEN_PREFS_EVENT, syncPrefs)
+    const syncAllPrefs = () => {
+      const nextByok = loadByokPreferences()
+      setByokPrefs(nextByok)
+      setImageGenPrefs(loadImageGenPreferences())
+      void desktop.getSecretStatus(`byok.${nextByok.provider}.apiKey`).then(setByokHasKey)
     }
-  }, [])
+    window.addEventListener("focus", syncAllPrefs)
+    window.addEventListener("storage", syncAllPrefs)
+    window.addEventListener(IMAGE_GEN_PREFS_EVENT, syncAllPrefs)
+    window.addEventListener(BYOK_PREFS_EVENT, syncAllPrefs)
+    return () => {
+      window.removeEventListener("focus", syncAllPrefs)
+      window.removeEventListener("storage", syncAllPrefs)
+      window.removeEventListener(IMAGE_GEN_PREFS_EVENT, syncAllPrefs)
+      window.removeEventListener(BYOK_PREFS_EVENT, syncAllPrefs)
+    }
+  }, [desktop])
+
+  useEffect(() => {
+    if (!lightboxImage) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLightboxImage(null)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [lightboxImage])
 
   // Subscribe to real-time Electron IPC Agent stream events.
   useEffect(() => {
@@ -296,7 +364,18 @@ export function DesktopChatPanel({
         setPendingAssetApproval(null)
         setSelectedAssetIds([])
         setEditingAssetId(null)
-        if (event.type === "turn-error") setChatError(event.error)
+        if (event.type === "turn-error") {
+          lastTurnErroredRef.current = true
+          setChatError(event.error)
+          if (lastOutgoingRef.current) {
+            const snapshot = lastOutgoingRef.current
+            setFailedDraft({
+              prompt: snapshot.prompt,
+              attachments: snapshot.attachments,
+              handoffRef: snapshot.handoffRef,
+            })
+          }
+        }
       }
     })
     return unsubscribe
@@ -324,10 +403,14 @@ export function DesktopChatPanel({
     if (next.length > 0) setAttachments((prev) => [...prev, ...next].slice(0, 4))
   }
 
-  const sendMessage = async (overrideText?: string) => {
+  const sendMessage = async (
+    overrideText?: string,
+    overrideOptions?: { attachments?: AgentAttachment[]; handoffRef?: AgentHandoffRef | null },
+  ) => {
     const text = (overrideText ?? prompt).trim()
     if (!text || isStreaming || externalBusy) return
     const currentPrefs = loadByokPreferences()
+    setByokPrefs(currentPrefs)
     if (currentPrefs.engine === "builtin-api") {
       const preset = getAgentProviderPreset(currentPrefs.provider)
       const hasKey = await desktop.getSecretStatus(`byok.${currentPrefs.provider}.apiKey`)
@@ -346,15 +429,24 @@ export function DesktopChatPanel({
 
     setChatError("")
     setChatNotice("")
-    const outgoingAttachments = [...attachments]
-    const outgoingHandoff = handoffRef ?? null
-    setPrompt("")
-    setAttachments([])
-    if (outgoingHandoff) onClearHandoff?.()
+    setFailedDraft(null)
+    lastTurnErroredRef.current = false
+    const outgoingAttachments = overrideOptions?.attachments ? [...overrideOptions.attachments] : [...attachments]
+    const outgoingHandoff = overrideOptions?.handoffRef !== undefined ? overrideOptions.handoffRef : (handoffRef ?? null)
+    const optimisticId = `local_${Date.now()}`
+    lastOutgoingRef.current = {
+      prompt: text,
+      attachments: outgoingAttachments,
+      handoffRef: outgoingHandoff,
+      optimisticId,
+    }
+    if (overrideText === undefined) setPrompt("")
+    if (!overrideOptions?.attachments) setAttachments([])
+    if (outgoingHandoff && overrideOptions?.handoffRef === undefined) onClearHandoff?.()
 
     // Optimistically show user message while awaiting stream start.
     const optimisticUser: ChatMessage = {
-      id: `local_${Date.now()}`,
+      id: optimisticId,
       role: "user",
       text,
       createdAt: new Date().toISOString(),
@@ -362,6 +454,8 @@ export function DesktopChatPanel({
       ...(outgoingHandoff ? { handoffRef: outgoingHandoff } : {}),
       ...(outgoingAttachments.length ? { attachments: outgoingAttachments.map((att) => ({ name: att.name, mimeType: att.mimeType, dataUrl: `data:${att.mimeType};base64,${att.dataBase64}` })) } : {}),
     }
+    pinnedToBottomRef.current = true
+    setPinnedToBottom(true)
     setActiveThread((prev) => prev
       ? { ...prev, messages: [...prev.messages, optimisticUser], messageCount: prev.messages.length + 1 }
       : { threadId: "", projectPath: summary.session.canonicalProjectPath, title: text.slice(0, 42), updatedAt: optimisticUser.createdAt, messageCount: 1, messages: [optimisticUser] })
@@ -393,10 +487,31 @@ export function DesktopChatPanel({
       })
       setActiveThread(updated)
       await refreshThreads()
+      if (!lastTurnErroredRef.current) {
+        lastOutgoingRef.current = null
+        setFailedDraft(null)
+      }
     } catch (error) {
       setStreamingMessage(null)
       setStreamingThreadId("")
       setChatError(error instanceof Error ? error.message : String(error))
+      setFailedDraft({
+        prompt: text,
+        attachments: outgoingAttachments,
+        handoffRef: outgoingHandoff,
+      })
+      // Remove unsaved optimistic user message so retrying will not duplicate it.
+      setActiveThread((prev) => {
+        if (!prev) return null
+        const remaining = prev.messages.filter((msg) => msg.id !== optimisticId)
+        if (remaining.length === 0 && !prev.threadId) return null
+        return { ...prev, messages: remaining, messageCount: remaining.length }
+      })
+      // Preserve draft in composer when user hasn't started typing something else.
+      setPrompt((curr) => (curr.trim() ? curr : text))
+      if (outgoingAttachments.length > 0) {
+        setAttachments((curr) => (curr.length > 0 ? curr : outgoingAttachments))
+      }
     }
   }
 
@@ -551,12 +666,12 @@ export function DesktopChatPanel({
               <span>规范</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            title="配置 BYOK 模型或外部 CLI 引擎"
-          >
+            <button
+              type="button"
+              onClick={() => onOpenSettings()}
+              className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="配置 BYOK 模型或外部 CLI 引擎"
+            >
             <span className={`size-1.5 rounded-full ${prefs.engine !== "builtin-api" || !activeProviderPreset.requiresApiKey || byokHasKey ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
             <span className="max-w-24 truncate">
               {isExternalCliEngineId(prefs.engine)
@@ -577,7 +692,8 @@ export function DesktopChatPanel({
       ) : null}
 
       {/* Message Feed */}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={feedScrollRef} onScroll={handleFeedScroll} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {displayedMessages.length === 0 ? (
           <div className="space-y-4 py-4">
             <div className="rounded-xl border bg-card/70 p-4 text-center">
@@ -608,8 +724,17 @@ export function DesktopChatPanel({
               key={msg.id}
               message={msg}
               canRollback={!isStreaming && !externalBusy && Boolean(msg.checkpointId)}
+              canRetryUser={!isStreaming && !externalBusy && msg.role === "user" && Boolean(msg.text.trim())}
               rollingBack={Boolean(msg.checkpointId && rollingBackId === msg.checkpointId)}
               onRollback={(checkpointId) => void handleRollbackTurn(checkpointId)}
+              onRetryUser={(text) => void sendMessage(text)}
+              onQuoteUser={(text) => {
+                setPrompt(text)
+                window.requestAnimationFrame(() => composerInputRef.current?.focus())
+              }}
+              onCopyText={copyChatText}
+              onOpenExternalUrl={(url) => void desktop.openExternalUrl(url)}
+              onPreviewImage={(src, title) => setLightboxImage({ src, title })}
               onJumpToComponent={onJumpToComponent}
             />
           ))
@@ -822,11 +947,56 @@ export function DesktopChatPanel({
         ) : null}
 
         {chatError ? (
-          <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
-            {chatError}
+          <div role="alert" className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+            <p className="break-words">{chatError}</p>
+            {failedDraft && !isStreaming && !externalBusy ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => {
+                    const retry = failedDraft
+                    setPrompt("")
+                    setAttachments([])
+                    void sendMessage(retry.prompt, {
+                      attachments: retry.attachments,
+                      handoffRef: retry.handoffRef,
+                    })
+                  }}
+                >
+                  <RefreshCw className="size-3" />重试发送
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px] text-foreground/80"
+                  onClick={() => {
+                    setPrompt(failedDraft.prompt)
+                    if (failedDraft.attachments.length > 0) setAttachments(failedDraft.attachments)
+                    window.requestAnimationFrame(() => composerInputRef.current?.focus())
+                  }}
+                >
+                  回填到输入框
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : null}
         <div ref={scrollEndRef} />
+        </div>
+        {!pinnedToBottom && displayedMessages.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => scrollToBottom("smooth")}
+            className="absolute bottom-2.5 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-white/15 bg-card/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-lg backdrop-blur transition-colors hover:border-sky-400/60 hover:bg-accent"
+          >
+            <ArrowDown className="size-3 text-sky-400" aria-hidden="true" />
+            {isStreaming ? "查看最新回复" : "回到底部"}
+          </button>
+        ) : null}
       </div>
 
       {/* Bottom Composer */}
@@ -914,6 +1084,7 @@ export function DesktopChatPanel({
         ) : null}
 
         <textarea
+          ref={composerInputRef}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           onPaste={(event) => {
@@ -927,12 +1098,19 @@ export function DesktopChatPanel({
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault()
               if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (isStreaming || externalBusy) return
               void sendMessage()
             }
           }}
-          disabled={externalBusy || isStreaming}
+          disabled={externalBusy}
           rows={3}
-          placeholder={externalBusy ? "等待外部 MCP Agent 操作结束…" : "描述修改需求（Enter 发送，Shift+Enter 换行，支持粘贴参考图）…"}
+          placeholder={
+            externalBusy
+              ? "等待外部 MCP Agent 操作结束…"
+              : isStreaming
+                ? "AI 正在回复中，你可以继续草拟下一句指令…"
+                : "描述修改需求（Enter 发送，Shift+Enter 换行，支持粘贴参考图）…"
+          }
           className="w-full resize-none rounded-lg border bg-background px-2.5 py-2 text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         />
 
@@ -995,7 +1173,7 @@ export function DesktopChatPanel({
                 className="h-7 px-2 text-[11px] text-muted-foreground"
                 disabled={externalBusy || isStreaming}
                 title="SVG 矢量切图已内置可用；点击打开「设置 → 图像生成」启用 AI 位图生图"
-                onClick={onOpenSettings}
+                onClick={() => onOpenSettings("image-gen")}
               >
                 <Sparkles className="size-3" />AI生图
               </Button>
@@ -1059,6 +1237,31 @@ export function DesktopChatPanel({
           }
         }}
       />
+
+      {lightboxImage ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`预览原图：${lightboxImage.title}`}
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-xs"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1b1d22] shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 text-xs">
+              <span className="truncate font-medium text-foreground">{lightboxImage.title}</span>
+              <Button type="button" size="icon" variant="ghost" className="size-6" aria-label="关闭原图预览" onClick={() => setLightboxImage(null)}>
+                <X className="size-3.5" />
+              </Button>
+            </div>
+            <div className="overflow-auto p-4">
+              <img src={lightboxImage.src} alt={lightboxImage.title} className="max-h-[78vh] max-w-[84vw] object-contain" />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -1066,24 +1269,44 @@ export function DesktopChatPanel({
 function ChatBubble({
   message,
   canRollback,
+  canRetryUser,
   rollingBack,
   onRollback,
+  onRetryUser,
+  onQuoteUser,
+  onCopyText,
+  onOpenExternalUrl,
+  onPreviewImage,
   onJumpToComponent,
 }: {
   message: ChatMessage
   canRollback: boolean
+  canRetryUser: boolean
   rollingBack: boolean
   onRollback: (checkpointId: string) => void
+  onRetryUser: (text: string) => void
+  onQuoteUser: (text: string) => void
+  onCopyText: (value: string, label: string) => void
+  onOpenExternalUrl: (url: string) => void
+  onPreviewImage: (src: string, title: string) => void
   onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
 }) {
   const [stepsExpanded, setStepsExpanded] = useState(false)
+  const [copied, setCopied] = useState(false)
   const isUser = message.role === "user"
   const steps = message.steps ?? []
   const runningStep = steps.find((step) => step.status === "running" || step.status === "awaiting_approval")
   const screenshots = steps.filter((step) => Boolean(step.screenshotDataUrl))
 
+  const handleCopyBubble = () => {
+    if (!message.text) return
+    onCopyText(message.text, "消息内容")
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1400)
+  }
+
   return (
-    <div className={`space-y-1.5 ${isUser ? "pl-5" : ""}`}>
+    <div className={`group/bubble space-y-1.5 ${isUser ? "pl-5" : ""}`}>
       <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
         <div className="flex min-w-0 items-center gap-1.5">
           {isUser ? <User className="size-3" aria-hidden="true" /> : <Bot className="size-3 text-blue-400" aria-hidden="true" />}
@@ -1105,18 +1328,51 @@ function ChatBubble({
             </Badge>
           ) : null}
         </div>
-        {!isUser && canRollback && message.checkpointId ? (
-          <button
-            type="button"
-            disabled={rollingBack}
-            onClick={() => onRollback(message.checkpointId!)}
-            title="将未保存草稿精确撤回到本轮 AI 修改前的检查点"
-            className="inline-flex shrink-0 items-center gap-1 rounded border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-amber-400/60 hover:bg-amber-500/10 hover:text-amber-200 disabled:opacity-50"
-          >
-            <RotateCcw className={`size-2.5 ${rollingBack ? "animate-spin" : ""}`} aria-hidden="true" />
-            {rollingBack ? "回退中…" : "撤回本轮修改"}
-          </button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {message.text ? (
+            <button
+              type="button"
+              onClick={handleCopyBubble}
+              title="复制整条消息"
+              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/bubble:opacity-100"
+            >
+              {copied ? <Check className="size-2.5 text-emerald-400" /> : <Copy className="size-2.5" />}
+              {copied ? "已复制" : "复制"}
+            </button>
+          ) : null}
+          {isUser && canRetryUser ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onQuoteUser(message.text)}
+                title="引用到输入框编辑"
+                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/bubble:opacity-100"
+              >
+                编辑
+              </button>
+              <button
+                type="button"
+                onClick={() => onRetryUser(message.text)}
+                title="使用此提示重新发送"
+                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/bubble:opacity-100"
+              >
+                <RefreshCw className="size-2.5" />重发
+              </button>
+            </>
+          ) : null}
+          {!isUser && canRollback && message.checkpointId ? (
+            <button
+              type="button"
+              disabled={rollingBack}
+              onClick={() => onRollback(message.checkpointId!)}
+              title="将未保存草稿精确撤回到本轮 AI 修改前的检查点"
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-amber-400/60 hover:bg-amber-500/10 hover:text-amber-200 disabled:opacity-50"
+            >
+              <RotateCcw className={`size-2.5 ${rollingBack ? "animate-spin" : ""}`} aria-hidden="true" />
+              {rollingBack ? "回退中…" : "撤回本轮修改"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Collapsible Tool Timeline */}
@@ -1147,18 +1403,34 @@ function ChatBubble({
       {!isUser && screenshots.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {screenshots.map((step) => (
-            <button
+            <div
               key={step.id}
-              type="button"
-              onClick={() => step.targetComponent && onJumpToComponent(step.targetComponent)}
-              title="点击将中央画布跳转到此组件"
-              className="group overflow-hidden rounded-lg border bg-[#202226] text-left transition-colors hover:border-blue-400"
+              className="group relative overflow-hidden rounded-lg border bg-[#202226] text-left transition-colors hover:border-blue-400"
             >
-              <img src={step.screenshotDataUrl} alt={step.label} className="max-h-28 max-w-44 object-contain" />
-              <div className="border-t bg-card/90 px-2 py-1 text-[10px] text-muted-foreground group-hover:text-foreground">
-                {step.label}
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={() => step.targetComponent ? onJumpToComponent(step.targetComponent) : onPreviewImage(step.screenshotDataUrl!, step.label)}
+                title={step.targetComponent ? "点击将中央画布跳转到此组件" : "点击放大查看原图"}
+                className="block text-left"
+              >
+                <img src={step.screenshotDataUrl} alt={step.label} className="max-h-28 max-w-44 object-contain" />
+                <div className="border-t bg-card/90 px-2 py-1 text-[10px] text-muted-foreground group-hover:text-foreground">
+                  {step.label}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onPreviewImage(step.screenshotDataUrl!, step.label)
+                }}
+                title="放大查看原图"
+                aria-label={`放大查看 ${step.label}`}
+                className="absolute right-1 top-1 rounded bg-background/85 p-1 text-muted-foreground opacity-0 shadow transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+              >
+                <Maximize2 className="size-3" />
+              </button>
+            </div>
           ))}
         </div>
       ) : null}
@@ -1167,15 +1439,33 @@ function ChatBubble({
       {isUser && message.attachments?.length ? (
         <div className="flex flex-wrap gap-1.5">
           {message.attachments.map((att, idx) => (
-            <img key={`${att.name}:${idx}`} src={att.dataUrl} alt={att.name} className="max-h-24 rounded-md border object-contain" />
+            <button
+              key={`${att.name}:${idx}`}
+              type="button"
+              onClick={() => onPreviewImage(att.dataUrl, att.name)}
+              title={`点击放大查看 ${att.name}`}
+              className="overflow-hidden rounded-md border transition-colors hover:border-sky-400"
+            >
+              <img src={att.dataUrl} alt={att.name} className="max-h-24 object-contain" />
+            </button>
           ))}
         </div>
       ) : null}
 
       {/* Text Content */}
       {(message.text || (!isUser && runningStep)) ? (
-        <div className={`whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-xs leading-relaxed ${isUser ? "bg-primary text-primary-foreground" : "border bg-card text-card-foreground"}`}>
-          {message.text || "正在思考并调用工具…"}
+        <div className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${isUser ? "whitespace-pre-wrap break-words bg-primary text-primary-foreground" : "border bg-card text-card-foreground"}`}>
+          {isUser ? (
+            message.text
+          ) : message.text ? (
+            <ChatMarkdown
+              content={message.text}
+              onCopyText={onCopyText}
+              onOpenExternalUrl={onOpenExternalUrl}
+            />
+          ) : (
+            "正在思考并调用工具…"
+          )}
         </div>
       ) : null}
     </div>

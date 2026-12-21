@@ -10,7 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -33,12 +33,32 @@ export type FreeBoardItem = {
 
 export const DRAG_COMPONENT_MIME = "application/x-fairygui-component"
 
+export function computeFreeBoardDropPosition(input: {
+  clientX: number
+  clientY: number
+  canvasRect: { left: number; top: number }
+  boardScale: number
+  cardWidth?: number
+}): { x: number; y: number } {
+  const scale = Math.max(0.1, input.boardScale)
+  const rawX = (input.clientX - input.canvasRect.left) / scale
+  const rawY = (input.clientY - input.canvasRect.top) / scale
+  const offsetX = (input.cardWidth ?? 860) * 0.25
+  return {
+    x: Math.max(0, Math.round(rawX - offsetX)),
+    y: Math.max(0, Math.round(rawY - 24)),
+  }
+}
+
 export function DesktopBoardView({
   mode,
   loading,
   error,
   artboards,
   catalogPackages = [],
+  stateControllers = [],
+  selectedStateControllerName = "",
+  onSelectStateController,
   freeItems = [],
   onAddFreeItem,
   onMoveFreeItem,
@@ -53,8 +73,14 @@ export function DesktopBoardView({
   error: string
   artboards: CapturedArtboard[]
   catalogPackages?: ViewerCatalogPackage[]
+  stateControllers?: Array<{ name: string; pageCount: number }>
+  selectedStateControllerName?: string
+  onSelectStateController?: (name: string) => void
   freeItems?: FreeBoardItem[]
-  onAddFreeItem?: (target: { packageId: string; packageName: string; componentId: string; componentName: string }) => void
+  onAddFreeItem?: (
+    target: { packageId: string; packageName: string; componentId: string; componentName: string },
+    position?: { x: number; y: number },
+  ) => void
   onMoveFreeItem?: (id: string, x: number, y: number) => void
   onRemoveFreeItem?: (id: string) => void
   onAutoLayoutFreeItems?: () => void
@@ -62,18 +88,34 @@ export function DesktopBoardView({
   onRefresh: () => void
   onActivateArtboard: (board: CapturedArtboard) => void
 }) {
-  const [boardScale, setBoardScale] = useState(mode === "free" ? 0.5 : 0.55)
+  const defaultScale = mode === "free" ? 0.5 : 0.55
+  const [boardScale, setBoardScale] = useState(defaultScale)
   const [pickerValue, setPickerValue] = useState("")
   const [dragOverBoard, setDragOverBoard] = useState(false)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState("")
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
+  const boardScrollRef = useRef<HTMLDivElement>(null)
+  const freeCanvasRef = useRef<HTMLDivElement>(null)
   const dragOriginRef = useRef<{ pointerX: number; pointerY: number; itemX: number; itemY: number }>({
     pointerX: 0,
     pointerY: 0,
     itemX: 0,
     itemY: 0,
   })
+
+  useEffect(() => {
+    const el = boardScrollRef.current
+    if (!el) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1
+      setBoardScale((prev) => Math.max(0.2, Math.min(1.5, Number((prev * factor).toFixed(2)))))
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [])
 
   const announce = (text: string) => {
     setAnnouncement(text)
@@ -122,7 +164,11 @@ export function DesktopBoardView({
           setDragOverBoard(true)
         }
       }}
-      onDragLeave={() => setDragOverBoard(false)}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDragOverBoard(false)
+        }
+      }}
       onDrop={(event) => {
         if (mode !== "free") return
         setDragOverBoard(false)
@@ -131,7 +177,28 @@ export function DesktopBoardView({
         event.preventDefault()
         try {
           const parsed = JSON.parse(raw) as { packageId: string; packageName: string; componentId: string; componentName: string }
-          if (parsed.packageId && parsed.componentId) onAddFreeItem(parsed)
+          if (!parsed.packageId || !parsed.componentId) return
+          const canvasEl = freeCanvasRef.current
+          const scrollEl = boardScrollRef.current
+          let position: { x: number; y: number } | undefined
+          if (canvasEl) {
+            const rect = canvasEl.getBoundingClientRect()
+            position = computeFreeBoardDropPosition({
+              clientX: event.clientX,
+              clientY: event.clientY,
+              canvasRect: { left: rect.left, top: rect.top },
+              boardScale,
+            })
+          } else if (scrollEl) {
+            const rect = scrollEl.getBoundingClientRect()
+            position = computeFreeBoardDropPosition({
+              clientX: event.clientX,
+              clientY: event.clientY,
+              canvasRect: { left: rect.left + 24, top: rect.top + 24 },
+              boardScale,
+            })
+          }
+          onAddFreeItem(parsed, position)
         } catch {
           // Ignore invalid drop payload.
         }
@@ -146,6 +213,24 @@ export function DesktopBoardView({
           <Badge variant="outline" className="h-5 text-[10px]">
             {mode === "free" ? freeItems.length : artboards.length} 个画板 · 单离屏上下文渲染
           </Badge>
+
+          {mode === "states" && stateControllers.length > 0 && onSelectStateController ? (
+            <label className="flex items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">Controller</span>
+              <select
+                aria-label="选择状态矩阵展开的 Controller"
+                value={selectedStateControllerName || stateControllers[0]!.name}
+                onChange={(event) => onSelectStateController(event.target.value)}
+                className="h-7 max-w-44 truncate rounded-md border bg-background px-2 text-xs text-foreground"
+              >
+                {stateControllers.map((ctrl) => (
+                  <option key={ctrl.name} value={ctrl.name}>
+                    {ctrl.name} ({ctrl.pageCount} 页)
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
           {mode === "free" && allComponents.length > 0 ? (
             <div className="flex items-center gap-1">
@@ -179,11 +264,18 @@ export function DesktopBoardView({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Button type="button" variant="outline" size="icon" className="size-7" aria-label="缩小画板平铺" onClick={() => setBoardScale((s) => Math.max(0.25, Number((s - 0.1).toFixed(2))))}>
+          <Button type="button" variant="outline" size="icon" className="size-7" aria-label="缩小画板平铺" onClick={() => setBoardScale((s) => Math.max(0.2, Number((s - 0.1).toFixed(2))))}>
             <ZoomOut className="size-3.5" />
           </Button>
-          <span className="min-w-10 text-center text-[11px] text-muted-foreground">{Math.round(boardScale * 100)}%</span>
-          <Button type="button" variant="outline" size="icon" className="size-7" aria-label="放大画板平铺" onClick={() => setBoardScale((s) => Math.min(1.2, Number((s + 0.1).toFixed(2))))}>
+          <button
+            type="button"
+            title="点击切换 100% / 默认比例（也支持 Ctrl/Cmd+滚轮缩放）"
+            onClick={() => setBoardScale((s) => (Math.abs(s - 1) < 0.02 ? defaultScale : 1))}
+            className="min-w-11 rounded px-1 py-0.5 text-center text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            {Math.round(boardScale * 100)}%
+          </button>
+          <Button type="button" variant="outline" size="icon" className="size-7" aria-label="放大画板平铺" onClick={() => setBoardScale((s) => Math.min(1.5, Number((s + 0.1).toFixed(2))))}>
             <ZoomIn className="size-3.5" />
           </Button>
           <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={loading} onClick={onRefresh}>
@@ -192,7 +284,7 @@ export function DesktopBoardView({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto p-6">
+      <div ref={boardScrollRef} className="min-h-0 flex-1 overflow-auto p-6">
         {loading && (mode !== "free" || artboards.length === 0) ? (
           <div className="grid h-full min-h-72 place-items-center">
             <ViewerLoading
@@ -229,6 +321,7 @@ export function DesktopBoardView({
             </div>
           ) : (
             <div
+              ref={freeCanvasRef}
               className="relative rounded-xl border border-dashed border-white/10 bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px]"
               style={{ width: freeCanvasWidth, height: freeCanvasHeight }}
             >
@@ -245,31 +338,36 @@ export function DesktopBoardView({
                     style={{ left: leftPx, top: topPx, width: cardWidth }}
                     className={`group absolute flex flex-col overflow-hidden rounded-xl border bg-[#202226] shadow-xl transition-colors ${isDragging ? "z-30 border-sky-400 ring-2 ring-sky-400/40" : "z-10 border-white/15 hover:border-sky-400/70"}`}
                   >
-                    <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-card/95 px-2.5 py-1.5 text-xs">
+                    <div
+                      style={{ touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
+                      className={`flex items-center justify-between gap-2 border-b border-white/10 bg-card/95 px-2.5 py-1.5 text-xs ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0) return
+                        const targetEl = event.target as HTMLElement | null
+                        if (targetEl?.closest("button:not([data-board-drag-handle]), a, input, select")) return
+                        dragOriginRef.current = {
+                          pointerX: event.clientX,
+                          pointerY: event.clientY,
+                          itemX: item.x,
+                          itemY: item.y,
+                        }
+                        event.currentTarget.setPointerCapture(event.pointerId)
+                        setDraggingId(item.id)
+                      }}
+                      onPointerMove={(event) => {
+                        if (!event.currentTarget.hasPointerCapture(event.pointerId) || !onMoveFreeItem) return
+                        const dx = (event.clientX - dragOriginRef.current.pointerX) / boardScale
+                        const dy = (event.clientY - dragOriginRef.current.pointerY) / boardScale
+                        onMoveFreeItem(item.id, Math.max(0, Math.round(dragOriginRef.current.itemX + dx)), Math.max(0, Math.round(dragOriginRef.current.itemY + dy)))
+                      }}
+                      onLostPointerCapture={() => setDraggingId(null)}
+                    >
                       <div className="flex min-w-0 items-center gap-1.5">
                         <button
                           type="button"
+                          data-board-drag-handle="true"
                           aria-label={`拖动 ${item.packageName}/${item.componentName} 画板。聚焦后方向键可移动。`}
-                          style={{ touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
                           className={`grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
-                          onPointerDown={(event) => {
-                            if (event.button !== 0) return
-                            dragOriginRef.current = {
-                              pointerX: event.clientX,
-                              pointerY: event.clientY,
-                              itemX: item.x,
-                              itemY: item.y,
-                            }
-                            event.currentTarget.setPointerCapture(event.pointerId)
-                            setDraggingId(item.id)
-                          }}
-                          onPointerMove={(event) => {
-                            if (!event.currentTarget.hasPointerCapture(event.pointerId) || !onMoveFreeItem) return
-                            const dx = (event.clientX - dragOriginRef.current.pointerX) / boardScale
-                            const dy = (event.clientY - dragOriginRef.current.pointerY) / boardScale
-                            onMoveFreeItem(item.id, Math.max(0, Math.round(dragOriginRef.current.itemX + dx)), Math.max(0, Math.round(dragOriginRef.current.itemY + dy)))
-                          }}
-                          onLostPointerCapture={() => setDraggingId(null)}
                           onKeyDown={(event) => {
                             if (!onMoveFreeItem || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return
                             event.preventDefault()

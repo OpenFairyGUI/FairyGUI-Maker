@@ -30,6 +30,7 @@ import {
   type AssetInsertMode,
   type ExternalCliEngineId,
 } from "../agent-catalog"
+import { canonicalPathKey } from "./backend-files"
 import {
   generatedAssetCategorySchema,
   generatedAssetConflictPolicySchema,
@@ -242,8 +243,7 @@ const DESKTOP_HIDDEN_TOOLS = new Set([
 ])
 
 function projectHash(projectPath: string) {
-  const normalized = process.platform === "win32" ? path.resolve(projectPath).toLowerCase() : path.resolve(projectPath)
-  return createHash("sha256").update(normalized).digest("hex").slice(0, 16)
+  return createHash("sha256").update(canonicalPathKey(projectPath)).digest("hex").slice(0, 16)
 }
 
 function summarizeInput(input: unknown): string {
