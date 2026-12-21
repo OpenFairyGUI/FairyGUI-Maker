@@ -17,7 +17,7 @@ import { z } from "zod"
 
 import { analyzeProjectAssets, type ProjectAssetAnalysis } from "../asset-analysis"
 import { snapshotFileSystem } from "../project-snapshot"
-import { assertNotPrivateMakerPath } from "./backend-files"
+import { assertNotPrivateMakerPath, canonicalPathKey } from "./backend-files"
 import type { DesktopCheckpointService } from "./desktop-checkpoints"
 import type { GameExportProfile, GameExportResult, GameExportService, GameExportTarget } from "./export-game"
 import type { RegisteredProject } from "./host-types"
@@ -178,11 +178,7 @@ function mapCreateTargetToProjectType(target: CreateProjectEngineTarget): Projec
   }
 }
 
-const samePath = (left: string, right: string) => {
-  const a = path.resolve(left)
-  const b = path.resolve(right)
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
-}
+const samePath = (left: string, right: string) => canonicalPathKey(left) === canonicalPathKey(right)
 
 function isPathInsideDir(rootDir: string, candidatePath: string): boolean {
   const root = path.resolve(rootDir)
