@@ -69,11 +69,22 @@ export class HostSaveGrants {
   private readonly requests = new Map<string, SaveApproval>()
   private readonly closing = new Map<string, number>()
 
-  // Owner-chosen at Host start (--allow-save); covers ordinary saves to exactly these canonical project directories.
-  constructor(private readonly runtime: Pick<OpenFairyGuiBackendRuntime, "getSession">, private readonly preauthorizedProjects: readonly string[] = []) {}
+  private readonly preauthorizedProjects: string[]
+
+  // Owner-chosen at Host start (--allow-save) or Desktop owner toggle; covers ordinary saves to exactly these canonical project directories.
+  constructor(private readonly runtime: Pick<OpenFairyGuiBackendRuntime, "getSession">, preauthorizedProjects: readonly string[] = []) {
+    this.preauthorizedProjects = [...preauthorizedProjects]
+  }
 
   preauthorized() {
     return [...this.preauthorizedProjects]
+  }
+
+  setPreauthorizedProject(canonicalProjectPath: string, enabled: boolean) {
+    const index = this.preauthorizedProjects.findIndex((project) => samePath(project, canonicalProjectPath))
+    if (enabled && index === -1) this.preauthorizedProjects.push(canonicalProjectPath)
+    if (!enabled && index !== -1) this.preauthorizedProjects.splice(index, 1)
+    return this.preauthorized()
   }
 
   list() {

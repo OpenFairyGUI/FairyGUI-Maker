@@ -1,0 +1,1197 @@
+import {
+  BookOpen,
+  Bot,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  FileCode2,
+  ImagePlus,
+  Link2,
+  Loader2,
+  MessageSquarePlus,
+  Play,
+  RotateCcw,
+  Send,
+  Settings,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  Trash2,
+  User,
+  X,
+} from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+
+import {
+  IMAGE_GEN_PREFS_EVENT,
+  loadByokPreferences,
+  loadImageGenPreferences,
+  saveImageGenPreferences,
+  toDesktopImageGenClientConfig,
+  type ImageGenPreferences,
+} from "@/components/desktop-dialogs"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { getDesktopApi } from "@/lib/desktop-bridge"
+import {
+  getAgentProviderPreset,
+  getExternalCliMeta,
+  getImageGenProviderPreset,
+  isExternalCliEngineId,
+  type AssetInsertMode,
+} from "../../agent-catalog"
+import type {
+  AgentApprovalDecision,
+  AgentAttachment,
+  AgentCanvasSyncEvent,
+  AgentContextRef,
+  AgentHandoffRef,
+  AgentStreamEvent,
+  AgentToolStep,
+  ChatMessage,
+  ChatThread,
+  ChatThreadSummary,
+  PendingGeneratedAssetItem,
+} from "../../server/agent-runner"
+import type { DesktopProjectSummary } from "../../server/desktop-projects"
+
+const STARTER_PROMPTS = [
+  "检查当前组件的布局结构与潜在对齐问题",
+  "帮我给当前选中的按钮补充禁用/按下状态并预览",
+  "复用现有包资源优化当前界面配色和间距，先保持草稿",
+  "审查工程里的断链与未使用资源并给出清理建议",
+] as const
+
+type PendingAgentApproval = {
+  approvalRequestId: string
+  sessionId: string
+  revision: number
+  operation: string
+  projectPath: string
+  sessionEligible: boolean
+}
+
+type PendingAssetApprovalState = {
+  approvalRequestId: string
+  batchId: string
+  sessionId: string
+  packageId: string
+  folderPath: string
+  items: PendingGeneratedAssetItem[]
+}
+
+type ExternalPendingApproval = {
+  approvalRequestId: string
+  operation: string
+  revision: number
+  canonicalProjectPath: string
+  sessionEligible: boolean
+}
+
+export function DesktopChatPanel({
+  summary,
+  contextRef,
+  onClearContext,
+  handoffRef,
+  onClearHandoff,
+  onPickDesignSource,
+  onSubmitFigmaUrl,
+  externalBusy,
+  externalPendingApprovals = [],
+  onDecideExternalApproval,
+  injectedAttachment,
+  onConsumeInjectedAttachment,
+  injectedPrompt,
+  onConsumeInjectedPrompt,
+  hasUiSpec,
+  onOpenProjectSpec,
+  onOpenSettings,
+  onSummaryChange,
+  onCanvasSync,
+  onJumpToComponent,
+  onStreamingChange,
+}: {
+  summary: DesktopProjectSummary
+  contextRef: AgentContextRef | null
+  onClearContext: () => void
+  handoffRef?: AgentHandoffRef | null
+  onClearHandoff?: () => void
+  onPickDesignSource?: () => void
+  onSubmitFigmaUrl?: (url: string) => void
+  externalBusy: boolean
+  externalPendingApprovals?: ExternalPendingApproval[]
+  onDecideExternalApproval?: (approvalRequestId: string, decision: "approve" | "approve-session" | "reject" | "revoke") => Promise<void>
+  injectedAttachment: AgentAttachment | null
+  onConsumeInjectedAttachment: () => void
+  injectedPrompt?: { id: string; text: string; autoSend?: boolean } | null
+  onConsumeInjectedPrompt?: () => void
+  hasUiSpec?: boolean
+  onOpenProjectSpec?: () => void
+  onOpenSettings: () => void
+  onSummaryChange?: (next: DesktopProjectSummary) => void
+  onCanvasSync: (sync: AgentCanvasSyncEvent) => void
+  onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
+  onStreamingChange?: (streaming: boolean) => void
+}) {
+  const desktop = getDesktopApi()!
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const scrollEndRef = useRef<HTMLDivElement>(null)
+
+  const [threads, setThreads] = useState<ChatThreadSummary[]>([])
+  const [activeThread, setActiveThread] = useState<ChatThread | null>(null)
+  const [streamingMessage, setStreamingMessage] = useState<ChatMessage | null>(null)
+  const [streamingThreadId, setStreamingThreadId] = useState<string>("")
+  const [pendingApproval, setPendingApproval] = useState<PendingAgentApproval | null>(null)
+  const [pendingAssetApproval, setPendingAssetApproval] = useState<PendingAssetApprovalState | null>(null)
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null)
+  const [editingAssetPrompt, setEditingAssetPrompt] = useState("")
+  const [regeneratingAssetId, setRegeneratingAssetId] = useState<string | null>(null)
+  const [imageGenPrefs, setImageGenPrefs] = useState<ImageGenPreferences>(loadImageGenPreferences)
+  const [prompt, setPrompt] = useState("")
+  const [attachments, setAttachments] = useState<AgentAttachment[]>([])
+  const [byokHasKey, setByokHasKey] = useState(false)
+  const [chatError, setChatError] = useState("")
+  const [chatNotice, setChatNotice] = useState("")
+  const [rollingBackId, setRollingBackId] = useState("")
+  const [figmaUrlInputOpen, setFigmaUrlInputOpen] = useState(false)
+  const [figmaUrlDraft, setFigmaUrlDraft] = useState("")
+  const [confirmDeleteThreadOpen, setConfirmDeleteThreadOpen] = useState(false)
+  const [deletingThread, setDeletingThread] = useState(false)
+
+  const prefs = loadByokPreferences()
+  const activeProviderPreset = getAgentProviderPreset(prefs.provider)
+  const isStreaming = Boolean(streamingMessage)
+
+  useEffect(() => {
+    onStreamingChange?.(isStreaming)
+  }, [isStreaming, onStreamingChange])
+
+  const refreshThreads = async () => {
+    const list = await desktop.listChatThreads(summary.session.canonicalProjectPath)
+    setThreads(list)
+  }
+
+  useEffect(() => {
+    setActiveThread(null)
+    setStreamingMessage(null)
+    setPendingApproval(null)
+    setChatError("")
+    void refreshThreads()
+  }, [summary.session.canonicalProjectPath])
+
+  useEffect(() => {
+    void desktop.getSecretStatus(`byok.${prefs.provider}.apiKey`).then(setByokHasKey)
+  }, [prefs.provider, onOpenSettings])
+
+  useEffect(() => {
+    if (!injectedAttachment) return
+    setAttachments((prev) => [...prev.slice(-3), injectedAttachment])
+    onConsumeInjectedAttachment()
+  }, [injectedAttachment, onConsumeInjectedAttachment])
+
+  useEffect(() => {
+    if (!injectedPrompt) return
+    const nextText = injectedPrompt.text
+    const shouldAutoSend = injectedPrompt.autoSend === true
+    onConsumeInjectedPrompt?.()
+    if (shouldAutoSend && !isStreaming && !externalBusy) {
+      void sendMessage(nextText)
+    } else {
+      setPrompt((prev) => (prev.trim() ? `${prev}\n${nextText}` : nextText))
+    }
+  }, [injectedPrompt?.id])
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, pendingApproval, pendingAssetApproval])
+
+  useEffect(() => {
+    const syncPrefs = () => setImageGenPrefs(loadImageGenPreferences())
+    window.addEventListener("focus", syncPrefs)
+    window.addEventListener("storage", syncPrefs)
+    window.addEventListener(IMAGE_GEN_PREFS_EVENT, syncPrefs)
+    return () => {
+      window.removeEventListener("focus", syncPrefs)
+      window.removeEventListener("storage", syncPrefs)
+      window.removeEventListener(IMAGE_GEN_PREFS_EVENT, syncPrefs)
+    }
+  }, [])
+
+  // Subscribe to real-time Electron IPC Agent stream events.
+  useEffect(() => {
+    const unsubscribe = desktop.onAgentEvent((event: AgentStreamEvent) => {
+      if (event.type === "turn-start") {
+        setStreamingThreadId(event.threadId)
+        setStreamingMessage({
+          id: event.assistantMessageId,
+          role: "assistant",
+          text: "",
+          createdAt: new Date().toISOString(),
+          steps: [],
+        })
+        setPendingApproval(null)
+        setPendingAssetApproval(null)
+        setSelectedAssetIds([])
+        setEditingAssetId(null)
+        return
+      }
+      if (event.type === "text-delta") {
+        setStreamingMessage((prev) => (prev && prev.id === event.messageId ? { ...prev, text: prev.text + event.delta } : prev))
+        return
+      }
+      if (event.type === "step-update") {
+        setStreamingMessage((prev) => {
+          if (!prev || prev.id !== event.messageId) return prev
+          const steps = [...(prev.steps ?? [])]
+          const index = steps.findIndex((item) => item.id === event.step.id)
+          if (index === -1) steps.push(event.step)
+          else steps[index] = event.step
+          return { ...prev, steps }
+        })
+        return
+      }
+      if (event.type === "approval-required") {
+        setPendingApproval({
+          approvalRequestId: event.approvalRequestId,
+          sessionId: event.sessionId,
+          revision: event.revision,
+          operation: event.operation,
+          projectPath: event.projectPath,
+          sessionEligible: event.sessionEligible,
+        })
+        return
+      }
+      if (event.type === "asset-approval-required") {
+        setPendingAssetApproval({
+          approvalRequestId: event.approvalRequestId,
+          batchId: event.batchId,
+          sessionId: event.sessionId,
+          packageId: event.packageId,
+          folderPath: event.folderPath,
+          items: event.items,
+        })
+        setSelectedAssetIds(event.items.map((item) => item.assetId))
+        setEditingAssetId(null)
+        setEditingAssetPrompt("")
+        return
+      }
+      if (event.type === "asset-approval-updated") {
+        setPendingAssetApproval((prev) => (
+          prev && prev.approvalRequestId === event.approvalRequestId
+            ? { ...prev, items: event.items }
+            : prev
+        ))
+        return
+      }
+      if (event.type === "canvas-sync") {
+        onCanvasSync(event.sync)
+        return
+      }
+      if (event.type === "turn-done" || event.type === "turn-error") {
+        setStreamingMessage(null)
+        setStreamingThreadId("")
+        setPendingApproval(null)
+        setPendingAssetApproval(null)
+        setSelectedAssetIds([])
+        setEditingAssetId(null)
+        if (event.type === "turn-error") setChatError(event.error)
+      }
+    })
+    return unsubscribe
+  }, [desktop, onCanvasSync])
+
+  const loadThread = async (threadId: string) => {
+    if (!threadId) {
+      setActiveThread(null)
+      return
+    }
+    const loaded = await desktop.getChatThread(summary.session.canonicalProjectPath, threadId)
+    setActiveThread(loaded)
+  }
+
+  const addImageFiles = async (fileList: FileList | File[]) => {
+    const next: AgentAttachment[] = []
+    for (const file of Array.from(fileList)) {
+      if (!file.type.startsWith("image/")) continue
+      const buffer = await file.arrayBuffer()
+      let binary = ""
+      const bytes = new Uint8Array(buffer)
+      for (let i = 0; i < bytes.byteLength; i += 1) binary += String.fromCharCode(bytes[i]!)
+      next.push({ name: file.name || "reference.png", mimeType: file.type || "image/png", dataBase64: btoa(binary) })
+    }
+    if (next.length > 0) setAttachments((prev) => [...prev, ...next].slice(0, 4))
+  }
+
+  const sendMessage = async (overrideText?: string) => {
+    const text = (overrideText ?? prompt).trim()
+    if (!text || isStreaming || externalBusy) return
+    const currentPrefs = loadByokPreferences()
+    if (currentPrefs.engine === "builtin-api") {
+      const preset = getAgentProviderPreset(currentPrefs.provider)
+      const hasKey = await desktop.getSecretStatus(`byok.${currentPrefs.provider}.apiKey`)
+      setByokHasKey(hasKey)
+      if (preset.requiresApiKey && !hasKey) {
+        setChatError(`请先在「模型设置」中配置 ${preset.name} 的 API Key。`)
+        onOpenSettings()
+        return
+      }
+      if (preset.sdk === "openai-compatible" && !currentPrefs.baseUrl.trim() && !preset.defaultBaseUrl) {
+        setChatError(`请先在「模型设置」中配置 ${preset.name} 的 Base URL。`)
+        onOpenSettings()
+        return
+      }
+    }
+
+    setChatError("")
+    setChatNotice("")
+    const outgoingAttachments = [...attachments]
+    const outgoingHandoff = handoffRef ?? null
+    setPrompt("")
+    setAttachments([])
+    if (outgoingHandoff) onClearHandoff?.()
+
+    // Optimistically show user message while awaiting stream start.
+    const optimisticUser: ChatMessage = {
+      id: `local_${Date.now()}`,
+      role: "user",
+      text,
+      createdAt: new Date().toISOString(),
+      contextRef,
+      ...(outgoingHandoff ? { handoffRef: outgoingHandoff } : {}),
+      ...(outgoingAttachments.length ? { attachments: outgoingAttachments.map((att) => ({ name: att.name, mimeType: att.mimeType, dataUrl: `data:${att.mimeType};base64,${att.dataBase64}` })) } : {}),
+    }
+    setActiveThread((prev) => prev
+      ? { ...prev, messages: [...prev.messages, optimisticUser], messageCount: prev.messages.length + 1 }
+      : { threadId: "", projectPath: summary.session.canonicalProjectPath, title: text.slice(0, 42), updatedAt: optimisticUser.createdAt, messageCount: 1, messages: [optimisticUser] })
+
+    try {
+      const latestImagePrefs = loadImageGenPreferences()
+      setImageGenPrefs(latestImagePrefs)
+      const cliProfile = isExternalCliEngineId(currentPrefs.engine) ? currentPrefs.cliProfiles[currentPrefs.engine] : undefined
+      const updated = await desktop.sendChatTurn({
+        threadId: activeThread?.threadId || undefined,
+        engine: currentPrefs.engine,
+        projectPath: summary.session.canonicalProjectPath,
+        projectId: summary.project.projectId,
+        sessionId: summary.session.sessionId,
+        revision: summary.session.revision,
+        packages: summary.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
+        prompt: text,
+        contextRef,
+        handoffRef: outgoingHandoff,
+        attachments: outgoingAttachments,
+        provider: currentPrefs.provider,
+        model: currentPrefs.model,
+        baseUrl: currentPrefs.baseUrl || undefined,
+        visionEnabled: currentPrefs.visionEnabled,
+        cliExecutable: cliProfile?.command?.trim() || undefined,
+        cliModel: cliProfile?.model?.trim() || undefined,
+        imageGen: toDesktopImageGenClientConfig(latestImagePrefs, currentPrefs),
+        assetInsertMode: latestImagePrefs.assetInsertMode,
+      })
+      setActiveThread(updated)
+      await refreshThreads()
+    } catch (error) {
+      setStreamingMessage(null)
+      setStreamingThreadId("")
+      setChatError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const handleRollbackTurn = async (checkpointId: string) => {
+    if (isStreaming || rollingBackId) return
+    setRollingBackId(checkpointId)
+    setChatError("")
+    setChatNotice("")
+    try {
+      const res = await desktop.rollbackTurn({
+        sessionId: summary.session.sessionId,
+        projectPath: summary.session.canonicalProjectPath,
+        checkpointId,
+      })
+      if (!res.ok) {
+        setChatError(res.error)
+        return
+      }
+      onSummaryChange?.(res.summary)
+      if (res.thread) setActiveThread(res.thread)
+      await refreshThreads()
+      setChatNotice(`已撤回该轮修改并还原草稿（回放 ${res.replayedCount} 次前置事务，当前 rev ${res.summary.session.revision}）。`)
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setRollingBackId("")
+    }
+  }
+
+  const respondApproval = async (decision: AgentApprovalDecision) => {
+    if (!pendingApproval) return
+    await desktop.resolveAgentApproval(pendingApproval.approvalRequestId, decision)
+    setPendingApproval(null)
+  }
+
+  const toggleAssetInsertMode = () => {
+    const latest = loadImageGenPreferences()
+    const nextMode: AssetInsertMode = latest.assetInsertMode === "confirm" ? "auto" : "confirm"
+    const updated: ImageGenPreferences = { ...latest, assetInsertMode: nextMode }
+    saveImageGenPreferences(updated)
+    setImageGenPrefs(updated)
+  }
+
+  const toggleAssetSelection = (assetId: string) => {
+    setSelectedAssetIds((prev) => (
+      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
+    ))
+  }
+
+  const handleRegeneratePendingItem = async (assetId: string, nextPrompt: string) => {
+    if (!pendingAssetApproval || regeneratingAssetId) return
+    const trimmed = nextPrompt.trim()
+    if (!trimmed) return
+    setRegeneratingAssetId(assetId)
+    setChatError("")
+    try {
+      const res = await desktop.regeneratePendingAsset({
+        approvalRequestId: pendingAssetApproval.approvalRequestId,
+        assetId,
+        prompt: trimmed,
+      })
+      if (!res.ok) {
+        setChatError(`单张重抽失败：${res.error}`)
+        return
+      }
+      setPendingAssetApproval((prev) => (prev ? { ...prev, items: res.items } : prev))
+      setSelectedAssetIds((prev) => {
+        const replaced = prev.map((id) => (id === assetId ? res.item.assetId : id))
+        return replaced.includes(res.item.assetId) ? replaced : [...replaced, res.item.assetId]
+      })
+      setEditingAssetId(null)
+      setEditingAssetPrompt("")
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setRegeneratingAssetId(null)
+    }
+  }
+
+  const respondAssetApproval = async (action: "approve" | "skip") => {
+    if (!pendingAssetApproval) return
+    await desktop.resolveAgentAssetApproval(
+      pendingAssetApproval.approvalRequestId,
+      action === "approve"
+        ? { action: "approve", selectedAssetIds }
+        : { action: "skip" },
+    )
+    setPendingAssetApproval(null)
+    setSelectedAssetIds([])
+    setEditingAssetId(null)
+  }
+
+  const displayedMessages = [
+    ...(activeThread?.messages ?? []),
+    ...(streamingMessage ? [streamingMessage] : []),
+  ]
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Chat Header */}
+      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <select
+            aria-label="切换对话会话"
+            value={activeThread?.threadId ?? ""}
+            onChange={(event) => void loadThread(event.target.value)}
+            disabled={isStreaming}
+            className="h-7 max-w-44 truncate rounded-md border bg-background px-2 text-xs"
+          >
+            <option value="">新建对话</option>
+            {threads.map((item) => (
+              <option key={item.threadId} value={item.threadId}>{item.title} ({item.messageCount})</option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0"
+            title="新建对话"
+            aria-label="新建对话"
+            disabled={isStreaming}
+            onClick={() => { setActiveThread(null); setChatError("") }}
+          >
+            <MessageSquarePlus className="size-3.5" />
+          </Button>
+          {activeThread?.threadId ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+              title="删除当前对话"
+              aria-label="删除当前对话"
+              disabled={isStreaming}
+              onClick={() => setConfirmDeleteThreadOpen(true)}
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {onOpenProjectSpec ? (
+            <button
+              type="button"
+              onClick={onOpenProjectSpec}
+              className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="编辑工程 UI 规范卡（每轮自动挂载给 AI）"
+            >
+              <span className={`size-1.5 rounded-full ${hasUiSpec ? "bg-emerald-500" : "bg-muted-foreground/40"}`} aria-hidden="true" />
+              <BookOpen className="size-3" aria-hidden="true" />
+              <span>规范</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            title="配置 BYOK 模型或外部 CLI 引擎"
+          >
+            <span className={`size-1.5 rounded-full ${prefs.engine !== "builtin-api" || !activeProviderPreset.requiresApiKey || byokHasKey ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
+            <span className="max-w-24 truncate">
+              {isExternalCliEngineId(prefs.engine)
+                ? getExternalCliMeta(prefs.engine).shortName
+                : (prefs.model || activeProviderPreset.shortName)}
+            </span>
+            <Settings className="size-3" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* External MCP active lock banner (suppressed while our own turn is streaming via external CLI) */}
+      {externalBusy && !isStreaming ? (
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <ShieldAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <span>外部 MCP Agent 正在操作当前工程，内置对话已临时锁定以防冲突。</span>
+        </div>
+      ) : null}
+
+      {/* Message Feed */}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {displayedMessages.length === 0 ? (
+          <div className="space-y-4 py-4">
+            <div className="rounded-xl border bg-card/70 p-4 text-center">
+              <Bot className="mx-auto mb-2 size-8 text-blue-400" aria-hidden="true" />
+              <p className="text-xs font-medium">用自然语言修改或验收 FairyGUI 界面</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                可在画布切换「🎯 选元素」点中任意控件，或直接粘贴参考图让 AI 在安全草稿中修改并实时预览。
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-muted-foreground">快捷开始</p>
+              {STARTER_PROMPTS.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  disabled={externalBusy}
+                  onClick={() => void sendMessage(starter)}
+                  className="block w-full rounded-lg border bg-card/50 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-accent hover:text-foreground"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          displayedMessages.map((msg) => (
+            <ChatBubble
+              key={msg.id}
+              message={msg}
+              canRollback={!isStreaming && !externalBusy && Boolean(msg.checkpointId)}
+              rollingBack={Boolean(msg.checkpointId && rollingBackId === msg.checkpointId)}
+              onRollback={(checkpointId) => void handleRollbackTurn(checkpointId)}
+              onJumpToComponent={onJumpToComponent}
+            />
+          ))
+        )}
+
+        {/* Inline Generated Asset Approval Card while Agent Turn is paused (Stage & Confirm mode) */}
+        {pendingAssetApproval ? (
+          <div role="region" aria-label="待选 AI 素材确认卡" className="rounded-xl border border-sky-500/50 bg-sky-500/10 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 font-semibold text-sky-200">
+                <Sparkles className="size-3.5 text-sky-300" aria-hidden="true" />
+                挑选要入包的 AI 素材（{selectedAssetIds.length}/{pendingAssetApproval.items.length}）
+              </p>
+              <Badge variant="outline" className="h-4 border-sky-400/40 px-1.5 font-mono text-[9px] text-sky-200">
+                {pendingAssetApproval.folderPath}
+              </Badge>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              确认后仅写入当前未保存草稿（绝不直写磁盘），可勾选采用或对单张改词重抽。
+            </p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              {pendingAssetApproval.items.map((item) => {
+                const checked = selectedAssetIds.includes(item.assetId)
+                const isEditing = editingAssetId === item.assetId
+                const isRegen = regeneratingAssetId === item.assetId
+                return (
+                  <div
+                    key={item.assetId}
+                    className={`rounded-lg border p-1.5 transition ${
+                      checked ? "border-sky-400/60 bg-card/90" : "border-border/60 bg-card/40 opacity-65"
+                    }`}
+                  >
+                    <div
+                      className="relative flex h-24 items-center justify-center overflow-hidden rounded border border-white/10"
+                      style={{
+                        backgroundImage: "linear-gradient(45deg, #222631 25%, transparent 25%), linear-gradient(-45deg, #222631 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #222631 75%), linear-gradient(-45deg, transparent 75%, #222631 75%)",
+                        backgroundSize: "12px 12px",
+                        backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0",
+                        backgroundColor: "#171a22",
+                      }}
+                    >
+                      <img src={item.previewDataUrl} alt={item.name} className="max-h-full max-w-full object-contain" />
+                      <label className="absolute right-1 top-1 flex cursor-pointer items-center rounded bg-background/85 p-0.5 shadow">
+                        <input
+                          type="checkbox"
+                          aria-label={`选择采用 ${item.name}`}
+                          checked={checked}
+                          onChange={() => toggleAssetSelection(item.assetId)}
+                        />
+                      </label>
+                      {isRegen ? (
+                        <div className="absolute inset-0 flex items-center justify-center bg-background/70">
+                          <Loader2 className="size-4 animate-spin text-sky-300" />
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-1">
+                      <span className="truncate font-mono text-[10px] font-medium" title={item.name}>{item.name}</span>
+                      <span className="shrink-0 font-mono text-[9px] text-muted-foreground">{item.width}×{item.height}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-1">
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant="outline" className="h-4 px-1 text-[9px]">{item.category}</Badge>
+                        {item.appliedScale9Grid ? (
+                          <Badge variant="secondary" className="h-4 px-1 text-[9px]">9-slice</Badge>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(regeneratingAssetId)}
+                        onClick={() => {
+                          if (isEditing) {
+                            setEditingAssetId(null)
+                          } else {
+                            setEditingAssetId(item.assetId)
+                            setEditingAssetPrompt(item.prompt)
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                        title="修改提示词并重抽这一张"
+                      >
+                        <RotateCcw className="size-2.5" />重抽
+                      </button>
+                    </div>
+                    {isEditing ? (
+                      <div className="mt-1.5 space-y-1 border-t pt-1.5">
+                        <textarea
+                          rows={2}
+                          value={editingAssetPrompt}
+                          onChange={(event) => setEditingAssetPrompt(event.target.value)}
+                          placeholder="微调提示词…"
+                          className="w-full resize-none rounded border bg-background px-1.5 py-1 text-[10px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        />
+                        <div className="flex justify-end gap-1">
+                          <Button type="button" size="sm" variant="ghost" className="h-5 px-1.5 text-[10px]" onClick={() => setEditingAssetId(null)}>
+                            取消
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-5 px-2 text-[10px]"
+                            disabled={!editingAssetPrompt.trim() || Boolean(regeneratingAssetId)}
+                            onClick={() => void handleRegeneratePendingItem(item.assetId, editingAssetPrompt)}
+                          >
+                            重新生成
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                disabled={selectedAssetIds.length === 0 || Boolean(regeneratingAssetId)}
+                onClick={() => void respondAssetApproval("approve")}
+              >
+                采用已选 ({selectedAssetIds.length}) 并继续
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-[11px]"
+                disabled={Boolean(regeneratingAssetId)}
+                onClick={() => {
+                  const allIds = pendingAssetApproval.items.map((i) => i.assetId)
+                  setSelectedAssetIds((prev) => (prev.length === allIds.length ? [] : allIds))
+                }}
+              >
+                {selectedAssetIds.length === pendingAssetApproval.items.length ? "取消全选" : "全选"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-[11px]"
+                disabled={Boolean(regeneratingAssetId)}
+                onClick={() => void respondAssetApproval("skip")}
+              >
+                跳过素材继续
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Inline Save Approval Card while Agent Turn is paused */}
+        {pendingApproval ? (
+          <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+            <p className="font-semibold text-amber-200">AI 请求将改动写入工程磁盘</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              操作：{pendingApproval.operation} · revision {pendingApproval.revision}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{pendingApproval.projectPath}</p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <Button type="button" size="sm" className="h-7 px-2.5 text-[11px]" onClick={() => void respondApproval("approve")}>
+                批准保存
+              </Button>
+              <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void respondApproval("approve-and-publish")}>
+                <Play className="size-3" />保存并发布验证
+              </Button>
+              {pendingApproval.sessionEligible ? (
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => void respondApproval("approve-session")}>
+                  本会话连续保存
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => void respondApproval("reject")}>
+                先不保存
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Inline Save Approval Cards for External CLI / External MCP Save Grants */}
+        {onDecideExternalApproval
+          ? externalPendingApprovals
+            .filter((item) => item.approvalRequestId !== pendingApproval?.approvalRequestId)
+            .map((req) => (
+              <div key={req.approvalRequestId} role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+                <p className="font-semibold text-amber-200">外部 Agent 请求写入工程磁盘</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  操作：{req.operation} · revision {req.revision}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{req.canonicalProjectPath}</p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <Button type="button" size="sm" className="h-7 px-2.5 text-[11px]" onClick={() => void onDecideExternalApproval(req.approvalRequestId, "approve")}>
+                    批准一次
+                  </Button>
+                  {req.sessionEligible ? (
+                    <Button type="button" size="sm" variant="secondary" className="h-7 px-2 text-[11px]" onClick={() => void onDecideExternalApproval(req.approvalRequestId, "approve-session")}>
+                      本会话连续保存
+                    </Button>
+                  ) : null}
+                  <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => void onDecideExternalApproval(req.approvalRequestId, "reject")}>
+                    拒绝
+                  </Button>
+                </div>
+              </div>
+            ))
+          : null}
+
+        {chatNotice ? (
+          <div role="status" className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2 text-xs text-emerald-200">
+            {chatNotice}
+          </div>
+        ) : null}
+
+        {chatError ? (
+          <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+            {chatError}
+          </div>
+        ) : null}
+        <div ref={scrollEndRef} />
+      </div>
+
+      {/* Bottom Composer */}
+      <div className="shrink-0 border-t bg-card/80 p-2.5">
+        {figmaUrlInputOpen && onSubmitFigmaUrl ? (
+          <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/10 p-1.5">
+            <input
+              type="url"
+              value={figmaUrlDraft}
+              onChange={(event) => setFigmaUrlDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && figmaUrlDraft.trim()) {
+                  event.preventDefault()
+                  onSubmitFigmaUrl(figmaUrlDraft.trim())
+                  setFigmaUrlDraft("")
+                  setFigmaUrlInputOpen(false)
+                } else if (event.key === "Escape") {
+                  setFigmaUrlInputOpen(false)
+                }
+              }}
+              placeholder="粘贴 https://www.figma.com/design/...?node-id=... 链接"
+              className="h-7 min-w-0 flex-1 rounded border bg-background px-2 text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              autoFocus
+            />
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              disabled={!figmaUrlDraft.trim()}
+              onClick={() => {
+                if (!figmaUrlDraft.trim()) return
+                onSubmitFigmaUrl(figmaUrlDraft.trim())
+                setFigmaUrlDraft("")
+                setFigmaUrlInputOpen(false)
+              }}
+            >
+              解析
+            </Button>
+            <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="关闭链接输入" onClick={() => setFigmaUrlInputOpen(false)}>
+              <X className="size-3" />
+            </Button>
+          </div>
+        ) : null}
+        {/* Context, Design Hand-off & Attachment Chips */}
+        {(contextRef || handoffRef || attachments.length > 0) ? (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {handoffRef ? (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-500/45 bg-violet-500/15 px-2 py-0.5 text-[11px] text-violet-200">
+                <FileCode2 className="size-3 shrink-0 text-violet-300" aria-hidden="true" />
+                <span className="truncate">
+                  {handoffRef.name} · {handoffRef.boardName} ({Math.round(handoffRef.width)}×{Math.round(handoffRef.height)} · {handoffRef.assetCount}切图/{handoffRef.textCount}文本)
+                </span>
+                {onClearHandoff ? (
+                  <button type="button" aria-label="移除设计交付包" onClick={onClearHandoff} className="hover:text-white">
+                    <X className="size-3" />
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+            {contextRef ? (
+              <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-200">
+                <span className="truncate">
+                  @{contextRef.componentName}{contextRef.nodeId ? ` / ${contextRef.nodeName ?? contextRef.nodeId}` : ""}
+                </span>
+                <button type="button" aria-label="移除选中上下文" onClick={onClearContext} className="hover:text-white">
+                  <X className="size-3" />
+                </button>
+              </span>
+            ) : null}
+            {attachments.map((att, idx) => (
+              <span key={`${att.name}:${idx}`} className="inline-flex items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 text-[11px]">
+                <img src={`data:${att.mimeType};base64,${att.dataBase64}`} alt={att.name} className="size-4 rounded object-cover" />
+                <span className="max-w-24 truncate">{att.name}</span>
+                <button
+                  type="button"
+                  aria-label={`移除参考图 ${att.name}`}
+                  onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <textarea
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files)
+            if (files.some((f) => f.type.startsWith("image/"))) {
+              event.preventDefault()
+              void addImageFiles(files)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault()
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              void sendMessage()
+            }
+          }}
+          disabled={externalBusy || isStreaming}
+          rows={3}
+          placeholder={externalBusy ? "等待外部 MCP Agent 操作结束…" : "描述修改需求（Enter 发送，Shift+Enter 换行，支持粘贴参考图）…"}
+          className="w-full resize-none rounded-lg border bg-background px-2.5 py-2 text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        />
+
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-muted-foreground"
+              disabled={externalBusy || isStreaming}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus className="size-3.5" />参考图
+            </Button>
+            {onPickDesignSource ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground"
+                disabled={externalBusy || isStreaming}
+                title="导入本地 PSD / Figma (.fig) 设计稿并提取给 AI 按需拼装"
+                onClick={onPickDesignSource}
+              >
+                <FileCode2 className="size-3.5" />设计稿
+              </Button>
+            ) : null}
+            {onSubmitFigmaUrl ? (
+              <Button
+                type="button"
+                variant={figmaUrlInputOpen ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground"
+                disabled={externalBusy || isStreaming}
+                title="粘贴 Figma Frame 链接通过官方 REST API 直拉高保真切图与参考图"
+                onClick={() => setFigmaUrlInputOpen((prev) => !prev)}
+              >
+                <Link2 className="size-3.5" />Figma 链接
+              </Button>
+            ) : null}
+            {imageGenPrefs.enabled ? (
+              <Button
+                type="button"
+                variant={imageGenPrefs.assetInsertMode === "confirm" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2 text-[11px] text-sky-300"
+                disabled={externalBusy || isStreaming}
+                title={`AI 位图生图已开启（${getImageGenProviderPreset(imageGenPrefs.provider).shortName}，单轮上限 ${imageGenPrefs.maxImagesPerTurn} 张）。点击切换「自动入包 / 先选再入」。`}
+                onClick={toggleAssetInsertMode}
+              >
+                <Sparkles className="size-3" />
+                {imageGenPrefs.assetInsertMode === "confirm" ? "素材:先选再入" : "素材:自动入包"}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px] text-muted-foreground"
+                disabled={externalBusy || isStreaming}
+                title="SVG 矢量切图已内置可用；点击打开「设置 → 图像生成」启用 AI 位图生图"
+                onClick={onOpenSettings}
+              >
+                <Sparkles className="size-3" />AI生图
+              </Button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(event) => {
+                if (event.target.files?.length) void addImageFiles(event.target.files)
+                event.target.value = ""
+              }}
+            />
+          </div>
+
+          {isStreaming ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => void desktop.abortChatTurn(streamingThreadId)}
+            >
+              <Square className="size-3" />停止
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 px-3 text-xs"
+              disabled={externalBusy || !prompt.trim()}
+              onClick={() => void sendMessage()}
+            >
+              <Send className="size-3" />发送
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmDeleteThreadOpen}
+        title="删除当前对话记录？"
+        description={`将永久移除会话「${activeThread?.title || "未命名对话"}」中的 ${activeThread?.messages.length ?? 0} 条消息记录。`}
+        detail="工程当前的草稿与磁盘文件不受影响，但对话上下文与本会话检查点索引将无法恢复。"
+        confirmLabel="确认删除"
+        confirmVariant="destructive"
+        busy={deletingThread}
+        onCancel={() => setConfirmDeleteThreadOpen(false)}
+        onConfirm={async () => {
+          if (!activeThread?.threadId) return
+          setDeletingThread(true)
+          try {
+            await desktop.deleteChatThread(summary.session.canonicalProjectPath, activeThread.threadId)
+            setActiveThread(null)
+            await refreshThreads()
+            setConfirmDeleteThreadOpen(false)
+          } finally {
+            setDeletingThread(false)
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+function ChatBubble({
+  message,
+  canRollback,
+  rollingBack,
+  onRollback,
+  onJumpToComponent,
+}: {
+  message: ChatMessage
+  canRollback: boolean
+  rollingBack: boolean
+  onRollback: (checkpointId: string) => void
+  onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
+}) {
+  const [stepsExpanded, setStepsExpanded] = useState(false)
+  const isUser = message.role === "user"
+  const steps = message.steps ?? []
+  const runningStep = steps.find((step) => step.status === "running" || step.status === "awaiting_approval")
+  const screenshots = steps.filter((step) => Boolean(step.screenshotDataUrl))
+
+  return (
+    <div className={`space-y-1.5 ${isUser ? "pl-5" : ""}`}>
+      <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {isUser ? <User className="size-3" aria-hidden="true" /> : <Bot className="size-3 text-blue-400" aria-hidden="true" />}
+          <span>
+            {isUser
+              ? "你"
+              : (message.engineId && isExternalCliEngineId(message.engineId)
+                ? getExternalCliMeta(message.engineId).shortName
+                : "FairyGUI 助手")}
+          </span>
+          {message.contextRef ? (
+            <Badge variant="outline" className="h-4 px-1 text-[10px]">
+              @{message.contextRef.componentName}{message.contextRef.nodeName ? `/${message.contextRef.nodeName}` : ""}
+            </Badge>
+          ) : null}
+          {message.handoffRef ? (
+            <Badge variant="outline" className="h-4 border-violet-500/45 bg-violet-500/15 px-1 text-[10px] text-violet-200">
+              设计稿:{message.handoffRef.boardName}
+            </Badge>
+          ) : null}
+        </div>
+        {!isUser && canRollback && message.checkpointId ? (
+          <button
+            type="button"
+            disabled={rollingBack}
+            onClick={() => onRollback(message.checkpointId!)}
+            title="将未保存草稿精确撤回到本轮 AI 修改前的检查点"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-amber-400/60 hover:bg-amber-500/10 hover:text-amber-200 disabled:opacity-50"
+          >
+            <RotateCcw className={`size-2.5 ${rollingBack ? "animate-spin" : ""}`} aria-hidden="true" />
+            {rollingBack ? "回退中…" : "撤回本轮修改"}
+          </button>
+        ) : null}
+      </div>
+
+      {/* Collapsible Tool Timeline */}
+      {!isUser && steps.length > 0 ? (
+        <div className="rounded-lg border bg-muted/35 px-2.5 py-1.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setStepsExpanded((prev) => !prev)}
+            className="flex w-full items-center gap-1.5 text-left text-muted-foreground hover:text-foreground"
+          >
+            {stepsExpanded ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
+            {runningStep ? <Loader2 className="size-3 shrink-0 animate-spin text-blue-400" /> : <CheckCircle2 className="size-3 shrink-0 text-emerald-500" />}
+            <span className="truncate font-medium">
+              {runningStep ? `${runningStep.label}…` : `已执行 ${steps.length} 个步骤`}
+            </span>
+          </button>
+          {stepsExpanded ? (
+            <ul className="mt-2 space-y-1.5 border-t pt-2">
+              {steps.map((step) => (
+                <ToolStepRow key={step.id} step={step} />
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Inline Rendered Canvas Screenshots */}
+      {!isUser && screenshots.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {screenshots.map((step) => (
+            <button
+              key={step.id}
+              type="button"
+              onClick={() => step.targetComponent && onJumpToComponent(step.targetComponent)}
+              title="点击将中央画布跳转到此组件"
+              className="group overflow-hidden rounded-lg border bg-[#202226] text-left transition-colors hover:border-blue-400"
+            >
+              <img src={step.screenshotDataUrl} alt={step.label} className="max-h-28 max-w-44 object-contain" />
+              <div className="border-t bg-card/90 px-2 py-1 text-[10px] text-muted-foreground group-hover:text-foreground">
+                {step.label}
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* User Attachments */}
+      {isUser && message.attachments?.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {message.attachments.map((att, idx) => (
+            <img key={`${att.name}:${idx}`} src={att.dataUrl} alt={att.name} className="max-h-24 rounded-md border object-contain" />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Text Content */}
+      {(message.text || (!isUser && runningStep)) ? (
+        <div className={`whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-xs leading-relaxed ${isUser ? "bg-primary text-primary-foreground" : "border bg-card text-card-foreground"}`}>
+          {message.text || "正在思考并调用工具…"}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ToolStepRow({ step }: { step: AgentToolStep }) {
+  return (
+    <li className="space-y-0.5 text-[10px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-foreground">{step.label}</span>
+        <Badge variant={step.status === "error" ? "destructive" : step.status === "awaiting_approval" ? "secondary" : "outline"} className="h-4 px-1 text-[9px]">
+          {step.status === "done" ? "完成" : step.status === "running" ? "进行中" : step.status === "awaiting_approval" ? "待审批" : "失败"}
+        </Badge>
+      </div>
+      {step.outputSummary ? <p className="truncate font-mono text-muted-foreground">{step.outputSummary}</p> : null}
+    </li>
+  )
+}

@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import type { Context } from "hono"
 
+import { isExternalCliEngineId } from "../agent-catalog"
 import { MAX_MCP_SESSIONS, MCP_SESSION_IDLE_TTL_MS } from "./host-config"
 import type { McpSession } from "./host-types"
 
@@ -20,12 +21,23 @@ export function createMcpEndpoint(mcpSessions: Map<string, McpSession>, createSe
       return record.server.close()
     }))
   }
-  const handleMcpRequest = async (record: McpSession, request: Request) => {
+  const syncClientMetadata = (record: McpSession, internalCliHeader?: string) => {
+    const client = record.server.server.getClientVersion()
+    if (client?.name) {
+      record.clientName = client.name
+      record.clientVersion = client.version ?? null
+    }
+    if (internalCliHeader && isExternalCliEngineId(internalCliHeader)) {
+      record.internalCli = internalCliHeader
+    }
+  }
+  const handleMcpRequest = async (record: McpSession, request: Request, internalCliHeader?: string) => {
     record.activeRequests += 1
     record.lastActivityAt = new Date().toISOString()
     try {
       // JSON response mode resolves only after the tool call completes; idle SSE GETs do not pin capacity.
       const response = await record.transport.handleRequest(request)
+      syncClientMetadata(record, internalCliHeader)
       record.lastError = response.ok ? null : `mcp_http_${response.status}`
       return response
     } catch (error) {
@@ -39,13 +51,14 @@ export function createMcpEndpoint(mcpSessions: Map<string, McpSession>, createSe
 
   const handle = async (c: Context) => {
     await pruneMcpSessions()
+    const internalCliHeader = c.req.header("x-maker-internal-cli")?.trim()
     const sessionId = c.req.header("mcp-session-id")
     if (sessionId) {
       const record = mcpSessions.get(sessionId)
       if (!record) {
         return c.json({ jsonrpc: "2.0", error: { code: -32001, message: "Session not found", data: { code: "mcp_session_not_found" } }, id: null }, 404)
       }
-      return handleMcpRequest(record, c.req.raw)
+      return handleMcpRequest(record, c.req.raw, internalCliHeader)
     }
     if (c.req.method !== "POST") {
       return c.json({ jsonrpc: "2.0", error: { code: -32000, message: "Missing MCP session ID", data: { code: "mcp_session_id_required" } }, id: null }, 400)
@@ -67,7 +80,21 @@ export function createMcpEndpoint(mcpSessions: Map<string, McpSession>, createSe
         },
       })
       const server = createServer()
-      record = { id: null, createdAt: now, lastActivityAt: now, lastError: null, activeRequests: 0, transport, server }
+      record = {
+        id: null,
+        createdAt: now,
+        lastActivityAt: now,
+        lastError: null,
+        activeRequests: 0,
+        clientName: null,
+        clientVersion: null,
+        internalCli: internalCliHeader && isExternalCliEngineId(internalCliHeader) ? internalCliHeader : null,
+        transport,
+        server,
+      }
+      server.server.oninitialized = () => {
+        if (record) syncClientMetadata(record, internalCliHeader)
+      }
       transport.onerror = () => {
         record!.lastError = "mcp_transport_error"
       }
@@ -75,7 +102,7 @@ export function createMcpEndpoint(mcpSessions: Map<string, McpSession>, createSe
         if (record?.id) mcpSessions.delete(record.id)
       }
       await server.connect(transport)
-      const response = await handleMcpRequest(record, c.req.raw)
+      const response = await handleMcpRequest(record, c.req.raw, internalCliHeader)
       if (!transport.sessionId || !response.ok) await server.close()
       return response
     } catch (error) {

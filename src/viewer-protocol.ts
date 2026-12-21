@@ -67,8 +67,10 @@ export type ViewerCommand = { expectedRuntimeEventSeq?: number } & (
   | { kind: "capture"; requestId: string }
   | { kind: "observe"; requestId: string }
   | { kind: "set-view"; requestId: string; view: Partial<ViewerViewState> }
+  | { kind: "set-pick-mode"; requestId: string; enabled: boolean }
   | { kind: "play-transition"; requestId: string; transitionName?: string }
   | { kind: "apply-operations"; requestId: string; operations: ViewerOperation[] }
+  | { kind: "sync-source-revision"; requestId: string; sourceRevision: string }
 )
 
 export type ViewerViewState = { zoom: number; background: string; width: number; height: number }
@@ -121,6 +123,11 @@ export type ViewerObjectSnapshot = {
   value?: number
   selectedIndex?: number
   text?: string
+  textWidth?: number
+  textHeight?: number
+  singleLine?: boolean
+  autoSize?: number
+  globalBounds?: { x: number; y: number; width: number; height: number }
   font?: import('./runtime/font-evidence').RuntimeFontEvidence
   children?: ViewerObjectSnapshot[]
 }
@@ -199,11 +206,21 @@ export type ViewerBrokerCommand = {
   executionState?: RenderStateVersions & { runtimeEventSeq: number }
 }
 
+export type ViewerPickedElement = {
+  targetId: string
+  name: string
+  type: string
+  bounds: { x: number; y: number; width: number; height: number }
+  stagePoint?: { x: number; y: number }
+  viewportPercent?: { x: number; y: number }
+}
+
 export type ViewerRuntimeMessage =
   | { kind: "ready"; sourceRevision: string }
   | { kind: "fatal"; error: string }
   | { kind: "rendered"; value: ViewerRendered }
   | { kind: "interaction"; value: ViewerInteractionEvent }
+  | { kind: "element-picked"; value: ViewerPickedElement }
   | { kind: "response"; requestId: string; ok: true; value?: unknown; runtimeEventSeq: number }
   | { kind: "response"; requestId: string; ok: false; error: string }
 

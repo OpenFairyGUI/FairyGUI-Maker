@@ -1,6 +1,7 @@
 import { parseJta, type UamAssetResource, type UamComponentResource, type UamDisplayNode, type UamGearBinding, type UamTextProperties, type UamTransitionItem, type UamTransitionModel } from "@openfairygui/core"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
+import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
@@ -157,8 +158,16 @@ async function boot() {
   await Laya.init(stageConfig)
   if (!fgui.GRoot.inst.displayObject.parent) Laya.stage.addChild(fgui.GRoot.inst.displayObject)
   installResourceLoadBudget(runtime.loaderUrls, runtime.imageUrls)
+  pickOverlay = createPickOverlay({
+    getRoot: () => runtime.current,
+    getStageSize: () => ({ width: runtime.width, height: runtime.height }),
+    getObjectId: (obj) => objectPath(obj),
+    onPick: (picked) => post({ kind: "element-picked", value: picked }),
+  })
   resize()
 }
+
+let pickOverlay: PickOverlayController | null = null
 
 async function handleCommand(command: ViewerCommand) {
   try {
@@ -183,6 +192,18 @@ async function handleCommand(command: ViewerCommand) {
         Laya.stage.bgColor = view.background
         resize()
         respond(command.requestId, { view, ...(runtime.current ? { observation: createObservation() } : {}) })
+        return
+      }
+      case "set-pick-mode":
+        pickOverlay?.setEnabled(Boolean(command.enabled))
+        respond(command.requestId, { enabled: Boolean(command.enabled) })
+        return
+      case "sync-source-revision": {
+        const nextRevision = typeof command.sourceRevision === "string" ? command.sourceRevision.trim() : ""
+        if (!nextRevision || nextRevision.length > 128) throw new Error("Invalid sourceRevision")
+        runtime.sourceRevision = nextRevision
+        runtime.interactionSeq = 0
+        respond(command.requestId, { sourceRevision: nextRevision })
         return
       }
       case "play-transition":
@@ -1590,7 +1611,30 @@ function snapshotObject(object: any, budget: ObservationBudget, depth = 1, fonts
     if (["slider", "progressBar", "scrollBar"].includes(control.kind)) snapshot.value = control.value
     if (["comboBox", "list", "tree"].includes(control.kind)) snapshot.selectedIndex = control.selectedIndex
   }
-  if (typeof object?.text === "string") snapshot.text = budget.text(object.text)
+  if (typeof object?.text === "string") {
+    snapshot.text = budget.text(object.text)
+    const measuredW = Number(object.textWidth ?? object._textField?.textWidth ?? NaN)
+    const measuredH = Number(object.textHeight ?? object._textField?.textHeight ?? NaN)
+    if (Number.isFinite(measuredW) && measuredW >= 0) snapshot.textWidth = Math.round(measuredW)
+    if (Number.isFinite(measuredH) && measuredH >= 0) snapshot.textHeight = Math.round(measuredH)
+    if (typeof object.singleLine === "boolean") snapshot.singleLine = object.singleLine
+    if (typeof object.autoSize === "number") snapshot.autoSize = object.autoSize
+    if (typeof object.localToGlobal === "function" && snapshot.width > 0 && snapshot.height > 0) {
+      try {
+        const tl = object.localToGlobal(0, 0)
+        const br = object.localToGlobal(snapshot.width, snapshot.height)
+        const gx = Math.min(Number(tl.x), Number(br.x))
+        const gy = Math.min(Number(tl.y), Number(br.y))
+        const gw = Math.abs(Number(br.x) - Number(tl.x))
+        const gh = Math.abs(Number(br.y) - Number(tl.y))
+        if ([gx, gy, gw, gh].every(Number.isFinite)) {
+          snapshot.globalBounds = { x: Math.round(gx), y: Math.round(gy), width: Math.round(gw), height: Math.round(gh) }
+        }
+      } catch {
+        // Ignore global bounds errors on detached nodes.
+      }
+    }
+  }
   if (typeof object?.font === "string") snapshot.font = inspectRuntimeFont(object, budget.text(object.font), fonts)
   checkBudget(object.numChildren ?? 0, RUNTIME_LIMITS.nodes, "observation_nodes")
   if (Number(object?.numChildren ?? 0) > 0) snapshot.children = Array.from({ length: object.numChildren }, (_, index) => snapshotObject(object.getChildAt(index), budget, depth + 1, fonts))

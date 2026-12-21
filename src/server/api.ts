@@ -132,6 +132,7 @@ export function registerApi(
     importDraftStore: ImportDraftStore
     visualBaselines: VisualBaselineStore
     importsEnabled: boolean
+    desktopMode: boolean
     saveGrants: HostSaveGrants
     approvalToken: string
     ownerSessions: Set<string>
@@ -150,7 +151,7 @@ export function registerApi(
     return { importDraftStore, importsEnabled, ensureDraftPreview, removeDraftPreview }
   })
     .get("/api/status", (c) => {
-      const { origin, startedAt, mcpSessions, backendSessions, assetAnalyses, artifactStore, importDraftStore, importsEnabled } = readState()
+      const { origin, startedAt, mcpSessions, backendSessions, assetAnalyses, artifactStore, importDraftStore, importsEnabled, desktopMode } = readState()
       return c.json({
         host: {
           name: "FairyGUI Maker",
@@ -160,6 +161,7 @@ export function registerApi(
           uptimeSeconds: Math.floor((Date.now() - Date.parse(startedAt)) / 1000),
           origin,
         },
+        desktop: { enabled: desktopMode },
         mcp: { transport: "streamable-http" as const, endpoint: `${origin}/mcp`, sessions: mcpSessions.size },
         backend: { sessions: backendSessions.size },
         viewer: { entry: `${origin}/viewer`, artifacts: artifactStore.count() },
@@ -171,7 +173,9 @@ export function registerApi(
     .get("/api/sessions", (c) => {
       const { mcpSessions, backendSessions, backendActivity } = readState()
       return c.json({
-        mcp: [...mcpSessions.values()].map(({ id, createdAt, lastActivityAt, lastError, activeRequests }) => ({ id, createdAt, lastActivityAt, lastError, activeRequests })),
+        mcp: [...mcpSessions.values()].map(({ id, createdAt, lastActivityAt, lastError, activeRequests, clientName, clientVersion, internalCli }) => ({
+          id, createdAt, lastActivityAt, lastError, activeRequests, clientName, clientVersion, internalCli,
+        })),
         projects: [...backendSessions.values()].map(publicBackendSession),
         activity: [...backendActivity].reverse(),
       })

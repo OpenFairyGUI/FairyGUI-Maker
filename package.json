@@ -34,8 +34,15 @@
 		"dev:host": "tsx watch src/server/index.ts",
 		"typecheck": "tsc --noEmit --pretty false",
 		"build:web": "vite build",
-		"build:server": "vite build --config vite.server.config.ts",
+		"build:server": "vite build --config vite.server.config.ts && node scripts/build-design-plugins.mjs",
+		"build:desktop": "vite build --config vite.desktop.config.ts && vite build --config vite.desktop.config.ts --mode preload",
 		"build": "pnpm typecheck && pnpm build:web && pnpm build:server",
+		"dev:desktop": "pnpm build:web && pnpm build:server && pnpm build:desktop && electron dist-desktop/main.mjs",
+		"smoke:desktop": "node --import tsx scripts/desktop-smoke.ts",
+		"package:win": "node scripts/package-desktop.mjs --win",
+		"package:win:dir": "node scripts/package-desktop.mjs --win --dir",
+		"package:mac": "node scripts/package-desktop.mjs --mac",
+		"package:mac:dir": "node scripts/package-desktop.mjs --mac --dir",
 		"prepack": "pnpm verify:runtime && pnpm build",
 		"pretest": "pnpm build",
 		"test": "node --import tsx --test \"test/**/*.test.{ts,mjs}\"",
@@ -46,15 +53,21 @@
 		"verify:release": "pnpm verify:runtime && pnpm test && pnpm test:memory && pnpm test:browser && pnpm audit --prod && node scripts/release-smoke.mjs --audit"
 	},
 	"dependencies": {
+		"@ai-sdk/anthropic": "4.0.125",
+		"@ai-sdk/google": "4.0.146",
+		"@ai-sdk/openai": "4.0.141",
+		"@ai-sdk/openai-compatible": "3.0.109",
 		"@hono/node-server": "2.1.0",
 		"@hono/zod-validator": "0.9.0",
 		"@modelcontextprotocol/sdk": "1.32.1",
+		"@napi-rs/canvas": "^1.2.1",
 		"@openfairygui/backend": "0.7.0",
 		"@openfairygui/core": "0.7.0",
 		"@openfairygui/functions": "0.7.0",
 		"@openfairygui/mcp": "0.7.0",
 		"@resvg/resvg-js": "2.6.2",
 		"ag-psd": "31.0.2",
+		"ai": "7.1.15",
 		"hono": "4.13.13",
 		"openfig-core": "0.4.1",
 		"pino": "10.3.1",
@@ -75,6 +88,8 @@
 		"@vitejs/plugin-react": "6.0.5",
 		"class-variance-authority": "0.7.1",
 		"clsx": "2.1.1",
+		"electron": "45.8.2",
+		"electron-builder": "26.18.0",
 		"lucide-react": "1.28.0",
 		"playwright": "1.62.1",
 		"radix-ui": "1.6.7",
@@ -98,6 +113,11 @@
 	},
 	"packageManager": "pnpm@10.14.0",
 	"pnpm": {
+		"onlyBuiltDependencies": [
+			"electron",
+			"esbuild",
+			"sharp"
+		],
 		"overrides": {
 			"@openfairygui/functions>sharp": "0.35.5"
 		}

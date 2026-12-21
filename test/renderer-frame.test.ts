@@ -74,6 +74,15 @@ for (const mode of ["Viewer", "Player"] as const) {
     assert.equal(result.runtimeEventSeq, 2)
     assert.equal(result.observation?.objectTree.id, "/snapshot")
 
+    received = r.command()
+    const synced = frame.syncSourceRevision("revision-2")
+    const syncCommand = await received
+    assert.equal(syncCommand.kind, "sync-source-revision")
+    if (syncCommand.kind !== "sync-source-revision") assert.fail("wrong command")
+    assert.equal(syncCommand.sourceRevision, "revision-2")
+    r.reply({ kind: "response", requestId: syncCommand.requestId, ok: true, value: { sourceRevision: "revision-2" }, runtimeEventSeq: 0 })
+    assert.deepEqual(await synced, { sourceRevision: "revision-2", runtimeEventSeq: 0 })
+
     frame.destroy()
     frame.destroy()
     await assert.rejects(frame.observe(), /session closed/)

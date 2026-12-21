@@ -53,7 +53,17 @@ export { planProjectReimport, applyProjectReimport, type ReimportApplyPlanV1 } f
 
 export const MAKER_IMPORT_STATE = 'maker-import-state.json';
 const require = createRequire(import.meta.url);
-const { version: MAKER_VERSION } = require('../../package.json') as { version: string };
+const MAKER_VERSION = (() => {
+  for (const candidate of ['../../package.json', '../package.json']) {
+    try {
+      const pkg = require(candidate) as { version?: string };
+      if (typeof pkg?.version === 'string' && pkg.version) return pkg.version;
+    } catch {
+      // Try next relative path when bundled into dist-desktop.
+    }
+  }
+  return '0.0.0';
+})();
 
 export interface DesignImportResult {
   source: MakerImportSourceV1;

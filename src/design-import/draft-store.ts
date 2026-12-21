@@ -37,7 +37,17 @@ const MAX_SOURCE_FILES = 5_000;
 const SOURCE_LOCATOR = 'source-locator.json';
 const MATERIALIZE_ATTEMPT = 'materialize-attempt.json';
 const require = createRequire(import.meta.url);
-const { version: MAKER_VERSION } = require('../../package.json') as { version: string };
+const MAKER_VERSION = (() => {
+  for (const candidate of ['../../package.json', '../package.json']) {
+    try {
+      const pkg = require(candidate) as { version?: string };
+      if (typeof pkg?.version === 'string' && pkg.version) return pkg.version;
+    } catch {
+      // Try next relative path when bundled into dist-desktop.
+    }
+  }
+  return '0.0.0';
+})();
 
 export type ImportDraftStatus = 'uploading' | 'created' | 'parsed' | 'planned' | 'compiled' | 'materialized';
 

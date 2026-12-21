@@ -47,12 +47,20 @@ export function createRenderSessionClient(initial: RenderSessionState, onState: 
 
 export type RenderSessionClient = ReturnType<typeof createRenderSessionClient>
 
-export function watchRenderViewport(frame: HTMLIFrameElement, client: RenderSessionClient, onError: (error: Error) => void, signal: AbortSignal) {
+export function watchRenderViewport(
+  frame: HTMLIFrameElement,
+  clientOrGetter: RenderSessionClient | (() => RenderSessionClient | null),
+  onError: (error: Error) => void,
+  signal: AbortSignal,
+) {
   let timer: ReturnType<typeof setTimeout>
   let pending = false
   let dirty = false
+  const resolveClient = () => (typeof clientOrGetter === "function" ? clientOrGetter() : clientOrGetter)
   const update = async () => {
     if (pending || signal.aborted) return
+    const client = resolveClient()
+    if (!client) return
     const width = Math.max(1, Math.round(frame.clientWidth))
     const height = Math.max(1, Math.round(frame.clientHeight))
     dirty = false

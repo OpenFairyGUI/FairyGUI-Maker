@@ -11,12 +11,20 @@ fairygui-maker import E:\Design\hud.fig --dry-run --data-dir E:\MakerData
 fairygui-maker import E:\Design\hud.fig --out E:\Projects\hud-imported --data-dir E:\MakerData
 fairygui-maker reimport E:\Projects\hud-imported --dry-run --data-dir E:\MakerData
 fairygui-maker reimport E:\Projects\hud-imported --apply <approved-planDigest> --data-dir E:\MakerData
+fairygui-maker handoff inspect E:\Design\popup.psd --data-dir E:\MakerData
+fairygui-maker handoff extract E:\Design\popup.psd --board psd:1001 --data-dir E:\MakerData
+fairygui-maker handoff list --data-dir E:\MakerData
+fairygui-maker handoff compile ho_abc123 --out E:\Projects\popup-new --data-dir E:\MakerData
 ```
 
 `.psd` files and Maker Import Bundle directories use the same commands. Bundle directories must contain `maker-import.json`, `fixture.json`, and exactly their declared assets; an arbitrary image folder is not a Bundle.
 
 | Command | Result | Files written |
 |---|---|---|
+| `handoff inspect` | Boards/frames list, node counts, fidelity diagnostics | Private preview temp only (cleaned immediately) |
+| `handoff extract` | `{handoff, handoffDir, bundlePath}` staged for MCP `inspect_design_handoff` / `import_handoff_assets` | Private `<dataDir>/design-handoffs/<handoffId>/` (never touches `.fairy` projects) |
+| `handoff list` | Staged Hand-off packs and registered design source plugins | None |
+| `handoff compile` | Compiles `<handoffDir>/bundle/` into a brand-new `.fairy` project (or `--dry-run`) | Private Draft, plus new project only with `--out` |
 | `import inspect` | `{draft}` with source metadata/diagnostics | Private Draft only; no compile |
 | `import plan --out plan.json` | `{draft, planPath}` | Private Draft and a new Plan JSON; refuses existing Plan path |
 | `import --dry-run` | `{draft}` with generated report | Compiled private Draft; no destination project |

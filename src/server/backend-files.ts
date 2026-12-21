@@ -9,6 +9,15 @@ const contains = (parent: string, child: string) => {
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
 }
 
+export async function assertNotPrivateMakerPath(targetPath: string, dataDir: string) {
+  const base = createNodeBackendFileSystem()
+  const privateRoots = [resolve(dataDir), await base.resolvePath(dataDir)]
+  const canonical = await base.resolvePath(targetPath)
+  if ([resolve(targetPath), canonical].some((candidate) => privateRoots.some((root) => contains(root, candidate) || contains(candidate, root)))) {
+    throw Object.assign(new Error(PRIVATE_PROJECT_MESSAGE), { code: PRIVATE_PROJECT_ERROR })
+  }
+}
+
 export async function createHostBackendFileSystem(dataDir: string): Promise<BackendFileSystem> {
   const base = createNodeBackendFileSystem()
   const privateRoots = [resolve(dataDir), await base.resolvePath(dataDir)]

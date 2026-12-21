@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "example.thirdparty.uidesign",
+  "name": "Example Custom UIDesign (.uidesign) Importer",
+  "version": "1.0.0",
+  "kind": "external",
+  "runtime": "node-child-process",
+  "entry": "./worker.mjs",
+  "inputs": {
+    "extensions": [".uidesign"],
+    "urlPatterns": []
+  },
+  "capabilities": {
+    "boardSelection": true,
+    "groupMergeOverride": false,
+    "cropFromReference": false,
+    "autoScale9Detect": false,
+    "offlineCapable": true
+  },
+  "requiredSecrets": [],
+  "limits": {
+    "maxInputBytes": 16777216,
+    "inspectTimeoutMs": 15000,
+    "extractTimeoutMs": 30000
+  }
+}

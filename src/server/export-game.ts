@@ -1,0 +1,276 @@
+import { randomUUID } from "node:crypto"
+import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { ProjectType } from "@openfairygui/core"
+import { NodeIO } from "@openfairygui/core/node"
+import { resolvePublishOptions } from "@openfairygui/functions"
+import { publishNode } from "@openfairygui/functions/node"
+import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
+import { z } from "zod"
+
+import { assertNotPrivateMakerPath } from "./backend-files"
+
+export const GAME_EXPORT_TARGETS = ["project", "unity", "layabox", "cocos", "unreal"] as const
+export type GameExportTarget = typeof GAME_EXPORT_TARGETS[number]
+
+export type GameExportProfile = {
+  projectPath: string
+  outputDir: string
+  targetType: GameExportTarget
+  exportOnSave: boolean
+  updatedAt: string
+}
+
+export type GameExportFileSummary = {
+  relativePath: string
+  size: number
+  replaced: boolean
+}
+
+export type GameExportResult =
+  | {
+    ok: true
+    outputDir: string
+    targetType: GameExportTarget
+    resolvedProjectType: number
+    exportedPackages: string[]
+    files: GameExportFileSummary[]
+  }
+  | { ok: false; error: { code: string; message: string } }
+
+const profileSchema = z.object({
+  projectPath: z.string().min(1).max(4_096),
+  outputDir: z.string().min(1).max(4_096),
+  targetType: z.enum(GAME_EXPORT_TARGETS),
+  exportOnSave: z.boolean(),
+  updatedAt: z.string(),
+})
+
+export const saveExportProfileInput = z.object({
+  projectPath: z.string().min(1).max(4_096),
+  outputDir: z.string().min(1).max(4_096),
+  targetType: z.enum(GAME_EXPORT_TARGETS).default("project"),
+  exportOnSave: z.boolean().default(false),
+}).strict()
+
+export const exportGameInput = z.object({
+  sessionId: z.string().min(1).max(256),
+  expectedRevision: z.number().int().nonnegative(),
+  outputDir: z.string().min(1).max(4_096),
+  targetType: z.enum(GAME_EXPORT_TARGETS).default("project"),
+  packageNames: z.array(z.string().min(1).max(256)).max(500).optional(),
+}).strict()
+
+const normalizeKey = (target: string) => {
+  const resolved = path.resolve(target)
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
+const isContained = (parent: string, child: string) => {
+  const rel = path.relative(parent, child)
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+}
+
+function targetToProjectType(targetType: GameExportTarget, projectType: number): number {
+  switch (targetType) {
+    case "unity": return ProjectType.Unity
+    case "layabox": return ProjectType.LayaBox
+    case "cocos": return ProjectType.CocosCreator
+    case "unreal": return ProjectType.Unreal
+    case "project": return projectType
+  }
+}
+
+async function resolveFairyPath(projectPath: string) {
+  const info = await stat(projectPath)
+  if (info.isFile()) {
+    if (!projectPath.toLowerCase().endsWith(".fairy")) throw new Error("export_project_not_fairy")
+    return projectPath
+  }
+  const fairyFiles = (await readdir(projectPath)).filter((name) => name.toLowerCase().endsWith(".fairy"))
+  if (fairyFiles.length !== 1) throw new Error(`export_project_requires_one_fairy_file:${fairyFiles.length}`)
+  return path.join(projectPath, fairyFiles[0])
+}
+
+async function resolveSafeDirectory(dirPath: string): Promise<string> {
+  const resolved = path.resolve(dirPath)
+  if (!path.isAbsolute(resolved)) throw new Error("export_output_must_be_absolute")
+  const existing = await stat(resolved).catch(() => null)
+  if (existing && !existing.isDirectory()) throw new Error("export_output_not_directory")
+  if (!existing) await mkdir(resolved, { recursive: true })
+  return await realpath(resolved)
+}
+
+/**
+ * Owner-only game export service. Never exposed to MCP or AI Agents:
+ * only the desktop main process invokes it on explicit user clicks.
+ * Writes only emitted publish files via per-file atomic replace and never removes unrelated files (such as Unity .meta).
+ */
+export class GameExportService {
+  private readonly profilesFile: string
+  private readonly stagingRoot: string
+  private profiles = new Map<string, GameExportProfile>()
+  private exporting = false
+
+  constructor(
+    private readonly runtime: Pick<OpenFairyGuiBackendRuntime, "getSession">,
+    private readonly dataDir: string,
+  ) {
+    this.profilesFile = path.join(dataDir, "desktop-export-profiles.json")
+    this.stagingRoot = path.join(dataDir, "game-exports")
+  }
+
+  async init() {
+    await rm(this.stagingRoot, { recursive: true, force: true }).catch(() => undefined)
+    await mkdir(this.stagingRoot, { recursive: true })
+    try {
+      const raw = JSON.parse(await readFile(this.profilesFile, "utf-8"))
+      const list = z.array(profileSchema).safeParse(raw)
+      if (list.success) {
+        this.profiles = new Map(list.data.map((item) => [normalizeKey(item.projectPath), item]))
+      }
+    } catch {
+      this.profiles = new Map()
+    }
+  }
+
+  getProfile(projectPath: string): GameExportProfile | null {
+    return this.profiles.get(normalizeKey(projectPath)) ?? null
+  }
+
+  async saveProfile(input: z.infer<typeof saveExportProfileInput>): Promise<GameExportProfile> {
+    const parsed = saveExportProfileInput.parse(input)
+    await assertNotPrivateMakerPath(parsed.outputDir, this.dataDir)
+    const profile: GameExportProfile = {
+      projectPath: path.resolve(parsed.projectPath),
+      outputDir: path.resolve(parsed.outputDir),
+      targetType: parsed.targetType,
+      exportOnSave: parsed.exportOnSave,
+      updatedAt: new Date().toISOString(),
+    }
+    this.profiles.set(normalizeKey(profile.projectPath), profile)
+    await this.persistProfiles()
+    return profile
+  }
+
+  private async persistProfiles() {
+    await mkdir(this.dataDir, { recursive: true })
+    const temp = `${this.profilesFile}.${randomUUID()}.tmp`
+    await writeFile(temp, JSON.stringify([...this.profiles.values()], null, 2), "utf-8")
+    await rename(temp, this.profilesFile)
+  }
+
+  async exportSession(input: z.infer<typeof exportGameInput>): Promise<GameExportResult> {
+    const parsed = exportGameInput.safeParse(input)
+    if (!parsed.success) return { ok: false, error: { code: "export_input_invalid", message: "导出参数不合法。" } }
+    if (this.exporting) return { ok: false, error: { code: "export_busy", message: "正在执行导出，请稍候重试。" } }
+
+    const session = this.runtime.getSession({ sessionId: parsed.data.sessionId })
+    if (!session.ok) return { ok: false, error: { code: "export_session_unavailable", message: "当前工程会话不可用，请重新打开工程。" } }
+    const { revision, lastSavedRevision, dirty, canonicalProjectPath } = session.data
+    if (revision !== parsed.data.expectedRevision) {
+      return { ok: false, error: { code: "export_revision_stale", message: "工程状态已更新，请刷新后重新导出。" } }
+    }
+    if (dirty || lastSavedRevision !== revision) {
+      return { ok: false, error: { code: "export_requires_saved_session", message: "导出前请先保存工程修改，确保导出的 .fui 与磁盘一致。" } }
+    }
+
+    this.exporting = true
+    const staging = path.join(this.stagingRoot, `export_${randomUUID()}`)
+    const stagingOutput = path.join(staging, "output")
+    try {
+      await assertNotPrivateMakerPath(parsed.data.outputDir, this.dataDir)
+      const outputDir = await resolveSafeDirectory(parsed.data.outputDir)
+      await assertNotPrivateMakerPath(outputDir, this.dataDir)
+      const projectRoot = await realpath(canonicalProjectPath)
+      const assetsDir = path.join(projectRoot, "assets")
+      const settingsDir = path.join(projectRoot, "settings")
+      if (isContained(assetsDir, outputDir) || isContained(settingsDir, outputDir) || normalizeKey(outputDir) === normalizeKey(projectRoot)) {
+        return { ok: false, error: { code: "export_output_overlaps_project", message: "导出目录不能与 FairyGUI 工程根目录、assets 或 settings 重叠。" } }
+      }
+
+      const fairyPath = await resolveFairyPath(projectRoot)
+      const document = await new NodeIO().readProject(fairyPath)
+      const resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
+      document.getRoot().setProjectType(resolvedProjectType)
+      const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
+
+      const allPackageNames = resolved.packages && resolved.packages.length > 0
+        ? resolved.packages
+        : document.getRoot().listPackages().map((pkg) => pkg.getName())
+      const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
+      const selectedPackages = requestedNames
+        ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
+        : allPackageNames
+      if (selectedPackages.length === 0) {
+        return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
+      }
+
+      const result = await publishNode({
+        document,
+        output: stagingOutput,
+        compressed: resolved.compressed,
+        fileExtension: resolved.fileExtension,
+        packages: selectedPackages,
+        assetsPath: path.join(path.dirname(fairyPath), "assets"),
+        atlas: resolved.atlas,
+        plugins: [],
+        codeGeneration: false,
+      })
+
+      // Ensure every emitted file lies strictly inside stagingOutput before touching outputDir.
+      const stagedFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
+      for (const file of result.files) {
+        const absolutePath = path.resolve(file.path)
+        const relativePath = path.relative(stagingOutput, absolutePath)
+        if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+          return { ok: false, error: { code: "export_output_outside_staging", message: "发布输出越出暂存目录，已中止导出。" } }
+        }
+        stagedFiles.push({ absolutePath, relativePath, size: file.size })
+      }
+
+      // Verify the session was not modified while publishing.
+      const after = this.runtime.getSession({ sessionId: parsed.data.sessionId })
+      if (!after.ok || after.data.revision !== parsed.data.expectedRevision || after.data.dirty) {
+        return { ok: false, error: { code: "export_session_changed", message: "导出过程中工程发生了变化，已取消写入目标目录。" } }
+      }
+
+      // Copy ONLY emitted files via per-file atomic replace; never remove existing files (protects Unity .meta).
+      const exportedFiles: GameExportFileSummary[] = []
+      for (const file of stagedFiles) {
+        const targetFile = path.resolve(outputDir, file.relativePath)
+        if (!isContained(outputDir, targetFile)) {
+          return { ok: false, error: { code: "export_target_escape", message: "目标文件路径非法，已中止导出。" } }
+        }
+        await mkdir(path.dirname(targetFile), { recursive: true })
+        const existed = await stat(targetFile).then(() => true, () => false)
+        const tempTarget = path.join(path.dirname(targetFile), `.${path.basename(targetFile)}.${randomUUID()}.tmp`)
+        try {
+          await copyFile(file.absolutePath, tempTarget)
+          await rename(tempTarget, targetFile)
+        } finally {
+          await rm(tempTarget, { force: true }).catch(() => undefined)
+        }
+        exportedFiles.push({
+          relativePath: file.relativePath.replaceAll("\\", "/"),
+          size: file.size,
+          replaced: existed,
+        })
+      }
+
+      return {
+        ok: true,
+        outputDir,
+        targetType: parsed.data.targetType,
+        resolvedProjectType,
+        exportedPackages: selectedPackages,
+        files: exportedFiles,
+      }
+    } catch (error) {
+      return { ok: false, error: { code: "export_failed", message: error instanceof Error ? error.message : String(error) } }
+    } finally {
+      this.exporting = false
+      await rm(staging, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined)
+    }
+  }
+}

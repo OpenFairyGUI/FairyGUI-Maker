@@ -3,6 +3,7 @@ import { artifactPackageClosure } from "./artifact-resources"
 import { playRuntimeAudio, prepareRuntimeAudio } from "./audio-budget"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
+import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
@@ -89,8 +90,16 @@ async function boot() {
   fgui.GRoot.prototype.playOneShotSound = (url: string, volume = 1) => playRuntimeAudio(runtime.audios, url,
     Laya.SoundManager.muted || Laya.SoundManager.soundMuted ? 0 : volume * Laya.SoundManager.soundVolume)
   bindInteractionEvents()
+  pickOverlay = createPickOverlay({
+    getRoot: () => runtime.current,
+    getStageSize: () => ({ width: runtime.width, height: runtime.height }),
+    getObjectId: (obj) => runtime.paths.get(obj),
+    onPick: (picked) => post({ kind: "element-picked", value: picked }),
+  })
   resize()
 }
+
+let pickOverlay: PickOverlayController | null = null
 
 async function handleCommand(command: ViewerCommand) {
   try {
@@ -126,6 +135,10 @@ async function handleCommand(command: ViewerCommand) {
         respond(command.requestId, { view, ...(runtime.current ? { observation: createObservation() } : {}) })
         return
       }
+      case "set-pick-mode":
+        pickOverlay?.setEnabled(Boolean(command.enabled))
+        respond(command.requestId, { enabled: Boolean(command.enabled) })
+        return
       case "play-transition":
         playTransition(runtime.current, command.transitionName)
         respond(command.requestId)
@@ -156,6 +169,8 @@ async function handleCommand(command: ViewerCommand) {
       }
       case "render":
         throw new Error("Player runtime 不接受工程态 Viewer Scene。")
+      case "sync-source-revision":
+        throw new Error("Player runtime 不支持热切换工程修订版本。")
     }
   } catch (error) {
     if (command?.kind === "render-artifact" || command?.kind === "prepare-artifact") resetArtifact()
