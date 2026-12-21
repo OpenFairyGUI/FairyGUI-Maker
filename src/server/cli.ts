@@ -1,9 +1,13 @@
 import { writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import path, { resolve } from "node:path"
 
 import { ImportDraftStore } from "../design-import/draft-store"
 import { applyProjectReimport, planProjectReimport } from "../design-import/node"
+import { DesignPluginHost } from "../design-plugins/host"
+import type { DesignPluginSource } from "../design-plugins/protocol"
+import { DesignPluginRegistry } from "../design-plugins/registry"
 import { createHostBackendFileSystem } from "./backend-files"
+import { DesignHandoffStore } from "./design-handoff"
 import { HEADLESS_BROWSER_CHANNELS, type HeadlessBrowserChannel } from "./headless-browser"
 import { startMakerHost } from "./host"
 import { PACKAGE_VERSION, logger } from "./host-config"
@@ -16,6 +20,10 @@ export function readCliArguments(argv: string[]) {
   let applyDigest: string | undefined
   let headlessDisabled = false
   let headlessChannel: HeadlessBrowserChannel | undefined
+  let pluginId: string | undefined
+  const boardIds: string[] = []
+  const mergeNodeIds: string[] = []
+  const ignoreNodeIds: string[] = []
   const allowSave: string[] = []
   const positional: string[] = []
   for (let index = 0; index < argv.length; index += 1) {
@@ -63,16 +71,95 @@ export function readCliArguments(argv: string[]) {
       allowSave.push(project)
       continue
     }
+    if (argument === "--plugin") {
+      pluginId = argv[++index]
+      if (!pluginId) throw new Error("--plugin requires a design plugin ID")
+      continue
+    }
+    if (argument === "--board") {
+      const boardId = argv[++index]
+      if (!boardId) throw new Error("--board requires a board/frame ID")
+      boardIds.push(boardId)
+      continue
+    }
+    if (argument === "--merge") {
+      const nodeId = argv[++index]
+      if (!nodeId) throw new Error("--merge requires a node ID")
+      mergeNodeIds.push(nodeId)
+      continue
+    }
+    if (argument === "--ignore") {
+      const nodeId = argv[++index]
+      if (!nodeId) throw new Error("--ignore requires a node ID")
+      ignoreNodeIds.push(nodeId)
+      continue
+    }
     if (argument.startsWith("-")) throw new Error(`Unknown option: ${argument}`)
     positional.push(argument)
   }
   if (headlessDisabled && headlessChannel) throw new Error("--no-headless and --headless-browser cannot be combined")
-  if ((positional[0] === "import" || positional[0] === "reimport") && (headlessDisabled || headlessChannel)) {
+  if ((positional[0] === "import" || positional[0] === "reimport" || positional[0] === "handoff") && (headlessDisabled || headlessChannel)) {
     throw new Error("--no-headless and --headless-browser apply only when starting the Host")
   }
-  if (allowSave.length && positional.length) throw new Error("--allow-save applies only to the full Host; view, import and reimport never use Host saves")
+  if (allowSave.length && positional.length) throw new Error("--allow-save applies only to the full Host; view, import, reimport and handoff never use Host saves")
+  if (positional[0] !== "handoff" && (pluginId !== undefined || boardIds.length > 0 || mergeNodeIds.length > 0 || ignoreNodeIds.length > 0)) {
+    throw new Error("--plugin, --board, --merge and --ignore apply only to handoff commands")
+  }
   // The Host renders headlessly by default from the CLI; the startMakerHost API stays opt-in.
   const headless = headlessDisabled ? false : headlessChannel ? { channel: headlessChannel } : true
+  if (positional[0] === "handoff") {
+    if (applyDigest !== undefined || port !== undefined) {
+      throw new Error("Usage: fairygui-maker handoff <inspect|extract|list|compile> ...")
+    }
+    const action = positional[1]
+    if (action === "list") {
+      if (positional.length !== 2 || outputPath !== undefined || dryRun) {
+        throw new Error("Usage: fairygui-maker handoff list [--data-dir <path>]")
+      }
+      return { help: false as const, handoffAction: "list" as const, ...(dataDir ? { dataDir } : {}) }
+    }
+    if (action === "inspect") {
+      if (positional.length !== 3 || outputPath !== undefined || dryRun) {
+        throw new Error("Usage: fairygui-maker handoff inspect <source.psd|source.fig|figma-url> [--plugin <id>] [--data-dir <path>]")
+      }
+      return {
+        help: false as const,
+        handoffAction: "inspect" as const,
+        handoffSource: positional[2]!,
+        ...(pluginId ? { pluginId } : {}),
+        ...(dataDir ? { dataDir } : {}),
+      }
+    }
+    if (action === "extract") {
+      if (positional.length !== 3 || outputPath !== undefined || dryRun) {
+        throw new Error("Usage: fairygui-maker handoff extract <source.psd|source.fig|figma-url> [--board <id>]... [--merge <id>]... [--ignore <id>]... [--plugin <id>] [--data-dir <path>]")
+      }
+      return {
+        help: false as const,
+        handoffAction: "extract" as const,
+        handoffSource: positional[2]!,
+        boardIds,
+        mergeNodeIds,
+        ignoreNodeIds,
+        ...(pluginId ? { pluginId } : {}),
+        ...(dataDir ? { dataDir } : {}),
+      }
+    }
+    if (action === "compile") {
+      if (positional.length !== 3 || dryRun === (outputPath !== undefined)) {
+        throw new Error("Usage: fairygui-maker handoff compile <handoffId> (--out <new-directory> | --dry-run) [--data-dir <path>]")
+      }
+      return {
+        help: false as const,
+        handoffAction: "compile" as const,
+        handoffId: positional[2]!,
+        ...(outputPath ? { outputPath } : {}),
+        ...(dryRun ? { dryRun: true as const } : {}),
+        ...(dataDir ? { dataDir } : {}),
+      }
+    }
+    throw new Error("Usage: fairygui-maker handoff <inspect|extract|list|compile> ...")
+  }
   if (positional[0] === "import") {
     if (applyDigest !== undefined) throw new Error("--apply requires a reimport command")
     if (port !== undefined) {
@@ -131,11 +218,19 @@ export async function runCli(argv = process.argv.slice(2)) {
   fairygui-maker import plan <source.fig|source.psd|bundle-directory> --out <plan.json> [--data-dir <path>]
   fairygui-maker reimport <project-directory> --dry-run [--data-dir <path>]
   fairygui-maker reimport <project-directory> --apply <planDigest> [--data-dir <path>]
+  fairygui-maker handoff inspect <source.psd|source.fig|figma-url> [--plugin <id>] [--data-dir <path>]
+  fairygui-maker handoff extract <source.psd|source.fig|figma-url> [--board <id>]... [--merge <id>]... [--ignore <id>]... [--plugin <id>] [--data-dir <path>]
+  fairygui-maker handoff list [--data-dir <path>]
+  fairygui-maker handoff compile <handoffId> (--out <new-directory> | --dry-run) [--data-dir <path>]
 
 Options:
   --out <path>       New project directory, or plan JSON for import plan
   --dry-run          Compile a draft or plan reimport changes without writing the target project
   --apply <digest>   Explicitly approve the exact reimport planDigest from --dry-run; conflicts and stale inputs are refused
+  --board <id>       Board/Frame ID to extract in handoff extract (repeatable; defaults to all inspected boards)
+  --merge <id>       Group node ID to bake into one PNG slice in handoff extract (repeatable)
+  --ignore <id>      Node ID to skip in handoff extract (repeatable)
+  --plugin <id>      Explicit design source plugin ID for handoff inspect/extract
   --port <port>      Localhost port (default: 3847)
   --data-dir <path>  Private artifact, draft, and runtime data directory (default: .fairygui-maker)
   --allow-save <project>
@@ -152,6 +247,84 @@ Host save approval: verify ownership once in Workbench using the separate approv
 CLI reimport approval: close the project in Host/editor, review --dry-run, then explicitly run --apply <planDigest>. This is a local owner command, not an MCP save approval bypass.
 `)
     return null
+  }
+  if ("handoffAction" in options) {
+    const dataDir = resolve(("dataDir" in options ? options.dataDir : undefined) ?? process.env.FAIRYGUI_MAKER_DATA_DIR ?? ".fairygui-maker")
+    const registry = new DesignPluginRegistry({ dataDir })
+    await registry.init()
+    const pluginHost = new DesignPluginHost(registry, (keys) => {
+      const resolved: Record<string, string> = {}
+      if (keys.includes("plugin.figma.pat") && process.env.FAIRYGUI_MAKER_FIGMA_PAT?.trim()) {
+        resolved["plugin.figma.pat"] = process.env.FAIRYGUI_MAKER_FIGMA_PAT.trim()
+      }
+      return resolved
+    })
+    const handoffs = new DesignHandoffStore(dataDir, registry, pluginHost)
+    await handoffs.init()
+    const toSource = (raw: string): DesignPluginSource => (/^https?:\/\//i.test(raw) ? { kind: "url", url: raw } : { kind: "file", path: raw })
+
+    try {
+      if (options.handoffAction === "list") {
+        const result = { handoffs: handoffs.list(50), plugins: handoffs.listPlugins() }
+        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+        return result
+      }
+      if (options.handoffAction === "inspect") {
+        const inspected = await handoffs.inspectSource({
+          source: toSource(options.handoffSource),
+          pluginId: "pluginId" in options ? options.pluginId : undefined,
+        })
+        const result = {
+          inspectId: inspected.inspectId,
+          pluginId: inspected.pluginId,
+          pluginName: inspected.pluginName,
+          pluginVersion: inspected.pluginVersion,
+          documentName: inspected.result.documentName,
+          sourceKind: inspected.result.sourceKind,
+          boards: inspected.result.boards,
+          diagnostics: inspected.result.diagnostics,
+        }
+        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+        return result
+      }
+      if (options.handoffAction === "extract") {
+        const source = toSource(options.handoffSource)
+        const pluginId = "pluginId" in options ? options.pluginId : undefined
+        let selectedBoards = options.boardIds
+        if (selectedBoards.length === 0) {
+          const inspected = await handoffs.inspectSource({ source, pluginId })
+          selectedBoards = inspected.result.boards.slice(0, 50).map((b) => b.boardId)
+        }
+        const summary = await handoffs.extractToHandoff({
+          source,
+          pluginId,
+          selection: {
+            boardIds: selectedBoards,
+            mergeNodeIds: options.mergeNodeIds,
+            ignoreNodeIds: options.ignoreNodeIds,
+            rasterizeNodeIds: [],
+            cropFromReferenceNodeIds: [],
+          },
+        })
+        const handoffDir = path.join(dataDir, "design-handoffs", summary.handoffId)
+        const result = {
+          handoff: summary,
+          handoffDir,
+          bundlePath: path.join(handoffDir, "bundle"),
+        }
+        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+        return result
+      }
+      const compiled = await handoffs.compileHandoffToProject({
+        handoffId: options.handoffId,
+        outputDir: "outputPath" in options ? options.outputPath : undefined,
+        dryRun: "dryRun" in options && options.dryRun,
+      })
+      process.stdout.write(`${JSON.stringify(compiled, null, 2)}\n`)
+      return compiled
+    } finally {
+      pluginHost.close()
+    }
   }
   if ("reimportPath" in options) {
     const fileSystem = await createHostBackendFileSystem(resolve(options.dataDir ?? process.env.FAIRYGUI_MAKER_DATA_DIR ?? ".fairygui-maker"))

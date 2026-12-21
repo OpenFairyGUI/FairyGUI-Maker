@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "maker.builtin.psd",
+  "name": "Photoshop (PSD) Importer",
+  "version": "1.1.0",
+  "kind": "builtin",
+  "runtime": "node-child-process",
+  "entry": "./worker.mjs",
+  "inputs": {
+    "extensions": [".psd"],
+    "urlPatterns": []
+  },
+  "capabilities": {
+    "boardSelection": true,
+    "groupMergeOverride": true,
+    "cropFromReference": true,
+    "autoScale9Detect": true,
+    "offlineCapable": true
+  },
+  "requiredSecrets": [],
+  "limits": {
+    "maxInputBytes": 536870912,
+    "inspectTimeoutMs": 30000,
+    "extractTimeoutMs": 120000
+  }
+}

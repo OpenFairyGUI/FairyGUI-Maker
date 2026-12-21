@@ -62,7 +62,7 @@ await writeFile(path.join(stagingDir, ".npmrc"), "node-linker=hoisted\nshamefull
 
 run("pnpm", ["install", "--prod", "--no-frozen-lockfile", "--prefer-offline"], stagingDir)
 
-for (const item of ["dist/web", "dist/server", "dist-desktop", "LICENSE", "THIRD_PARTY_NOTICES.md", "vendor-runtime.lock.json", ".agents/skills"]) {
+for (const item of ["dist/web", "dist/server", "dist/design-plugins", "dist-desktop", "LICENSE", "THIRD_PARTY_NOTICES.md", "vendor-runtime.lock.json", ".agents/skills"]) {
   await cp(path.join(root, item), path.join(stagingDir, item), { recursive: true })
 }
 

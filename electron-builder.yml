@@ -8,9 +8,12 @@ asarUnpack:
   - "**/node_modules/sharp/**"
   - "**/node_modules/@img/**"
   - "**/node_modules/@resvg/**"
+  - "**/node_modules/@napi-rs/**"
+  - "dist/design-plugins/**"
 files:
   - dist/web/**
   - dist/server/**
+  - dist/design-plugins/**
   - dist-desktop/**
   - package.json
   - LICENSE

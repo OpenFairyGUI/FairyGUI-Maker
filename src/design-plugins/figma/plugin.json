@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "maker.builtin.figma",
+  "name": "Figma (.fig / URL) Importer",
+  "version": "1.1.0",
+  "kind": "builtin",
+  "runtime": "node-child-process",
+  "entry": "./worker.mjs",
+  "inputs": {
+    "extensions": [".fig"],
+    "urlPatterns": [
+      "https://www.figma.com/design/",
+      "https://www.figma.com/file/",
+      "https://www.figma.com/proto/",
+      "https://figma.com/design/",
+      "https://figma.com/file/",
+      "https://figma.com/proto/"
+    ]
+  },
+  "capabilities": {
+    "boardSelection": true,
+    "groupMergeOverride": true,
+    "cropFromReference": true,
+    "autoScale9Detect": true,
+    "offlineCapable": true
+  },
+  "requiredSecrets": ["plugin.figma.pat"],
+  "limits": {
+    "maxInputBytes": 536870912,
+    "inspectTimeoutMs": 45000,
+    "extractTimeoutMs": 180000
+  }
+}
