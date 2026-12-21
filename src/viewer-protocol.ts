@@ -70,6 +70,7 @@ export type ViewerCommand = { expectedRuntimeEventSeq?: number } & (
   | { kind: "set-pick-mode"; requestId: string; enabled: boolean }
   | { kind: "play-transition"; requestId: string; transitionName?: string }
   | { kind: "apply-operations"; requestId: string; operations: ViewerOperation[] }
+  | { kind: "sync-source-revision"; requestId: string; sourceRevision: string }
 )
 
 export type ViewerViewState = { zoom: number; background: string; width: number; height: number }

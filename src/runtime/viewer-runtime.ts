@@ -198,6 +198,14 @@ async function handleCommand(command: ViewerCommand) {
         pickOverlay?.setEnabled(Boolean(command.enabled))
         respond(command.requestId, { enabled: Boolean(command.enabled) })
         return
+      case "sync-source-revision": {
+        const nextRevision = typeof command.sourceRevision === "string" ? command.sourceRevision.trim() : ""
+        if (!nextRevision || nextRevision.length > 128) throw new Error("Invalid sourceRevision")
+        runtime.sourceRevision = nextRevision
+        runtime.interactionSeq = 0
+        respond(command.requestId, { sourceRevision: nextRevision })
+        return
+      }
       case "play-transition":
         playRootTransition(command.transitionName)
         respond(command.requestId)

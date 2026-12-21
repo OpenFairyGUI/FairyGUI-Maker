@@ -271,46 +271,80 @@ function restoreImagePackageRefs(document: Document, project: UamProject) {
   }
 }
 
-async function connectViewerFrame(frame: HTMLIFrameElement, bundle: ViewerProjectBundle, signal: AbortSignal): Promise<RendererFrameSession> {
+type HotSwappableViewerFrame = RendererFrameSession & {
+  setBundle(nextBundle: ViewerProjectBundle): void
+  syncSourceRevision(sourceRevision: string): Promise<Record<string, unknown>>
+}
+
+async function connectViewerFrame(frame: HTMLIFrameElement, initialBundle: ViewerProjectBundle, signal: AbortSignal): Promise<HotSwappableViewerFrame> {
   if (!frame.contentWindow) throw new Error("Viewer iframe 尚未就绪。")
+  let activeBundle = initialBundle
   const connection = await prepareRuntimeFrame(frame, signal)
-  const runtime = await connectRendererChannel(frame.contentWindow, "Viewer", { ...connection, sourceRevision: bundle.sourceRevision }, signal)
+  const runtime = await connectRendererChannel(frame.contentWindow, "Viewer", { ...connection, sourceRevision: activeBundle.sourceRevision }, signal)
   return {
     ...runtime,
+    setBundle(nextBundle: ViewerProjectBundle) {
+      activeBundle = nextBundle
+    },
     async render(packageId, componentId, expectedRuntimeEventSeq) {
-      const component = bundle.catalog.packages.find((pkg) => pkg.packageId === packageId)?.components.find((item) => item.id === componentId)
+      const component = activeBundle.catalog.packages.find((pkg) => pkg.packageId === packageId)?.components.find((item) => item.id === componentId)
       if (!component) throw new Error(`Viewer resource not found: ${packageId}/${componentId}`)
-      const scene = await compileViewerScene(bundle, packageId, componentId, signal)
+      const scene = await compileViewerScene(activeBundle, packageId, componentId, signal)
       return runtime.send<ViewerRendered & { runtimeEventSeq: number }>({ kind: "render", scene, expectedRuntimeEventSeq }, scene.assets.map(({ data }) => data))
     },
   }
 }
 
-export async function startViewerRenderer(projectId: string, bundle: ViewerProjectBundle, iframe: HTMLIFrameElement, onState: (state: RenderSessionState) => void, onError: (error: Error) => void, signal: AbortSignal) {
+export type ViewerRendererHandle = {
+  client: RenderSessionClient
+  renderSessionId: string
+  setPickMode: (enabled: boolean) => Promise<Record<string, unknown>>
+  setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => void
+  hotSwap: (nextBundle: ViewerProjectBundle) => Promise<RenderSessionClient>
+  stop: () => void
+}
+
+export async function startViewerRenderer(projectId: string, bundle: ViewerProjectBundle, iframe: HTMLIFrameElement, onState: (state: RenderSessionState) => void, onError: (error: Error) => void, signal: AbortSignal): Promise<ViewerRendererHandle> {
   const frame = await connectViewerFrame(iframe, bundle, signal)
   if (signal.aborted) { frame.destroy(); signal.throwIfAborted() }
-  let client: RenderSessionClient | undefined
-  const delivery = await startRendererDelivery(
-    (signal) => registerViewerRenderer({
-      projectId,
-      sourceRevision: bundle.sourceRevision,
-      protocolVersion: VIEWER_PROTOCOL_VERSION,
-      catalog: bundle.catalog,
-    }, signal),
-    frame,
-    (command) => executeRendererCommand("Viewer", frame, command),
-    onError,
-    signal,
-    (state) => client?.accept(state),
-  )
-  client = createRenderSessionClient(delivery.session, onState, signal)
-  return {
-    client,
-    renderSessionId: delivery.renderSessionId,
+
+  const bindDelivery = async (targetBundle: ViewerProjectBundle) => {
+    let boundClient: RenderSessionClient | undefined
+    const delivery = await startRendererDelivery(
+      (deliverySignal) => registerViewerRenderer({
+        projectId,
+        sourceRevision: targetBundle.sourceRevision,
+        protocolVersion: VIEWER_PROTOCOL_VERSION,
+        catalog: targetBundle.catalog,
+      }, deliverySignal),
+      frame,
+      (command) => executeRendererCommand("Viewer", frame, command),
+      onError,
+      signal,
+      (state) => boundClient?.accept(state),
+    )
+    boundClient = createRenderSessionClient(delivery.session, onState, signal)
+    return { delivery, client: boundClient }
+  }
+
+  let active = await bindDelivery(bundle)
+  const handle: ViewerRendererHandle = {
+    get client() { return active.client },
+    get renderSessionId() { return active.delivery.renderSessionId },
     setPickMode: (enabled: boolean) => frame.setPickMode(enabled),
     setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => frame.setPickHandler(handler),
-    stop: () => { delivery.stop(); frame.destroy() },
+    async hotSwap(nextBundle: ViewerProjectBundle) {
+      signal.throwIfAborted()
+      active.delivery.stop()
+      await frame.syncSourceRevision(nextBundle.sourceRevision)
+      signal.throwIfAborted()
+      frame.setBundle(nextBundle)
+      active = await bindDelivery(nextBundle)
+      return active.client
+    },
+    stop: () => { active.delivery.stop(); frame.destroy() },
   }
+  return handle
 }
 
 function resourceKey(packageId: string, resourceId: string) {

@@ -21,6 +21,7 @@ export type RendererFrameSession = {
   observe(): Promise<ViewerObservation & { runtimeEventSeq: number }>
   setView(view: Partial<ViewerViewState>): Promise<Record<string, unknown>>
   setPickMode(enabled: boolean): Promise<Record<string, unknown>>
+  syncSourceRevision?(sourceRevision: string): Promise<Record<string, unknown>>
   applyOperations(operations: ViewerOperation[], expectedRuntimeEventSeq?: number): Promise<Record<string, unknown>>
   setInteractionHandler(handler: ((event: ViewerInteractionEvent) => void) | null): void
   setPickHandler(handler: ((picked: ViewerPickedElement) => void) | null): void
@@ -106,6 +107,7 @@ export async function connectRendererChannel(target: Window, mode: RendererMode,
     observe: () => send<ViewerObservation & { runtimeEventSeq: number }>({ kind: "observe" }),
     setView: (view: Partial<ViewerViewState>) => send<Record<string, unknown>>({ kind: "set-view", view }),
     setPickMode: (enabled: boolean) => send<Record<string, unknown>>({ kind: "set-pick-mode", enabled }),
+    syncSourceRevision: (sourceRevision: string) => send<Record<string, unknown>>({ kind: "sync-source-revision", sourceRevision }),
     applyOperations: (operations: ViewerOperation[], expectedRuntimeEventSeq?: number) => send<Record<string, unknown>>({ kind: "apply-operations", operations, expectedRuntimeEventSeq }),
     setInteractionHandler(handler: ((event: ViewerInteractionEvent) => void) | null) { if (!closed) interactionHandler = handler },
     setPickHandler(handler: ((picked: ViewerPickedElement) => void) | null) { if (!closed) pickHandler = handler },

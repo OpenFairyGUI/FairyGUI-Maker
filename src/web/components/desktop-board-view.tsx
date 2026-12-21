@@ -14,6 +14,7 @@ import { useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { ViewerLoading } from "@/components/workbench"
 import type { CapturedArtboard } from "../../server/board-capture"
 import type { ViewerCatalogPackage } from "../../viewer-protocol"
@@ -66,6 +67,7 @@ export function DesktopBoardView({
   const [dragOverBoard, setDragOverBoard] = useState(false)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState("")
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const dragOriginRef = useRef<{ pointerX: number; pointerY: number; itemX: number; itemY: number }>({
     pointerX: 0,
     pointerY: 0,
@@ -168,7 +170,7 @@ export function DesktopBoardView({
                 </Button>
               ) : null}
               {freeItems.length > 0 && onClearFreeItems ? (
-                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive" onClick={onClearFreeItems}>
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive" onClick={() => setConfirmClearOpen(true)}>
                   <Trash2 className="size-3" />清空
                 </Button>
               ) : null}
@@ -373,6 +375,20 @@ export function DesktopBoardView({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="清空自由拼板？"
+        description={`将从自由拼板移除当前摆放的全部 ${freeItems.length} 个组件画板。`}
+        detail="仅清空拼板排布视图，不会删除工程中的任何组件。"
+        confirmLabel="确认清空"
+        confirmVariant="destructive"
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          onClearFreeItems?.()
+          setConfirmClearOpen(false)
+        }}
+      />
     </div>
   )
 }

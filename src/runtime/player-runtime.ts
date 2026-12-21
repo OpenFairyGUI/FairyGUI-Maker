@@ -169,6 +169,8 @@ async function handleCommand(command: ViewerCommand) {
       }
       case "render":
         throw new Error("Player runtime 不接受工程态 Viewer Scene。")
+      case "sync-source-revision":
+        throw new Error("Player runtime 不支持热切换工程修订版本。")
     }
   } catch (error) {
     if (command?.kind === "render-artifact" || command?.kind === "prepare-artifact") resetArtifact()
