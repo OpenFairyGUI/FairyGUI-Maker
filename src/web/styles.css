@@ -39,6 +39,11 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    --color-stage-backdrop: var(--stage-backdrop);
+    --color-stage-frame: var(--stage-frame);
+    --color-code-bg: var(--code-bg);
+    --color-code-header-bg: var(--code-header-bg);
+    --color-code-foreground: var(--code-foreground);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -49,38 +54,47 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    --background: oklch(0.985 0.002 250);
+    --foreground: oklch(0.16 0.01 255);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
+    --card-foreground: oklch(0.16 0.01 255);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.16 0.01 255);
+    --primary: oklch(0.24 0.02 255);
     --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --secondary: oklch(0.945 0.006 250);
+    --secondary-foreground: oklch(0.2 0.01 255);
+    --muted: oklch(0.95 0.005 250);
+    --muted-foreground: oklch(0.45 0.01 255);
+    --accent: oklch(0.935 0.01 250);
+    --accent-foreground: oklch(0.16 0.01 255);
+    --destructive: oklch(0.54 0.22 26);
+    --border: oklch(0.88 0.008 250);
+    --input: oklch(0.87 0.008 250);
+    --ring: oklch(0.55 0.14 250);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar: oklch(0.968 0.004 250);
+    --sidebar-foreground: oklch(0.16 0.01 255);
+    --sidebar-primary: oklch(0.24 0.02 255);
     --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar-accent: oklch(0.935 0.01 250);
+    --sidebar-accent-foreground: oklch(0.16 0.01 255);
+    --sidebar-border: oklch(0.88 0.008 250);
+    --sidebar-ring: oklch(0.55 0.14 250);
+    --stage-backdrop: #e9ecf1;
+    --stage-frame: #dfe4ec;
+    --stage-grid-dot: rgba(15, 23, 42, 0.13);
+    --code-bg: #f3f5f8;
+    --code-header-bg: rgba(15, 23, 42, 0.045);
+    --code-foreground: #1e293b;
+    --checker-a: #e2e6ee;
+    --checker-b: #f6f8fb;
+    --launcher-glow: oklch(0.72 0.08 255 / 0.18);
 }
 
 .dark {
@@ -115,6 +129,15 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+    --stage-backdrop: #16181c;
+    --stage-frame: #202226;
+    --stage-grid-dot: rgba(255, 255, 255, 0.07);
+    --code-bg: #14161a;
+    --code-header-bg: rgba(255, 255, 255, 0.035);
+    --code-foreground: #e4e4e7;
+    --checker-a: #222631;
+    --checker-b: #171a22;
+    --launcher-glow: oklch(0.27 0.06 255 / 0.28);
 }
 
 @layer base {
@@ -136,6 +159,94 @@
         position: absolute;
         inset: auto 0 0;
         border-block-end: 2px solid var(--primary);
+    }
+
+    .maker-checkerboard {
+        background-color: var(--checker-b);
+        background-image:
+            linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+            linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+            linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+            linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+        background-size: 12px 12px;
+        background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    }
+
+    .maker-dot-grid {
+        background-image: radial-gradient(var(--stage-grid-dot) 1px, transparent 1px);
+        background-size: 20px 20px;
+    }
+
+    .maker-launcher-bg {
+        background-image: radial-gradient(circle at top center, var(--launcher-glow), transparent 42rem);
+    }
+
+    .maker-drag-region {
+        -webkit-app-region: drag;
+        app-region: drag;
+        user-select: none;
+    }
+
+    .maker-no-drag,
+    .maker-drag-region button,
+    .maker-drag-region input,
+    .maker-drag-region select,
+    .maker-drag-region textarea,
+    .maker-drag-region a,
+    .maker-drag-region [role="button"] {
+        -webkit-app-region: no-drag;
+        app-region: no-drag;
+    }
+
+    .maker-window-control {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-inline-size: 2.75rem;
+        min-block-size: 100%;
+        color: var(--muted-foreground);
+        background: transparent;
+        border: 0;
+    }
+
+    .maker-window-control:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .maker-window-control {
+            transition: background-color 120ms ease, color 120ms ease;
+        }
+    }
+
+    @media (hover: hover) {
+        .maker-window-control:hover {
+            background-color: var(--accent);
+            color: var(--foreground);
+        }
+
+        .maker-window-control-close:hover {
+            background-color: #e81123;
+            color: #ffffff;
+        }
+    }
+
+    .maker-window-control-close:active {
+        background-color: #c50f1f;
+        color: #ffffff;
+    }
+
+    @media (forced-colors: active) {
+        .maker-window-control {
+            color: ButtonText;
+        }
+
+        .maker-window-control:hover,
+        .maker-window-control-close:hover {
+            background-color: Highlight;
+            color: HighlightText;
+        }
     }
   * {
     @apply border-border outline-ring/50;

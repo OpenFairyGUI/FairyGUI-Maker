@@ -694,7 +694,7 @@ export function compilePlanToUam(
             fillMethod: 0,
             fillOrigin: 0,
             fillClockwise: true,
-            fillAmount: 100,
+            fillAmount: 1,
             resource: { resourceId: existing.id },
           };
         }
@@ -724,7 +724,7 @@ export function compilePlanToUam(
           fillMethod: 0,
           fillOrigin: 0,
           fillClockwise: true,
-          fillAmount: 100,
+          fillAmount: 1,
           resource: { resourceId },
         };
       }

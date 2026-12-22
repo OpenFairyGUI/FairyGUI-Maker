@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { access, mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, screen, shell } from "electron"
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, shell } from "electron"
 
 import {
   getAgentProviderPreset,
@@ -15,18 +15,28 @@ import {
 import type { AgentApprovalDecision, AgentAssetApprovalDecision } from "../server/agent-runner"
 import { COOKIE_NAME } from "../server/auth"
 import { startMakerHost } from "../server/host"
+import { PACKAGE_VERSION } from "../server/host-config"
 import type { ImageGenRuntimeConfig } from "../server/image-providers"
+import {
+  getMakerConfigFilePaths,
+  readConfigTextWithLegacyFallback,
+  resolveReadableConfigPath,
+  writeConfigFileAtomic,
+} from "../server/maker-paths"
 import { compareBaselineWithPng, saveBaselineFromPng } from "../server/visual-baselines"
 import { createElectronHeadlessLauncher } from "./electron-headless"
 import type {
   DesktopCompareVisualBaselineInput,
   DesktopImageGenClientConfig,
   DesktopListProviderModelsInput,
+  DesktopMenuAction,
   DesktopRegenerateResourceInput,
   DesktopSaveVisualBaselineInput,
   DesktopSendChatTurnInput,
   DesktopTestAgentConnectionInput,
   DesktopTestImageGenConnectionInput,
+  DesktopThemePreference,
+  DesktopWindowState,
   McpClientId,
   McpInstallOptions,
 } from "./ipc-contract"
@@ -41,7 +51,7 @@ import {
   verifyMcpEndpoint,
 } from "./mcp-installer"
 import { DesktopSecretStore } from "./secret-store"
-import { checkForDesktopUpdates } from "./updater"
+import { checkForDesktopUpdates, resolveDesktopAppVersion } from "./updater"
 import { loadWindowState, saveWindowState, type PersistedWindowState } from "./window-state"
 
 const PREFERRED_PORT = Number(process.env.FAIRYGUI_MAKER_PORT ?? 3847)
@@ -95,11 +105,99 @@ let windowGuardState: { sessionId: string | null; projectName: string | null; is
   isAiStreaming: false,
 }
 
+function getDesktopAppVersion(): string {
+  return resolveDesktopAppVersion({
+    isPackaged: app.isPackaged,
+    electronAppVersion: app.getVersion(),
+    electronRuntimeVersion: process.versions.electron,
+    packageVersion: PACKAGE_VERSION,
+  })
+}
+
+function readWindowState(win: BrowserWindow | null | undefined): DesktopWindowState {
+  if (!win || win.isDestroyed()) {
+    return { isMaximized: false, isFullScreen: false, isFocused: false }
+  }
+  return {
+    isMaximized: win.isMaximized(),
+    isFullScreen: win.isFullScreen(),
+    isFocused: win.isFocused(),
+  }
+}
+
+function resolveWindowBgColor(theme: DesktopThemePreference): string {
+  const isDark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors)
+  return isDark ? "#14161a" : "#f8f9fb"
+}
+
+async function loadPersistedThemePreference(dataDir?: string): Promise<DesktopThemePreference> {
+  if (!dataDir) return "dark"
+  try {
+    const paths = getMakerConfigFilePaths(dataDir, "theme")
+    const text = await readConfigTextWithLegacyFallback(paths.path, paths.legacyPath)
+    if (!text) return "dark"
+    const parsed = JSON.parse(text) as { theme?: unknown }
+    if (parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system") return parsed.theme
+  } catch {
+    // Use default theme.
+  }
+  return "dark"
+}
+
+async function persistThemePreference(dataDir: string | null, theme: DesktopThemePreference): Promise<void> {
+  if (!dataDir) return
+  const paths = getMakerConfigFilePaths(dataDir, "theme")
+  await writeConfigFileAtomic(paths.path, JSON.stringify({ theme }, null, 2), { legacyPath: paths.legacyPath })
+}
+
+async function dispatchUndoOrRedoToWindow(win: BrowserWindow | null, action: DesktopMenuAction): Promise<void> {
+  if (!win || win.isDestroyed()) return
+  try {
+    const isTyping = await win.webContents.executeJavaScript(
+      `(() => { const el = document.activeElement; return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)); })()`,
+      true,
+    )
+    if (isTyping) {
+      if (action === "undo") win.webContents.undo()
+      else win.webContents.redo()
+      return
+    }
+  } catch {
+    // Fall through to studio edit action.
+  }
+  win.webContents.send("maker:menu-action", action)
+}
+
 function configureApplicationMenu() {
   if (process.platform === "darwin") {
     const template: Electron.MenuItemConstructorOptions[] = [
       { role: "appMenu" },
-      { role: "editMenu" },
+      {
+        label: "Edit",
+        submenu: [
+          {
+            label: "Undo",
+            accelerator: "CmdOrCtrl+Z",
+            click: (_item, focusedWindow) => {
+              void dispatchUndoOrRedoToWindow((focusedWindow as BrowserWindow | undefined) ?? mainWindow, "undo")
+            },
+          },
+          {
+            label: "Redo",
+            accelerator: "Shift+CmdOrCtrl+Z",
+            click: (_item, focusedWindow) => {
+              void dispatchUndoOrRedoToWindow((focusedWindow as BrowserWindow | undefined) ?? mainWindow, "redo")
+            },
+          },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "pasteAndMatchStyle" },
+          { role: "delete" },
+          { role: "selectAll" },
+        ],
+      },
       {
         label: "View",
         submenu: [
@@ -134,9 +232,15 @@ app.on("second-instance", () => {
 })
 
 async function createMainWindow(origin: string, token: string, dataDir?: string): Promise<BrowserWindow> {
-  const windowStatePath = dataDir ? path.join(dataDir, "desktop-window-state.json") : null
-  const initialState: PersistedWindowState = !SMOKE_MODE && windowStatePath
-    ? await loadWindowState(windowStatePath, screen.getAllDisplays())
+  const persistedTheme = await loadPersistedThemePreference(dataDir)
+  nativeTheme.themeSource = persistedTheme
+  const windowStatePaths = dataDir ? getMakerConfigFilePaths(dataDir, "windowState") : null
+  const windowStatePath = windowStatePaths?.path ?? null
+  const readableWindowStatePath = !SMOKE_MODE && windowStatePaths
+    ? await resolveReadableConfigPath(windowStatePaths.path, windowStatePaths.legacyPath)
+    : null
+  const initialState: PersistedWindowState = !SMOKE_MODE && readableWindowStatePath
+    ? await loadWindowState(readableWindowStatePath, screen.getAllDisplays())
     : { width: 1440, height: 920, isMaximized: false }
 
   const win = new BrowserWindow({
@@ -146,8 +250,9 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
     minWidth: 1080,
     minHeight: 700,
     show: false,
+    frame: false,
     title: "FairyGUI Maker",
-    backgroundColor: "#14161a",
+    backgroundColor: resolveWindowBgColor(persistedTheme),
     webPreferences: {
       preload: resolvePreloadPath(),
       contextIsolation: true,
@@ -188,6 +293,18 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
       persistCurrentWindowState()
     }, 250)
   }
+
+  const emitWindowState = () => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return
+    win.webContents.send("maker:window-state", readWindowState(win))
+  }
+  win.on("maximize", emitWindowState)
+  win.on("unmaximize", emitWindowState)
+  win.on("enter-full-screen", emitWindowState)
+  win.on("leave-full-screen", emitWindowState)
+  win.on("focus", emitWindowState)
+  win.on("blur", emitWindowState)
+  win.webContents.on("did-finish-load", emitWindowState)
 
   if (!SMOKE_MODE && windowStatePath) {
     win.on("resize", schedulePersistWindowState)
@@ -477,6 +594,16 @@ function registerIpc(
       projectName: typeof input?.projectName === "string" && input.projectName.trim() ? input.projectName : null,
       isAiStreaming: Boolean(input?.isAiStreaming),
     }
+  })
+
+  ipcMain.handle("maker:set-native-theme", async (_event, theme: DesktopThemePreference) => {
+    const next: DesktopThemePreference = theme === "light" || theme === "system" ? theme : "dark"
+    nativeTheme.themeSource = next
+    const win = getWindow()
+    if (win && !win.isDestroyed()) {
+      win.setBackgroundColor(resolveWindowBgColor(next))
+    }
+    await persistThemePreference(activeDataDir, next).catch(() => undefined)
   })
 
   ipcMain.handle("maker:save-visual-baseline", (_event, input: DesktopSaveVisualBaselineInput) => {
@@ -785,9 +912,34 @@ function registerIpc(
   ipcMain.handle("maker:detect-external-clis", (_event, customCommands?: Partial<Record<ExternalCliEngineId, string>>) =>
     host.desktop.detectExternalClis(customCommands),
   )
-  ipcMain.handle("maker:get-app-version", () => app.getVersion())
+  ipcMain.handle("maker:get-window-state", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+    return readWindowState(win)
+  })
+  ipcMain.handle("maker:window-minimize", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+    if (win && !win.isDestroyed()) win.minimize()
+  })
+  ipcMain.handle("maker:window-toggle-maximize", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+    if (!win || win.isDestroyed()) return readWindowState(null)
+    if (win.isFullScreen()) {
+      win.setFullScreen(false)
+    } else if (win.isMaximized()) {
+      win.unmaximize()
+    } else {
+      win.maximize()
+    }
+    return readWindowState(win)
+  })
+  ipcMain.handle("maker:window-close", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+    if (win && !win.isDestroyed()) win.close()
+  })
+
+  ipcMain.handle("maker:get-app-version", () => getDesktopAppVersion())
   ipcMain.handle("maker:check-for-updates", (_event, feedUrl?: string) =>
-    checkForDesktopUpdates({ currentVersion: app.getVersion(), feedUrl }),
+    checkForDesktopUpdates({ currentVersion: getDesktopAppVersion(), feedUrl }),
   )
   ipcMain.handle("maker:open-external-url", async (_event, rawUrl: string) => {
     try {
@@ -810,6 +962,10 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
   }).png().toBuffer()
   const svgPng = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#22c55e"/></svg>').render().asPng()
   const bridgeCheck = await win.webContents.executeJavaScript("Boolean(window.makerDesktop && window.makerDesktop.isDesktop === true)")
+  const appVersion = await win.webContents.executeJavaScript("window.makerDesktop.getAppVersion()") as string
+  const windowStateCheck = await win.webContents.executeJavaScript(
+    "window.makerDesktop.getWindowState().then((s) => Boolean(s && typeof s.isMaximized === 'boolean' && typeof s.isFullScreen === 'boolean' && typeof s.isFocused === 'boolean'))",
+  ) as boolean
   const statusResponse = await fetch(`${host.origin}/api/status`, {
     headers: { Authorization: `Bearer ${host.token}` },
   })
@@ -872,6 +1028,9 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
 
   const report = {
     ok: bridgeCheck === true
+      && appVersion === getDesktopAppVersion()
+      && appVersion !== process.versions.electron
+      && windowStateCheck === true
       && statusJson.host?.status === "running"
       && statusJson.desktop?.enabled === true
       && png.byteLength > 0
@@ -879,6 +1038,8 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
       && (!SMOKE_PROJECT_ARG || (headlessPngBytes > 0 && multiArtboardCount === 2)),
     origin: host.origin,
     bridgeCheck,
+    appVersion,
+    windowStateCheck,
     sharpBytes: png.byteLength,
     resvgBytes: svgPng.byteLength,
     desktopEnabled: statusJson.desktop?.enabled ?? false,
@@ -894,6 +1055,12 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
 async function bootstrap() {
   if (!singleInstance) return
   configureApplicationMenu()
+  app.setAboutPanelOptions?.({
+    applicationName: "FairyGUI Maker",
+    applicationVersion: getDesktopAppVersion(),
+    version: `Electron ${process.versions.electron}`,
+    copyright: "Copyright © OpenFairyGUI Contributors",
+  })
 
   const dataDir = path.resolve(process.env.FAIRYGUI_MAKER_DATA_DIR ?? path.join(app.getPath("userData"), "maker-data"))
   const webDist = await resolveWebDist()
@@ -978,10 +1145,12 @@ async function bootstrap() {
   if (SMOKE_MODE) {
     try {
       await runDesktopSmoke(host, mainWindow)
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy()
       await shutdown()
       app.exit(0)
     } catch (error) {
       console.error("DESKTOP_SMOKE_ERROR:", error)
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy()
       await shutdown()
       app.exit(1)
     }

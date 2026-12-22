@@ -50,6 +50,7 @@ import {
   isExternalCliEngineId,
   type AssetInsertMode,
 } from "../../agent-catalog"
+import { summarizeToolStepOutput } from "../../agent-step-summary"
 import type {
   AgentApprovalDecision,
   AgentAttachment,
@@ -685,7 +686,7 @@ export function DesktopChatPanel({
 
       {/* External MCP active lock banner (suppressed while our own turn is streaming via external CLI) */}
       {externalBusy && !isStreaming ? (
-        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
           <ShieldAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
           <span>外部 MCP Agent 正在操作当前工程，内置对话已临时锁定以防冲突。</span>
         </div>
@@ -744,11 +745,11 @@ export function DesktopChatPanel({
         {pendingAssetApproval ? (
           <div role="region" aria-label="待选 AI 素材确认卡" className="rounded-xl border border-sky-500/50 bg-sky-500/10 p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 font-semibold text-sky-200">
-                <Sparkles className="size-3.5 text-sky-300" aria-hidden="true" />
+              <p className="flex items-center gap-1.5 font-semibold text-sky-800 dark:text-sky-200">
+                <Sparkles className="size-3.5 text-sky-600 dark:text-sky-300" aria-hidden="true" />
                 挑选要入包的 AI 素材（{selectedAssetIds.length}/{pendingAssetApproval.items.length}）
               </p>
-              <Badge variant="outline" className="h-4 border-sky-400/40 px-1.5 font-mono text-[9px] text-sky-200">
+              <Badge variant="outline" className="h-4 border-sky-500/40 px-1.5 font-mono text-[9px] text-sky-800 dark:text-sky-200">
                 {pendingAssetApproval.folderPath}
               </Badge>
             </div>
@@ -768,13 +769,7 @@ export function DesktopChatPanel({
                     }`}
                   >
                     <div
-                      className="relative flex h-24 items-center justify-center overflow-hidden rounded border border-white/10"
-                      style={{
-                        backgroundImage: "linear-gradient(45deg, #222631 25%, transparent 25%), linear-gradient(-45deg, #222631 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #222631 75%), linear-gradient(-45deg, transparent 75%, #222631 75%)",
-                        backgroundSize: "12px 12px",
-                        backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0",
-                        backgroundColor: "#171a22",
-                      }}
+                      className="maker-checkerboard relative flex h-24 items-center justify-center overflow-hidden rounded border border-border"
                     >
                       <img src={item.previewDataUrl} alt={item.name} className="max-h-full max-w-full object-contain" />
                       <label className="absolute right-1 top-1 flex cursor-pointer items-center rounded bg-background/85 p-0.5 shadow">
@@ -787,7 +782,7 @@ export function DesktopChatPanel({
                       </label>
                       {isRegen ? (
                         <div className="absolute inset-0 flex items-center justify-center bg-background/70">
-                          <Loader2 className="size-4 animate-spin text-sky-300" />
+                          <Loader2 className="size-4 animate-spin text-sky-600 dark:text-sky-300" />
                         </div>
                       ) : null}
                     </div>
@@ -813,7 +808,7 @@ export function DesktopChatPanel({
                             setEditingAssetPrompt(item.prompt)
                           }
                         }}
-                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-sky-700 hover:bg-sky-500/20 disabled:opacity-50 dark:text-sky-300"
                         title="修改提示词并重抽这一张"
                       >
                         <RotateCcw className="size-2.5" />重抽
@@ -888,7 +883,7 @@ export function DesktopChatPanel({
         {/* Inline Save Approval Card while Agent Turn is paused */}
         {pendingApproval ? (
           <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
-            <p className="font-semibold text-amber-200">AI 请求将改动写入工程磁盘</p>
+            <p className="font-semibold text-amber-800 dark:text-amber-200">AI 请求将改动写入工程磁盘</p>
             <p className="mt-1 text-[11px] text-muted-foreground">
               操作：{pendingApproval.operation} · revision {pendingApproval.revision}
             </p>
@@ -918,7 +913,7 @@ export function DesktopChatPanel({
             .filter((item) => item.approvalRequestId !== pendingApproval?.approvalRequestId)
             .map((req) => (
               <div key={req.approvalRequestId} role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
-                <p className="font-semibold text-amber-200">外部 Agent 请求写入工程磁盘</p>
+                <p className="font-semibold text-amber-800 dark:text-amber-200">外部 Agent 请求写入工程磁盘</p>
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   操作：{req.operation} · revision {req.revision}
                 </p>
@@ -941,7 +936,7 @@ export function DesktopChatPanel({
           : null}
 
         {chatNotice ? (
-          <div role="status" className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2 text-xs text-emerald-200">
+          <div role="status" className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-200">
             {chatNotice}
           </div>
         ) : null}
@@ -991,7 +986,7 @@ export function DesktopChatPanel({
           <button
             type="button"
             onClick={() => scrollToBottom("smooth")}
-            className="absolute bottom-2.5 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-white/15 bg-card/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-lg backdrop-blur transition-colors hover:border-sky-400/60 hover:bg-accent"
+            className="absolute bottom-2.5 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-border bg-card/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-lg backdrop-blur transition-colors hover:border-sky-400/60 hover:bg-accent"
           >
             <ArrowDown className="size-3 text-sky-400" aria-hidden="true" />
             {isStreaming ? "查看最新回复" : "回到底部"}
@@ -1044,24 +1039,24 @@ export function DesktopChatPanel({
         {(contextRef || handoffRef || attachments.length > 0) ? (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             {handoffRef ? (
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-500/45 bg-violet-500/15 px-2 py-0.5 text-[11px] text-violet-200">
-                <FileCode2 className="size-3 shrink-0 text-violet-300" aria-hidden="true" />
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-500/45 bg-violet-500/15 px-2 py-0.5 text-[11px] text-violet-800 dark:text-violet-200">
+                <FileCode2 className="size-3 shrink-0 text-violet-600 dark:text-violet-300" aria-hidden="true" />
                 <span className="truncate">
                   {handoffRef.name} · {handoffRef.boardName} ({Math.round(handoffRef.width)}×{Math.round(handoffRef.height)} · {handoffRef.assetCount}切图/{handoffRef.textCount}文本)
                 </span>
                 {onClearHandoff ? (
-                  <button type="button" aria-label="移除设计交付包" onClick={onClearHandoff} className="hover:text-white">
+                  <button type="button" aria-label="移除设计交付包" onClick={onClearHandoff} className="hover:text-foreground">
                     <X className="size-3" />
                   </button>
                 ) : null}
               </span>
             ) : null}
             {contextRef ? (
-              <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-200">
+              <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-800 dark:text-sky-200">
                 <span className="truncate">
                   @{contextRef.componentName}{contextRef.nodeId ? ` / ${contextRef.nodeName ?? contextRef.nodeId}` : ""}
                 </span>
-                <button type="button" aria-label="移除选中上下文" onClick={onClearContext} className="hover:text-white">
+                <button type="button" aria-label="移除选中上下文" onClick={onClearContext} className="hover:text-foreground">
                   <X className="size-3" />
                 </button>
               </span>
@@ -1157,7 +1152,7 @@ export function DesktopChatPanel({
                 type="button"
                 variant={imageGenPrefs.assetInsertMode === "confirm" ? "secondary" : "ghost"}
                 size="sm"
-                className="h-7 px-2 text-[11px] text-sky-300"
+                className="h-7 px-2 text-[11px] text-sky-700 dark:text-sky-300"
                 disabled={externalBusy || isStreaming}
                 title={`AI 位图生图已开启（${getImageGenProviderPreset(imageGenPrefs.provider).shortName}，单轮上限 ${imageGenPrefs.maxImagesPerTurn} 张）。点击切换「自动入包 / 先选再入」。`}
                 onClick={toggleAssetInsertMode}
@@ -1248,9 +1243,9 @@ export function DesktopChatPanel({
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1b1d22] shadow-2xl"
+            className="flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 text-xs">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 text-xs">
               <span className="truncate font-medium text-foreground">{lightboxImage.title}</span>
               <Button type="button" size="icon" variant="ghost" className="size-6" aria-label="关闭原图预览" onClick={() => setLightboxImage(null)}>
                 <X className="size-3.5" />
@@ -1323,7 +1318,7 @@ function ChatBubble({
             </Badge>
           ) : null}
           {message.handoffRef ? (
-            <Badge variant="outline" className="h-4 border-violet-500/45 bg-violet-500/15 px-1 text-[10px] text-violet-200">
+            <Badge variant="outline" className="h-4 border-violet-500/45 bg-violet-500/15 px-1 text-[10px] text-violet-800 dark:text-violet-200">
               设计稿:{message.handoffRef.boardName}
             </Badge>
           ) : null}
@@ -1366,7 +1361,7 @@ function ChatBubble({
               disabled={rollingBack}
               onClick={() => onRollback(message.checkpointId!)}
               title="将未保存草稿精确撤回到本轮 AI 修改前的检查点"
-              className="inline-flex shrink-0 items-center gap-1 rounded border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-amber-400/60 hover:bg-amber-500/10 hover:text-amber-200 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-amber-500/60 hover:bg-amber-500/10 hover:text-amber-700 disabled:opacity-50 dark:hover:text-amber-200"
             >
               <RotateCcw className={`size-2.5 ${rollingBack ? "animate-spin" : ""}`} aria-hidden="true" />
               {rollingBack ? "回退中…" : "撤回本轮修改"}
@@ -1405,7 +1400,7 @@ function ChatBubble({
           {screenshots.map((step) => (
             <div
               key={step.id}
-              className="group relative overflow-hidden rounded-lg border bg-[#202226] text-left transition-colors hover:border-blue-400"
+              className="group relative overflow-hidden rounded-lg border bg-stage-frame text-left transition-colors hover:border-blue-400"
             >
               <button
                 type="button"
@@ -1473,6 +1468,16 @@ function ChatBubble({
 }
 
 function ToolStepRow({ step }: { step: AgentToolStep }) {
+  const [expanded, setExpanded] = useState(false)
+  const displaySummary = step.outputSummary
+    ? summarizeToolStepOutput(step.outputSummary, {
+      toolName: step.toolName,
+      isError: step.status === "error",
+    })
+    : ""
+  const canExpand = displaySummary.length > 56 || (step.status === "error" && displaySummary.length > 36)
+  const summaryTone = step.status === "error" ? "text-destructive/90" : "text-muted-foreground"
+
   return (
     <li className="space-y-0.5 text-[10px]">
       <div className="flex items-center justify-between gap-2">
@@ -1481,7 +1486,20 @@ function ToolStepRow({ step }: { step: AgentToolStep }) {
           {step.status === "done" ? "完成" : step.status === "running" ? "进行中" : step.status === "awaiting_approval" ? "待审批" : "失败"}
         </Badge>
       </div>
-      {step.outputSummary ? <p className="truncate font-mono text-muted-foreground">{step.outputSummary}</p> : null}
+      {displaySummary ? (
+        canExpand ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            title={expanded ? "点击收起详情" : displaySummary}
+            className={`block w-full text-left font-mono ${summaryTone} hover:underline ${expanded ? "whitespace-pre-wrap break-all" : "truncate"}`}
+          >
+            {displaySummary}
+          </button>
+        ) : (
+          <p title={displaySummary} className={`truncate font-mono ${summaryTone}`}>{displaySummary}</p>
+        )
+      ) : null}
     </li>
   )
 }

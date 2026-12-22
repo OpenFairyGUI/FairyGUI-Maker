@@ -61,10 +61,10 @@
 		"@hono/zod-validator": "0.9.0",
 		"@modelcontextprotocol/sdk": "1.32.1",
 		"@napi-rs/canvas": "^1.2.1",
-		"@openfairygui/backend": "0.7.0",
-		"@openfairygui/core": "0.7.0",
-		"@openfairygui/functions": "0.7.0",
-		"@openfairygui/mcp": "0.7.0",
+		"@openfairygui/backend": "0.12.0",
+		"@openfairygui/core": "0.12.0",
+		"@openfairygui/functions": "0.12.0",
+		"@openfairygui/mcp": "0.12.0",
 		"@resvg/resvg-js": "2.6.2",
 		"ag-psd": "31.0.2",
 		"ai": "7.1.15",
@@ -117,9 +117,6 @@
 			"electron",
 			"esbuild",
 			"sharp"
-		],
-		"overrides": {
-			"@openfairygui/functions>sharp": "0.35.5"
-		}
+		]
 	}
 }

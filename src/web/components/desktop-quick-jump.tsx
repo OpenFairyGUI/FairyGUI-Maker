@@ -230,7 +230,7 @@ export function QuickJumpDialog({
                     {entry.packageName}{entry.pathHint ? `/${entry.pathHint}` : ""}
                   </span>
                   {entry.exported ? (
-                    <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-300">导</span>
+                    <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-700 dark:text-emerald-300">导</span>
                   ) : null}
                   {isCurrent ? (
                     <Badge variant="secondary" className="h-4 px-1 text-[9px]">当前</Badge>
@@ -286,10 +286,12 @@ export function ShortcutsHelpDialog({
       items: [
         { keys: `${mod} + K`, desc: "快速跳转组件 / 命令面板" },
         { keys: `${mod} + F`, desc: "聚焦左侧组件搜索框" },
+        { keys: `${mod} + Z`, desc: "撤销上一步手动微调" },
+        { keys: isMac ? `${mod} + Shift + Z` : `${mod} + Shift + Z / ${mod} + Y`, desc: "重做手动微调" },
         { keys: `${mod} + S`, desc: "保存当前草稿到磁盘" },
         { keys: `${mod} + Shift + S`, desc: "保存并发布原生验收产物" },
         { keys: `${mod} + E`, desc: "导出 .fui 到游戏项目目录" },
-        { keys: `${mod} + ,`, desc: "打开模型与插件设置" },
+        { keys: `${mod} + ,`, desc: "打开模型、外观与插件设置" },
       ],
     },
     {

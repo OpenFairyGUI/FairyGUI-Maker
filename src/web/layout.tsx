@@ -3,6 +3,7 @@ import { Link, Outlet, useRouterState } from "@tanstack/react-router"
 import { Boxes, CircleGauge, Eye, FileInput, FolderKanban, Images, Play } from "lucide-react"
 import { Suspense, lazy } from "react"
 
+import { DesktopTitleBar } from "@/components/desktop-titlebar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -18,7 +19,16 @@ export function WorkbenchLayout() {
   const status = useQuery(statusQuery)
   if (isDesktopApp() && pathname === "/") {
     return (
-      <Suspense fallback={<div className="grid h-screen place-items-center bg-background"><ViewerLoading message="正在启动 FairyGUI Maker 桌面工作台…" /></div>}>
+      <Suspense
+        fallback={(
+          <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+            <DesktopTitleBar />
+            <div className="grid min-h-0 flex-1 place-items-center">
+              <ViewerLoading message="正在启动 FairyGUI Maker 桌面工作台…" />
+            </div>
+          </div>
+        )}
+      >
         <LazyDesktopStudio />
       </Suspense>
     )

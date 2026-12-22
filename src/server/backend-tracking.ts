@@ -4,13 +4,17 @@ import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import type { BackendActivity, BackendSession } from "./host-types"
 import { hostBackendFailure, type HostSaveGrants } from "./save-grants"
 
-const TRACKED_METHODS = new Set([
+const DEFAULT_TRACKED_METHODS = [
   "getCapabilities",
   "openSession",
   "openProjectSession",
   "getSession",
   "getProjectOutline",
   "queryEntity",
+  "queryEntities",
+  "queryDisplayNodes",
+  "searchDisplayNodes",
+  "queryResourceReferences",
   "readSessionState",
   "readResourceBytes",
   "validateSession",
@@ -19,10 +23,7 @@ const TRACKED_METHODS = new Set([
   "saveSession",
   "materializeSession",
   "closeSession",
-  "getEvents",
-  "getCacheSnapshot",
-  "refreshCache",
-])
+] as const
 
 export function publicBackendSession(session: BackendSession) {
   return {
@@ -72,11 +73,20 @@ export function trackBackendResult(sessions: Map<string, BackendSession>, activi
 }
 
 export function createTrackedRuntime(runtime: OpenFairyGuiBackendRuntime, sessions: Map<string, BackendSession>, activity: BackendActivity[], saveGrants: HostSaveGrants, onResult: (method: string, input: any, result: any) => void) {
+  const trackedMethods = new Set<string>(DEFAULT_TRACKED_METHODS)
+  try {
+    const caps = runtime.getCapabilities()
+    if (caps?.ok && Array.isArray(caps.data?.methods)) {
+      for (const method of caps.data.methods) trackedMethods.add(method)
+    }
+  } catch {
+    // Fall back to default method list for partial test doubles.
+  }
   return new Proxy(runtime, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver)
       if (typeof value !== "function") return value
-      if (typeof property !== "string" || !TRACKED_METHODS.has(property)) return value.bind(target)
+      if (typeof property !== "string" || !trackedMethods.has(property)) return value.bind(target)
       return (...args: any[]) => {
         const closingId = property === "closeSession" ? args[0]?.sessionId as string : undefined
         if (closingId) saveGrants.beginClose(closingId)

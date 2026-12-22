@@ -49,11 +49,15 @@ export type GeneratedAssetStatus = z.infer<typeof generatedAssetStatusSchema>
 export const generatedAssetConflictPolicySchema = z.enum(["replace", "reuse-exact", "rename"])
 export type GeneratedAssetConflictPolicy = z.infer<typeof generatedAssetConflictPolicySchema>
 
-export const generatedAssetScale9OptionSchema = z.union([
-  z.literal("auto"),
-  z.literal("none"),
-  scale9TupleSchema,
-])
+export const generatedAssetScale9OptionSchema = z
+  .union([
+    z.literal("auto"),
+    z.literal("none"),
+    z.boolean(),
+    z.null(),
+    scale9TupleSchema,
+  ])
+  .describe('9-slice mode: "auto" (or true) to auto-detect, "none" (or false/null) to disable, or [x, y, width, height] integer rect')
 export type GeneratedAssetScale9Option = z.infer<typeof generatedAssetScale9OptionSchema>
 
 const importedTargetSchema = z.object({
@@ -516,9 +520,13 @@ export async function rasterizeSvgAsset(input: {
       }
     }
     appliedScale9Grid = input.scale9
-  } else if (input.scale9 === "none") {
+  } else if (input.scale9 === "none" || input.scale9 === false || input.scale9 === null) {
     appliedScale9Grid = null
-  } else if (input.scale9 === "auto" || (input.scale9 === undefined && (input.category === "panel" || input.category === "button"))) {
+  } else if (
+    input.scale9 === "auto"
+    || input.scale9 === true
+    || (input.scale9 === undefined && (input.category === "panel" || input.category === "button"))
+  ) {
     appliedScale9Grid = suggestedScale9Grid
   }
 
@@ -1241,7 +1249,7 @@ export class GeneratedAssetStore {
           height: existing.height,
           folderPath: existing.folderPath,
           transparent,
-          scale9: input.scale9 ?? (existing.appliedScale9Grid ?? "none"),
+          scale9: input.scale9 !== undefined ? input.scale9 : (existing.appliedScale9Grid ?? "none"),
         },
       ],
       config: input.config,
@@ -1310,7 +1318,7 @@ export class GeneratedAssetStore {
     const existingGrid = imageResource.image.scaleOption === 1 && imageResource.image.scale9Grid
       ? ([...imageResource.image.scale9Grid] as Scale9Rect)
       : null
-    const scale9Option: GeneratedAssetScale9Option = input.scale9 ?? (existingGrid ?? "none")
+    const scale9Option: GeneratedAssetScale9Option = input.scale9 !== undefined ? input.scale9 : (existingGrid ?? "none")
     const transparent = input.transparent ?? (previousMeta ? previousMeta.hasAlpha : (category !== "banner" && category !== "background"))
 
     const batch = await this.generateImageAssetsBatch({
@@ -1575,20 +1583,20 @@ export function registerGeneratedAssetTools(
     title: "Rasterize constrained SVG into a FairyGUI PNG UI asset",
     description: "Render a self-contained SVG (no external links or scripts) into a crisp transparent PNG with optional automatic 9-slice detection and import it into an unsaved Backend session (default folder /ai_generated/, never writes directly to disk). Ideal for panels, buttons, cards, progress bars, dividers, badges, and clean vector icons when the project lacks existing reusable Common assets.",
     inputSchema: {
-      sessionId: z.string().min(1).max(128).optional(),
-      expectedRevision: z.number().int().nonnegative().optional(),
-      packageId: z.string().min(1).max(128).optional(),
-      name: z.string().min(1).max(200),
-      svg: z.string().min(1).max(MAX_SVG_BYTES),
-      width: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION),
-      height: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION),
+      sessionId: z.string().min(1).max(128).optional().describe("Open Backend sessionId (required unless stageOnly is true)"),
+      expectedRevision: z.number().int().nonnegative().optional().describe("Current observed session revision (required unless stageOnly is true)"),
+      packageId: z.string().min(1).max(128).optional().describe("Target FairyGUI packageId (required unless stageOnly is true)"),
+      name: z.string().min(1).max(200).describe("Target asset filename (auto .png), e.g. btn_primary.png"),
+      svg: z.string().min(1).max(MAX_SVG_BYTES).describe("Self-contained SVG markup (<svg ...>...</svg>), no external links or scripts"),
+      width: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION).describe("Output PNG width in pixels (16–2048)"),
+      height: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION).describe("Output PNG height in pixels (16–2048)"),
       category: generatedAssetCategorySchema.optional(),
-      folderPath: z.string().max(256).optional(),
+      folderPath: z.string().max(256).optional().describe("Target package folder path, defaults to /ai_generated/"),
       description: z.string().max(1_000).optional(),
       scale9: generatedAssetScale9OptionSchema.optional(),
       trimTransparent: z.boolean().optional(),
       conflictPolicy: generatedAssetConflictPolicySchema.optional(),
-      stageOnly: z.boolean().optional(),
+      stageOnly: z.boolean().optional().describe("Stage asset without importing into a session"),
     },
   }, async (input) => {
     const result = await store.generateSvgAsset(input, runtime)
@@ -1640,7 +1648,7 @@ export function registerGeneratedAssetTools(
         assetId: z.string().regex(ASSET_ID_PATTERN),
         targetName: z.string().min(1).max(200).optional(),
         folderPath: z.string().max(256).optional(),
-        scale9Grid: scale9TupleSchema.nullable().optional(),
+        scale9Grid: scale9TupleSchema.nullable().optional().describe("Optional 9-slice rect [x, y, width, height] in pixels, or null to disable"),
         conflictPolicy: generatedAssetConflictPolicySchema.optional(),
       })).min(1).max(MAX_IMPORT_BATCH),
     },

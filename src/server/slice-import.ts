@@ -10,6 +10,8 @@ import {
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
+import { scale9TupleSchema } from "../design-plugins/protocol"
+
 const SUPPORTED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"])
 const MAX_BATCH_FILES = 100
 const MAX_SINGLE_SLICE_BYTES = 16 * 1024 * 1024
@@ -17,7 +19,7 @@ const MAX_SINGLE_SLICE_BYTES = 16 * 1024 * 1024
 export const sliceInputFileSchema = z.object({
   name: z.string().trim().min(1).max(255),
   bytes: z.instanceof(Uint8Array),
-  scale9Grid: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), z.number().int().positive(), z.number().int().positive()]).nullable().optional(),
+  scale9Grid: scale9TupleSchema.nullable().optional(),
 })
 
 export type SliceInputFile = z.infer<typeof sliceInputFileSchema>

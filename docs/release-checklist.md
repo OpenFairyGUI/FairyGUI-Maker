@@ -19,7 +19,7 @@ pnpm exec playwright install --no-shell chromium
 pnpm verify:release
 ```
 
-`--upstream` 联网逐字节校验三个固定来源；默认校验完全本地执行。`npm pack` 的 `prepack` 在构建前也执行本地校验。发行 smoke 安装实际 tarball 到全新消费目录；由 `verify:release` 调用时先对安装结果执行 `npm audit --omit=dev`，再检查 runtime 清单及字节、CLI、Workbench/MCP、导入确定性、保存授权、iframe 隔离和 Artifact 完整性，不等同于真实 npm 发布。`pnpm audit --prod` 只看本仓库 lockfile（含 pnpm overrides），用户安装得到的是 npm 按已发布版本范围解析的依赖树，两者都要通过：任一审计发现已知漏洞即失败，发布工作流随之拒绝发布。`package.json` 的 `pnpm.overrides` 暂把 `@openfairygui/functions` 依赖的 sharp 固定为 0.35.5，只作用于本仓库开发与 CI；OpenFairyGUI 0.7.0 把 sharp 限定在 `<0.35.0`，npm 用户仍会装到有漏洞的版本（[OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170)）。上游放宽范围后移除该 override。
+`--upstream` 联网逐字节校验三个固定来源；默认校验完全本地执行。`npm pack` 的 `prepack` 在构建前也执行本地校验。发行 smoke 安装实际 tarball 到全新消费目录；由 `verify:release` 调用时先对安装结果执行 `npm audit --omit=dev`，再检查 runtime 清单及字节、CLI、Workbench/MCP、导入确定性、保存授权、iframe 隔离和 Artifact 完整性，不等同于真实 npm 发布。`pnpm audit --prod` 与安装后 `npm audit --omit=dev` 都要通过：任一审计发现已知漏洞即失败，发布工作流随之拒绝发布（上游已自 OpenFairyGUI `0.7.1` 起通过 [OpenFairyGUI#170](https://github.com/OpenFairyGUI/OpenFairyGUI/issues/170) 将 `sharp` 范围放宽至 `^0.35.5`，本仓库已移除临时 `pnpm.overrides`）。
 
 ## 同一提交的退出条件
 

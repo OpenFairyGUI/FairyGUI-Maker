@@ -242,8 +242,8 @@ test("Phase A E2E: inspect PSD -> extract handoff -> built-in Agent reuses Commo
     assert.ok(toolSteps.some((s) => s.toolName === "inspect_design_handoff"))
     const importStep = toolSteps.find((s) => s.toolName === "import_handoff_assets")
     assert.ok(importStep, "Agent should have invoked import_handoff_assets")
-    assert.match(importStep.outputSummary ?? "", /"reused":1/)
-    assert.match(importStep.outputSummary ?? "", /"added":1/)
+    assert.match(importStep.outputSummary ?? "", /复用 1/)
+    assert.match(importStep.outputSummary ?? "", /新增 1/)
     assert.equal(sawSessionSync, true)
 
     // Verify unsaved session is dirty with only the 1 exclusive slice added to Activity (Common resource count unchanged).

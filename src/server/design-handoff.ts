@@ -990,7 +990,7 @@ export function registerDesignHandoffTools(
       items: z.array(z.object({
         assetId: z.string().min(1).max(128),
         targetName: z.string().min(1).max(255).optional(),
-        scale9Grid: scale9TupleSchema.nullable().optional(),
+        scale9Grid: scale9TupleSchema.nullable().optional().describe("Optional 9-slice rect [x, y, width, height] in pixels, or null to disable"),
         conflictPolicy: z.enum(["reuse-exact", "replace", "rename"]).optional(),
       })).min(1).max(MAX_IMPORT_ITEMS),
     },

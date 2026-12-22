@@ -190,12 +190,16 @@ export const designPluginHealthResultSchema = z.object({
 
 export type DesignPluginHealthResult = z.infer<typeof designPluginHealthResultSchema>
 
-export const scale9TupleSchema = z.tuple([
-  z.number().int().nonnegative(),
-  z.number().int().nonnegative(),
-  z.number().int().positive(),
-  z.number().int().positive(),
-])
+// Use a fixed-length array schema rather than `z.tuple(...)` so Draft-07 JSON Schema
+// emits an object-valued `items` schema (not tuple-form `"items": [...]`), which strict
+// MCP/OpenAPI tool parsers such as Antigravity and Gemini otherwise drop during discovery.
+export const scale9TupleSchema = z
+  .array(z.number().int().nonnegative())
+  .length(4)
+  .refine(
+    (value): value is [number, number, number, number] => value[2]! > 0 && value[3]! > 0,
+    { message: "scale9Grid width and height must be positive integers ([x, y, width, height])" },
+  )
 
 export const handoffBoardMetaSchema = z.object({
   boardId: z.string().min(1).max(512),

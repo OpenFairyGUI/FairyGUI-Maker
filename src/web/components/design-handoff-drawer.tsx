@@ -35,10 +35,10 @@ export type DesignHandoffExtractedPayload = {
 }
 
 const FIDELITY_BADGE: Record<DesignPluginFidelityLevel, { label: string; className: string }> = {
-  exact: { label: "精确", className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
-  composited: { label: "合成", className: "border-sky-500/40 bg-sky-500/10 text-sky-300" },
-  approximated: { label: "近似", className: "border-amber-500/40 bg-amber-500/10 text-amber-300" },
-  degraded: { label: "告警", className: "border-rose-500/50 bg-rose-500/15 text-rose-300" },
+  exact: { label: "精确", className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
+  composited: { label: "合成", className: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300" },
+  approximated: { label: "近似", className: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" },
+  degraded: { label: "告警", className: "border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300" },
 }
 
 function collectNodeAbsBounds(
@@ -317,7 +317,7 @@ export function DesignHandoffDrawer({
                           }}
                           className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
                             active
-                              ? "border-violet-400/70 bg-violet-500/20 font-medium text-violet-100"
+                              ? "border-violet-500/70 bg-violet-500/15 font-medium text-violet-900 dark:border-violet-400/70 dark:bg-violet-500/20 dark:text-violet-100"
                               : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
                           }`}
                         >
@@ -333,11 +333,11 @@ export function DesignHandoffDrawer({
                     {activeBoard.name} · {Math.round(activeBoard.width)}×{Math.round(activeBoard.height)}
                   </span>
                   {activeBoard.previewSource === "psd-composite" ? (
-                    <Badge variant="secondary" className="h-5 border border-emerald-500/35 bg-emerald-500/15 text-[10px] text-emerald-300">
+                    <Badge variant="secondary" className="h-5 border border-emerald-500/35 bg-emerald-500/15 text-[10px] text-emerald-700 dark:text-emerald-300">
                       PS 原生合成真图
                     </Badge>
                   ) : activeBoard.previewSource === "figma-cloud" ? (
-                    <Badge variant="secondary" className="h-5 border border-violet-500/40 bg-violet-500/20 text-[10px] text-violet-200">
+                    <Badge variant="secondary" className="h-5 border border-violet-500/40 bg-violet-500/15 text-[10px] text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">
                       Figma 云端官方真图
                     </Badge>
                   ) : activeBoard.previewSource === "offline-rendered" ? (
@@ -347,7 +347,7 @@ export function DesignHandoffDrawer({
                   ) : null}
                 </div>
 
-                <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border bg-[#14161a] p-2">
+                <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border bg-stage-backdrop p-2">
                   {previewUrl ? (
                     <div className="relative inline-block max-h-full max-w-full">
                       <img
@@ -380,11 +380,11 @@ export function DesignHandoffDrawer({
                   <span>文本：{activeBoard.textCount}</span>
                   <span>预计切图：{activeBoard.estimatedSliceCount}</span>
                   {activeBoard.warningsCount > 0 ? (
-                    <span className="inline-flex items-center gap-1 text-amber-300">
+                    <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
                       <TriangleAlert className="size-3" />{activeBoard.warningsCount} 项保真提示
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
                       <CheckCircle2 className="size-3" />无保真告警
                     </span>
                   )}
@@ -554,7 +554,7 @@ function InspectNodeRow({
                 onClick={() => onOverride(node.id, override === "merge" ? "default" : "merge")}
                 className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
                   override === "merge"
-                    ? "border-sky-400 bg-sky-500/25 text-sky-100"
+                    ? "border-sky-500 bg-sky-500/20 text-sky-900 dark:border-sky-400 dark:bg-sky-500/25 dark:text-sky-100"
                     : "border-border text-muted-foreground hover:border-sky-400/60 hover:text-foreground"
                 }`}
               >
@@ -568,7 +568,7 @@ function InspectNodeRow({
                 onClick={() => onOverride(node.id, override === "rasterize" ? "default" : "rasterize")}
                 className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
                   override === "rasterize"
-                    ? "border-emerald-400 bg-emerald-500/20 text-emerald-100"
+                    ? "border-emerald-500 bg-emerald-500/15 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-100"
                     : "border-border text-muted-foreground hover:border-emerald-400/60 hover:text-foreground"
                 }`}
               >
@@ -582,7 +582,7 @@ function InspectNodeRow({
                 onClick={() => onOverride(node.id, override === "crop" ? "default" : "crop")}
                 className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
                   override === "crop"
-                    ? "border-violet-400 bg-violet-500/25 text-violet-100"
+                    ? "border-violet-500 bg-violet-500/20 text-violet-900 dark:border-violet-400 dark:bg-violet-500/25 dark:text-violet-100"
                     : "border-border text-muted-foreground hover:border-violet-400/60 hover:text-foreground"
                 }`}
               >
@@ -595,7 +595,7 @@ function InspectNodeRow({
               onClick={() => onOverride(node.id, override === "ignore" ? "default" : "ignore")}
               className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
                 override === "ignore"
-                  ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                  ? "border-amber-500 bg-amber-500/15 text-amber-900 dark:border-amber-400 dark:bg-amber-500/20 dark:text-amber-200"
                   : "border-border text-muted-foreground hover:border-amber-400/60 hover:text-foreground"
               }`}
             >

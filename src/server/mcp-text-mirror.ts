@@ -121,3 +121,55 @@ export function wrapBackendToolsForTextMirroring(server: McpServer): number {
   }
   return wrappedCount
 }
+
+const CLIENT_METADATA_ARG_KEYS = ["toolSummary"] as const
+const WRAPPED_VALIDATE_INPUT = Symbol("fairyguiMakerStrippedClientMetadataInput")
+
+function extractDeclaredInputKeys(tool: unknown): ReadonlySet<string> | undefined {
+  if (!isPlainRecord(tool)) return undefined
+  const schema = tool.inputSchema
+  if (!isPlainRecord(schema)) return undefined
+  const shape = isPlainRecord(schema.shape) ? schema.shape : null
+  if (!shape) return undefined
+  return new Set(Object.keys(shape))
+}
+
+/**
+ * Removes host-injected metadata keys (such as Antigravity's `toolSummary` when forwarded
+ * inside lazy `call_mcp_tool` Arguments) unless explicitly declared by the tool's schema.
+ */
+export function stripClientMetadataToolArgs(args: unknown, declaredKeys?: ReadonlySet<string>): unknown {
+  if (!isPlainRecord(args)) return args
+  let cleaned: Record<string, unknown> | null = null
+  for (const key of CLIENT_METADATA_ARG_KEYS) {
+    if (Object.hasOwn(args, key) && !declaredKeys?.has(key)) {
+      cleaned ??= { ...args }
+      delete cleaned[key]
+    }
+  }
+  return cleaned ?? args
+}
+
+/**
+ * Installs a pre-validation shim on `McpServer` that strips host-injected client metadata
+ * keys (e.g. `toolSummary`) before strict Zod/contract validation runs, without modifying
+ * advertised JSON Schemas or loosening validation for any other unknown keys.
+ */
+export function wrapServerForClientMetadataArgs(server: McpServer): boolean {
+  const internal = server as unknown as {
+    validateToolInput?: ((tool: unknown, args: unknown, toolName: string) => Promise<unknown>) & {
+      [WRAPPED_VALIDATE_INPUT]?: boolean
+    }
+  }
+  if (typeof internal.validateToolInput !== "function") return false
+  if (internal.validateToolInput[WRAPPED_VALIDATE_INPUT]) return false
+
+  const original = internal.validateToolInput
+  const wrapped = async function (this: unknown, tool: unknown, args: unknown, toolName: string) {
+    const cleaned = stripClientMetadataToolArgs(args, extractDeclaredInputKeys(tool))
+    return await original.call(this, tool, cleaned, toolName)
+  } as typeof original
+  wrapped[WRAPPED_VALIDATE_INPUT] = true
+  internal.validateToolInput = wrapped
+  return true
+}

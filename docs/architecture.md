@@ -44,7 +44,7 @@ FairyGUI Maker 应直接复用以下公开能力，不复制其实现：
 
 本地服务只绑定 `127.0.0.1`，校验 Host、Origin 和不少于 24 字符的 bearer token。完整模式把 backend 文件访问限制在启动命令的当前目录；`view <project-path>` 模式只保存指定目录的不可变快照，并完全不注册 backend 工程写工具。Host 最多保留 32 个 MCP session，每个 render session 最多缓存 256 个 request ID。远程部署、stdio 与 stdio-to-Host 桥接均未实现；若未来增加远程模式，还必须另行设计身份认证、授权、限流和租户隔离。
 
-持久数据默认位于启动目录的 `.fairygui-maker`，也可以用 `--data-dir` 或 `FAIRYGUI_MAKER_DATA_DIR` 指向明确的私有目录。相对路径始终以 Host 启动目录为基准，不跟随浏览器工程目录变化。
+持久数据默认位于启动目录的 `.fairygui-maker`（桌面端默认为 Electron `userData/maker-data`），也可以用 `--data-dir` 或 `FAIRYGUI_MAKER_DATA_DIR` 指向明确的私有目录。相对路径始终以 Host 启动目录为基准，不跟随浏览器工程目录变化。配置文件统一收拢在 `<dataDir>/config/`（自动兼容并迁移旧根目录配置），工程会话锁与 `.coordination` 目录统一收拢在 `<dataDir>/locks/`，避免在用户工程父目录下散落隐藏锁文件或协调目录。
 
 ## 4. 当前架构
 

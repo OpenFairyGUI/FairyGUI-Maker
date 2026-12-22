@@ -72,9 +72,9 @@ test("public session preview reads unsaved UAM and bytes at one revision and exp
     .addChild(document.createGTextField("label").setId("TEXT0001").setText("Before")))
   document.createPackage("Shared").setId("SHARED01").addResource(document.createImageResource("Icon").setId("ICON0001").setFileName("Icon.png").setWidth(1).setHeight(1))
   const project = liftDocumentToUamProject(document)
-  const png = (color: string) => [...new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><path fill="${color}" d="M0 0h1v1H0z"/></svg>`).render().asPng()]
+  const png = (color: string) => new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><path fill="${color}" d="M0 0h1v1H0z"/></svg>`).render().asPng()
   const before = png("red"), after = png("blue")
-  Object.assign(project.packages[1].resources[0], { sourceBytes: before })
+  Object.assign(project.packages[1].resources[0], { sourceBytes: Buffer.from(before).toString("base64") })
   const runtime = new BackendRuntime()
   const host = await startMakerHost({ port: 0, runtime, dataDir: root })
   const headers = { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" }
@@ -101,7 +101,7 @@ test("public session preview reads unsaved UAM and bytes at one revision and exp
     const state = (await (await read(`${base}/session-state?${oldQuery}`)).json()).state
     assert.equal(state.revision, 0)
     assert.equal(state.project.packages[1].resources[0].sourceBytes, undefined)
-    assert.deepEqual([...new Uint8Array(await (await read(`${base}/resource-bytes?${oldQuery}&packageId=SHARED01&resourceId=ICON0001`)).arrayBuffer())], before)
+    assert.deepEqual([...new Uint8Array(await (await read(`${base}/resource-bytes?${oldQuery}&packageId=SHARED01&resourceId=ICON0001`)).arrayBuffer())], [...before])
     const failedBytes = await read(`${base}/resource-bytes?${oldQuery}&packageId=MAIN0001&resourceId=ROOT0001`)
     assert.equal(failedBytes.status, 409)
     assert.equal((await failedBytes.json()).backendError.code, "session_read_failed")
@@ -113,7 +113,7 @@ test("public session preview reads unsaved UAM and bytes at one revision and exp
     const renderer = (await registered.json()).session
     const edit = await backend("apply_transaction", { sessionId: "test-session", expectedRevision: 0, operations: [
       { kind: "setDisplayNodeProps", selector, props: { text: "After" } },
-      { kind: "replaceResourceBytes", selector: { packageId: "SHARED01", resourceId: "ICON0001" }, sourceBytes: after },
+      { kind: "replaceResourceBytes", selector: { packageId: "SHARED01", resourceId: "ICON0001" }, sourceBytes: Buffer.from(after).toString("base64") },
     ] })
     assert.equal(edit.ok, true, JSON.stringify(edit))
     assert.equal((await read(`/api/render-sessions/${renderer.renderSessionId}`)).status, 404)
@@ -129,7 +129,7 @@ test("public session preview reads unsaved UAM and bytes at one revision and exp
     assert.equal(second.project.projectId, first.project.projectId)
     assert.equal((await preview(1)).project.sourceRevision, second.project.sourceRevision)
     const nextQuery = `sourceRevision=${second.project.sourceRevision}`
-    assert.deepEqual([...new Uint8Array(await (await read(`${base}/resource-bytes?${nextQuery}&packageId=SHARED01&resourceId=ICON0001`)).arrayBuffer())], after)
+    assert.deepEqual([...new Uint8Array(await (await read(`${base}/resource-bytes?${nextQuery}&packageId=SHARED01&resourceId=ICON0001`)).arrayBuffer())], [...after])
     // SDK callers bypass the MCP tracking proxy; public read CAS must still prevent mixed revisions.
     assert.equal((await runtime.applyTransaction({ sessionId: "test-session", expectedRevision: 1, operations: [{ kind: "addBranch", branch: "external" }] })).ok, true)
     const stale = await read(`${base}/session-state?${nextQuery}`)

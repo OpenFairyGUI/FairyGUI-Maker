@@ -373,6 +373,7 @@ async function resolveClientTargets(config: McpEndpointConfig): Promise<Record<M
 // MUST remain lazy-loaded: marking them `eager: true` causes Antigravity to drop/disable them
 // ("tool ... is not enabled for server fairygui-maker") instead of exposing them via call_mcp_tool.
 export const ANTIGRAVITY_EAGER_TOOLS = [
+  "openfairygui_backend_get_capabilities",
   "openfairygui_backend_get_session",
   "openfairygui_backend_get_project_outline",
   "openfairygui_backend_query_entity",
@@ -383,6 +384,8 @@ export const ANTIGRAVITY_EAGER_TOOLS = [
   "get_render_observation",
   "publish_artifact",
   "inspect_design_handoff",
+  "generate_svg_asset",
+  "import_image_assets",
 ] as const
 
 const ANTIGRAVITY_EAGER_SET = new Set<string>(ANTIGRAVITY_EAGER_TOOLS)
