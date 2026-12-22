@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths-ignore:
       - 'docs/*.md'
-      - 'docs/archive/**'
+      - 'website/**'
+      - 'CHANGELOG.md'
       - '.github/pull_request_template.md'
   pull_request:
     paths-ignore:
       - 'docs/*.md'
-      - 'docs/archive/**'
+      - 'website/**'
+      - 'CHANGELOG.md'
       - '.github/pull_request_template.md'
 
 concurrency:

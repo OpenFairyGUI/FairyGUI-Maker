@@ -1,7 +1,7 @@
 # FairyGUI Maker 桌面端产品与架构设计方案
 
-> **文档状态：设计基线（`desktop` 分支规划文档，尚未进入正式实施验收）**
-> 本文沉淀 FairyGUI Maker 从「CLI + 本地浏览器 Workbench」演进为「桌面端为主形态」的产品定位、主界面与交互流、设计师核心能力、内置 Agent Runner 选型及 Phase 1 工程改造清单。底层协议与既有边界继续参考 [产品定位与技术架构](./architecture.md)、[Workbench 架构基线](./workbench.md) 与 [会话预览](./session-preview.md)。
+> **文档状态：实现基线（Phase 1–3 已落地，持续打磨中）**
+> 本文记录 FairyGUI Maker 以「桌面端 Studio」作为主要交付形态的产品定位、三栏画布交互流、设计师高频能力、内置 Agent Runner 选型与 Electron 薄壳架构。底层协议、安全隔离与既有边界参见 [核心架构与协议契约](./architecture.md)。
 
 ---
 
@@ -248,7 +248,7 @@ flowchart LR
 
 ### 5.1 桌面壳选型：Electron（不选 Tauri）
 
-- **渲染与视觉基线一致性**：Viewer/Player 依赖 LayaAir 3.3.10 WebGL/Canvas、`DecompressionStream` 与不透明源 iframe。Tauri 在 macOS 使用 WKWebView、Windows 使用 WebView2，会破坏跨平台 WebGL 表现和视觉回归像素一致性；Electron 固定 Chromium 彻底消除环境差异。
+- **渲染与视觉基线一致性**：Viewer/Player 依赖 LayaAir 3.4.4 WebGL/Canvas、`DecompressionStream` 与不透明源 iframe。Tauri 在 macOS 使用 WKWebView、Windows 使用 WebView2，会破坏跨平台 WebGL 表现和视觉回归像素一致性；Electron 固定 Chromium 彻底消除环境差异。
 - **Node 生态零摩擦**：服务端全栈依赖 Node.js（`@openfairygui/backend`、Hono、MCP、`sharp`、`@resvg/resvg-js`），选用 **Electron v44/v45**（内置 Node 24 与 Chromium）无需维护 Rust + Node 双 Sidecar。
 
 ### 5.2 目录结构规划（同仓新增，不拆 Monorepo）

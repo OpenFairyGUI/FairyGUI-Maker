@@ -8,9 +8,9 @@
 
 - README、包简介与 GitHub Release 说明须保持一致，明确开发初期状态、仅供实验评估及暂不能用于实际项目开发；不得将测试通过或成功发布表述为生产可用。
 - `package.json` 中包名为 `@openfairygui/fairygui-maker`、许可证为 MIT，repository/homepage/issues 指向 `OpenFairyGUI/FairyGUI-Maker`；发布 tag 必须为 `v<package-version>`。CLI 名称仍为 `fairygui-maker`。
-- `vendor-runtime.lock.json` 是三个浏览器 runtime 文件来源、完整 commit、源路径、字节数和 SHA-256 的单一清单。第三方声明与 tarball 内 `dist/web/viewer-runtime/` 必须与它一致。
-- runtime 直接复制自清单指定的 `FairyGUI-Editor-Online` 预编译资产，不做构建或改写。按 `source.repository`、`source.commit` 和每个 `sourcePath` 获取原始文件，保持字节原样；不要用文本写入命令或换行转换重存。`.gitattributes` 禁止这些文件的 Git 文本转换。
-- 该来源链只能复现分发的预编译字节，不证明 LayaAir/FairyGUI 原始源码构建可复现。若以后需要重建引擎，必须另行固定引擎源码 commit、工具链与构建命令，不能从版本标签推断。
+- `vendor-runtime.lock.json` 是三个浏览器 runtime 文件来源、上游信息、字节数和 SHA-256 的单一清单（当前为 `layaair-3.4.4/fairygui` 混合预编译基线：LayaAir `3.4.4` 压缩官方分发件 + `FairyGUI-Editor-Online` 冻结的 `fairygui.js`）。第三方声明与 tarball 内 `dist/web/viewer-runtime/` 必须与它一致。
+- 预编译资产保持字节原样，不做文本改写或换行转换；`.gitattributes` 禁止这些文件的 Git 文本转换。
+- 该来源链校验分发的预编译字节，不证明 LayaAir/FairyGUI 原始源码构建可复现。若以后需要从源码重建引擎，必须另行固定引擎源码 commit、工具链与构建命令，不能从版本标签推断。
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -25,9 +25,10 @@ pnpm verify:release
 
 1. 干净 checkout 的完整 SHA 已记录；依赖采用 frozen lockfile。
 2. 本地 `pnpm verify:release` 全程退出 0，包括本仓库生产依赖审计、安装后依赖审计和全新 tarball 消费测试。
-3. 同一 SHA 的 CI 四个单元测试组合（Windows/Linux × Node 22.18/24）与 Linux `release-smoke` 全部通过。超时、进行中、旧 SHA 和部分绿灯均不能算通过。CI 不运行依赖审计，审计以第 2 条和发布工作流为准。
+3. 同一 SHA 的 CI 单元测试矩阵（`ubuntu-latest` Node 22.18 / 24.x 含 `verify:runtime`、`build:desktop` 与 `test:memory`，以及 `windows-latest` Node 24.x）与 Linux `release-smoke` 全部通过。超时、进行中、旧 SHA 和部分绿灯均不能算通过。CI 不运行依赖审计，审计以第 2 条和发布工作流为准。
 4. 浏览器证据保留 reference/actual/diff、运行环境与诊断报告。合成图形使用固定 SwiftShader；含文字的语义截图分别使用 Windows/Linux 基线，Viewer/Player 的像素阈值仍为 0。更新 Golden 必须人工检查图片，并在关闭更新开关后重跑完整门禁。
-5. 所有变更审查完成；实际发布前再核对 npm 包状态与发布权限。任意文件改变都需要以新 SHA 重新验收。
+5. 若本次发布包含桌面端安装包：同一提交须通过 `pnpm build:desktop`、`pnpm smoke:desktop` 及目标平台打包（`pnpm package:win` / `pnpm package:mac`），确认安装包在无全局 Node.js 与无外部 Chrome/Edge 环境下能正常启动渲染；同步更新 [CHANGELOG.md](../CHANGELOG.md) 与官网下载版本信息。
+6. 所有变更审查完成；实际发布前再核对 npm 包状态与发布权限。任意文件改变都需要以新 SHA 重新验收。
 
 CI 单元测试 job 限时 20 分钟，完整发布门禁限时 30 分钟；时间限制只用于暴露挂起，不代表挂起原因已经解决。GitHub 浏览器证据默认保留 14 天，需要长期归档时由发布者另行保留。
 
