@@ -3772,7 +3772,7 @@ function DesktopStudioWorkspace({
                       ) : null}
                       {(!viewerSession && !viewerError && (viewerBundle.isFetching || viewerBundle.data)) ? (
                         <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-xs">
-                          <ViewerLoading message={!viewerBundle.data ? "读取工程会话模型…" : "启动 LayaAir 3.3.10 画布…"} />
+                          <ViewerLoading message={!viewerBundle.data ? "读取工程会话模型…" : "启动 LayaAir 3.4.4 画布…"} />
                         </div>
                       ) : null}
                       {(viewerSession && !viewerError && (viewerHotSwapping || viewerBundle.isFetching)) ? (

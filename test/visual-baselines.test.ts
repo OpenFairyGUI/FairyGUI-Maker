@@ -9,7 +9,7 @@ import { VisualBaselineStore, type VisualEnvironment } from "../src/server/visua
 import { startMakerHost } from "../src/server/index"
 
 const environment: VisualEnvironment = {
-  runtimeProfile: "layaair-3.3.10/fairygui",
+  runtimeProfile: "layaair-3.4.4/fairygui",
   mode: "player",
   userAgent: "test-agent",
   view: { zoom: 1, background: "#202226", width: 320, height: 200 },

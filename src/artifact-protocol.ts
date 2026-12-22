@@ -1,4 +1,4 @@
-export const PLAYER_RUNTIME_PROFILE = "layaair-3.3.10/fairygui" as const
+export const PLAYER_RUNTIME_PROFILE = "layaair-3.4.4/fairygui" as const
 export const MAX_ARTIFACT_FILES = 5_000
 export const MAX_ARTIFACT_FILE_BYTES = 128 * 1024 * 1024
 export const MAX_ARTIFACT_TOTAL_BYTES = 512 * 1024 * 1024
