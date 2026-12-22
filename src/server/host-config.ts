@@ -3,16 +3,23 @@ import { fileURLToPath } from "node:url"
 import pino from "pino"
 
 const require = createRequire(import.meta.url)
+const KNOWN_PACKAGE_NAMES = new Set(["@openfairygui/fairygui-maker", "fairygui-maker-desktop"])
 function readPackageVersion(): string {
-  for (const candidate of ["../../package.json", "../package.json"]) {
+  let fallback = ""
+  for (const candidate of ["../package.json", "../../package.json"]) {
     try {
-      const pkg = require(candidate) as { version?: string }
-      if (typeof pkg?.version === "string" && pkg.version) return pkg.version
+      const pkg = require(candidate) as { name?: string; version?: string }
+      if (typeof pkg?.version === "string" && pkg.version) {
+        if (typeof pkg.name === "string" && KNOWN_PACKAGE_NAMES.has(pkg.name)) {
+          return pkg.version
+        }
+        if (!fallback) fallback = pkg.version
+      }
     } catch {
-      // Try next relative package.json location (src/server, dist/server, dist-desktop).
+      // Try next relative package.json location (dist-desktop, src/server, dist/server).
     }
   }
-  return "0.0.0"
+  return fallback || "0.0.0"
 }
 export const PACKAGE_VERSION = readPackageVersion()
 export const WEB_DIST = fileURLToPath(new URL("../../dist/web", import.meta.url))

@@ -230,7 +230,7 @@ export function CanvasPinsOverlay({
           className="absolute z-30 w-64 rounded-xl border border-rose-400/60 bg-card/95 p-2.5 text-xs shadow-2xl backdrop-blur"
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="flex items-center gap-1 truncate font-medium text-rose-300">
+            <span className="flex items-center gap-1 truncate font-medium text-rose-700 dark:text-rose-300">
               <Pin className="size-3 shrink-0" aria-hidden="true" />
               批注 #{pins.length + 1} · {draftPin.targetName}
             </span>

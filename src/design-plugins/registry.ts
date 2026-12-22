@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url"
 import { z } from "zod"
 
 import { designPluginManifestSchema, type DesignPluginManifest, type DesignPluginSource } from "./protocol"
+import {
+  getMakerConfigFilePaths,
+  readConfigTextWithLegacyFallback,
+  writeConfigFileAtomic,
+} from "../server/maker-paths"
 
 export type RegisteredDesignPlugin = {
   manifest: DesignPluginManifest
@@ -74,6 +79,7 @@ export async function resolveDefaultBuiltinPluginsDir(): Promise<string | null> 
 
 export class DesignPluginRegistry {
   private readonly statePath: string
+  private readonly legacyStatePath: string
   private readonly externalPluginsRoot: string
   private readonly builtinDirOverride: string | null
   private externalEnabled: Record<string, boolean> = {}
@@ -81,7 +87,9 @@ export class DesignPluginRegistry {
   private loadErrors: Array<{ dir: string; error: string }> = []
 
   constructor(options: { dataDir: string; builtinPluginsDir?: string | null }) {
-    this.statePath = path.join(options.dataDir, "design-plugins-state.json")
+    const paths = getMakerConfigFilePaths(options.dataDir, "designPlugins")
+    this.statePath = paths.path
+    this.legacyStatePath = paths.legacyPath
     this.externalPluginsRoot = path.join(options.dataDir, "plugins")
     this.builtinDirOverride = options.builtinPluginsDir ?? null
   }
@@ -93,7 +101,12 @@ export class DesignPluginRegistry {
 
   private async loadPersistedState(): Promise<void> {
     try {
-      const raw = JSON.parse(await readFile(this.statePath, "utf-8"))
+      const text = await readConfigTextWithLegacyFallback(this.statePath, this.legacyStatePath)
+      if (!text) {
+        this.externalEnabled = {}
+        return
+      }
+      const raw = JSON.parse(text)
       const parsed = persistedStateSchema.safeParse(raw)
       this.externalEnabled = parsed.success ? parsed.data.externalEnabled : {}
     } catch {
@@ -102,14 +115,11 @@ export class DesignPluginRegistry {
   }
 
   private async savePersistedState(): Promise<void> {
-    await mkdir(path.dirname(this.statePath), { recursive: true })
-    const tmp = `${this.statePath}.${randomUUID()}.tmp`
-    await writeFile(
-      tmp,
+    await writeConfigFileAtomic(
+      this.statePath,
       `${JSON.stringify({ schemaVersion: 1, externalEnabled: this.externalEnabled }, null, 2)}\n`,
-      "utf-8",
+      { legacyPath: this.legacyStatePath },
     )
-    await rename(tmp, this.statePath)
   }
 
   async reload(): Promise<void> {

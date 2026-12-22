@@ -1,8 +1,11 @@
-import { randomUUID } from "node:crypto"
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
-import path from "node:path"
 import { safeStorage } from "electron"
 import { z } from "zod"
+
+import {
+  getMakerConfigFilePaths,
+  readConfigTextWithLegacyFallback,
+  writeConfigFileAtomic,
+} from "../server/maker-paths"
 
 const secretKeySchema = z.string().regex(/^[a-zA-Z0-9._-]{1,64}$/)
 const storedSecretsSchema = z.record(z.string(), z.string())
@@ -13,15 +16,23 @@ const storedSecretsSchema = z.record(z.string(), z.string())
  */
 export class DesktopSecretStore {
   private readonly filePath: string
+  private readonly legacyFilePath: string
   private secrets: Record<string, string> = {}
 
   constructor(private readonly dataDir: string) {
-    this.filePath = path.join(dataDir, "desktop-secrets.json")
+    const paths = getMakerConfigFilePaths(dataDir, "secrets")
+    this.filePath = paths.path
+    this.legacyFilePath = paths.legacyPath
   }
 
   async init() {
     try {
-      const raw = JSON.parse(await readFile(this.filePath, "utf-8"))
+      const text = await readConfigTextWithLegacyFallback(this.filePath, this.legacyFilePath, { mode: 0o600 })
+      if (!text) {
+        this.secrets = {}
+        return
+      }
+      const raw = JSON.parse(text)
       const parsed = storedSecretsSchema.safeParse(raw)
       this.secrets = parsed.success ? parsed.data : {}
     } catch {
@@ -65,10 +76,9 @@ export class DesktopSecretStore {
   }
 
   private async persist() {
-    await mkdir(this.dataDir, { recursive: true })
-    const temp = `${this.filePath}.${randomUUID()}.tmp`
-    await writeFile(temp, JSON.stringify(this.secrets, null, 2), { encoding: "utf-8", mode: 0o600 })
-    await rename(temp, this.filePath)
-    await chmod(this.filePath, 0o600).catch(() => undefined)
+    await writeConfigFileAtomic(this.filePath, JSON.stringify(this.secrets, null, 2), {
+      mode: 0o600,
+      legacyPath: this.legacyFilePath,
+    })
   }
 }

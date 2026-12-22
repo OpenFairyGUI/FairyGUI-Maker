@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises"
 import path from "node:path"
 import { ProjectType } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
@@ -9,6 +9,11 @@ import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
 import { assertNotPrivateMakerPath, canonicalPathKey } from "./backend-files"
+import {
+  getMakerConfigFilePaths,
+  readConfigTextWithLegacyFallback,
+  writeConfigFileAtomic,
+} from "./maker-paths"
 
 export const GAME_EXPORT_TARGETS = ["project", "unity", "layabox", "cocos", "unreal"] as const
 export type GameExportTarget = typeof GAME_EXPORT_TARGETS[number]
@@ -105,6 +110,7 @@ async function resolveSafeDirectory(dirPath: string): Promise<string> {
  */
 export class GameExportService {
   private readonly profilesFile: string
+  private readonly legacyProfilesFile: string
   private readonly stagingRoot: string
   private profiles = new Map<string, GameExportProfile>()
   private exporting = false
@@ -113,7 +119,9 @@ export class GameExportService {
     private readonly runtime: Pick<OpenFairyGuiBackendRuntime, "getSession">,
     private readonly dataDir: string,
   ) {
-    this.profilesFile = path.join(dataDir, "desktop-export-profiles.json")
+    const paths = getMakerConfigFilePaths(dataDir, "exportProfiles")
+    this.profilesFile = paths.path
+    this.legacyProfilesFile = paths.legacyPath
     this.stagingRoot = path.join(dataDir, "game-exports")
   }
 
@@ -121,7 +129,12 @@ export class GameExportService {
     await rm(this.stagingRoot, { recursive: true, force: true }).catch(() => undefined)
     await mkdir(this.stagingRoot, { recursive: true })
     try {
-      const raw = JSON.parse(await readFile(this.profilesFile, "utf-8"))
+      const text = await readConfigTextWithLegacyFallback(this.profilesFile, this.legacyProfilesFile)
+      if (!text) {
+        this.profiles = new Map()
+        return
+      }
+      const raw = JSON.parse(text)
       const list = z.array(profileSchema).safeParse(raw)
       if (list.success) {
         this.profiles = new Map(list.data.map((item) => [normalizeKey(item.projectPath), item]))
@@ -151,10 +164,9 @@ export class GameExportService {
   }
 
   private async persistProfiles() {
-    await mkdir(this.dataDir, { recursive: true })
-    const temp = `${this.profilesFile}.${randomUUID()}.tmp`
-    await writeFile(temp, JSON.stringify([...this.profiles.values()], null, 2), "utf-8")
-    await rename(temp, this.profilesFile)
+    await writeConfigFileAtomic(this.profilesFile, JSON.stringify([...this.profiles.values()], null, 2), {
+      legacyPath: this.legacyProfilesFile,
+    })
   }
 
   async exportSession(input: z.infer<typeof exportGameInput>): Promise<GameExportResult> {

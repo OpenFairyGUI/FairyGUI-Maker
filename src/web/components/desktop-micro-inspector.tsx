@@ -244,7 +244,7 @@ export function DesktopMicroInspector({
       ref={cardRef}
       aria-label="极简属性急救微调卡"
       style={pos ? { position: "fixed", left: pos.left, top: pos.top } : undefined}
-      className={`${pos ? "z-40" : "absolute bottom-3 left-3 z-20"} w-72 rounded-xl border border-white/15 bg-card/95 text-xs shadow-2xl backdrop-blur`}
+      className={`${pos ? "z-40" : "absolute bottom-3 left-3 z-20"} w-72 rounded-xl border border-border bg-card/95 text-xs shadow-2xl backdrop-blur`}
     >
       <div className="sr-only" aria-live="polite">{announcement}</div>
 
@@ -496,7 +496,7 @@ export function DesktopMicroInspector({
             {node.scale9 && onRegenerateImage ? (
               <div className="space-y-1.5 rounded-lg border border-sky-500/30 bg-sky-500/5 p-2">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="flex items-center gap-1 text-[10px] font-medium text-sky-300">
+                  <span className="flex items-center gap-1 text-[10px] font-medium text-sky-700 dark:text-sky-300">
                     <Sparkles className="size-3" aria-hidden="true" />
                     {generatedAsset
                       ? (generatedAsset.sourceKind === "ai-bitmap" ? "AI 生成贴图" : "矢量生成切图")
@@ -507,7 +507,7 @@ export function DesktopMicroInspector({
                       type="button"
                       disabled={regeneratingImage}
                       onClick={() => setRegenOpen((prev) => !prev)}
-                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-sky-700 hover:bg-sky-500/20 disabled:opacity-50 dark:text-sky-200"
                     >
                       <RotateCcw className={`size-2.5 ${regeneratingImage ? "animate-spin" : ""}`} />
                       {regenOpen ? "收起" : "重生成此图"}

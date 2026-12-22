@@ -8,7 +8,7 @@ import { NodeIO } from "@openfairygui/core/node"
 import { MockLanguageModelV4, simulateReadableStream } from "ai/test"
 import sharp from "sharp"
 
-import { checkForDesktopUpdates, compareSemver } from "../src/desktop/updater"
+import { checkForDesktopUpdates, compareSemver, resolveDesktopAppVersion } from "../src/desktop/updater"
 import type { AgentStreamEvent } from "../src/server/agent-runner"
 import { startMakerHost } from "../src/server/index"
 import {
@@ -541,4 +541,33 @@ test("ExternalCliAgentEngine streams NDJSON output with MCP config and updater c
     fetchImpl: async () => new Response(JSON.stringify({ tag_name: "v0.3.0" }), { status: 200 }),
   })
   assert.equal(current.status, "up-to-date")
+
+  // Dev/unpackaged mode must never leak Electron runtime version (e.g. 45.8.2) as the app version.
+  assert.equal(
+    resolveDesktopAppVersion({
+      isPackaged: false,
+      electronAppVersion: "45.8.2",
+      electronRuntimeVersion: "45.8.2",
+      packageVersion: "0.1.2",
+    }),
+    "0.1.2",
+  )
+  assert.equal(
+    resolveDesktopAppVersion({
+      isPackaged: true,
+      electronAppVersion: "0.2.0",
+      electronRuntimeVersion: "45.8.2",
+      packageVersion: "0.1.2",
+    }),
+    "0.2.0",
+  )
+  assert.equal(
+    resolveDesktopAppVersion({
+      isPackaged: false,
+      electronAppVersion: "45.8.2",
+      electronRuntimeVersion: "45.8.2",
+      packageVersion: "0.0.0",
+    }),
+    "0.0.0",
+  )
 })

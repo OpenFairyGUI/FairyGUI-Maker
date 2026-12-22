@@ -285,6 +285,14 @@ export type DesktopCompareVisualBaselineInput = {
   tolerance?: { maxDifferentPixels?: number; maxMeanAbsoluteError?: number }
 }
 
+export type DesktopThemePreference = "dark" | "light" | "system"
+export type DesktopMenuAction = "undo" | "redo"
+export type DesktopWindowState = {
+  isMaximized: boolean
+  isFullScreen: boolean
+  isFocused: boolean
+}
+
 export type MakerDesktopApi = {
   readonly isDesktop: true
   readonly platform: string
@@ -304,6 +312,13 @@ export type MakerDesktopApi = {
   >
   resolveResourceDiskPath(input: { sessionId: string; packageId: string; resourceId?: string }): Promise<ResolvedResourceDiskPath | null>
   setWindowGuardState(input: { sessionId: string | null; projectName?: string | null; isAiStreaming?: boolean }): Promise<void>
+  setNativeTheme(theme: DesktopThemePreference): Promise<void>
+  getWindowState(): Promise<DesktopWindowState>
+  minimizeWindow(): Promise<void>
+  toggleMaximizeWindow(): Promise<DesktopWindowState>
+  closeWindow(): Promise<void>
+  onWindowStateChange(listener: (state: DesktopWindowState) => void): () => void
+  onMenuAction(listener: (action: DesktopMenuAction) => void): () => void
   listRecentProjects(): Promise<RecentDesktopProject[]>
   removeRecentProject(projectPath: string): Promise<RecentDesktopProject[]>
   createProject(input: CreateDesktopProjectInput): Promise<DesktopProjectSummary>

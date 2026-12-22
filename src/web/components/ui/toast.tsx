@@ -17,17 +17,17 @@ export type ToastItem = {
 const TONE_STYLE: Record<ToastTone, { border: string; iconColor: string; Icon: typeof Info }> = {
   info: {
     border: "border-border/90 bg-popover/95 text-popover-foreground",
-    iconColor: "text-sky-400",
+    iconColor: "text-sky-600 dark:text-sky-400",
     Icon: Info,
   },
   success: {
     border: "border-emerald-500/45 bg-popover/95 text-popover-foreground",
-    iconColor: "text-emerald-400",
+    iconColor: "text-emerald-600 dark:text-emerald-400",
     Icon: CheckCircle2,
   },
   warning: {
     border: "border-amber-500/50 bg-popover/95 text-popover-foreground",
-    iconColor: "text-amber-400",
+    iconColor: "text-amber-600 dark:text-amber-400",
     Icon: TriangleAlert,
   },
   error: {

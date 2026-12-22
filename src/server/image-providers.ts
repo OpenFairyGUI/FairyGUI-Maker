@@ -371,9 +371,13 @@ export async function postProcessGeneratedBitmap(input: {
       }
     }
     appliedScale9Grid = input.scale9
-  } else if (input.scale9 === "none") {
+  } else if (input.scale9 === "none" || input.scale9 === false || input.scale9 === null) {
     appliedScale9Grid = null
-  } else if (input.scale9 === "auto" || (input.scale9 === undefined && (input.category === "panel" || input.category === "button"))) {
+  } else if (
+    input.scale9 === "auto"
+    || input.scale9 === true
+    || (input.scale9 === undefined && (input.category === "panel" || input.category === "button"))
+  ) {
     appliedScale9Grid = suggestedScale9Grid
   }
 

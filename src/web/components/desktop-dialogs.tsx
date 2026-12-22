@@ -12,12 +12,16 @@ import {
   ImagePlus,
   Info,
   KeyRound,
+  Monitor,
+  Moon,
   PackageCheck,
+  Palette,
   Plug,
   RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
+  Sun,
   Terminal,
   Trash2,
   TriangleAlert,
@@ -31,6 +35,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { getDesktopApi } from "@/lib/desktop-bridge"
+import {
+  THEME_PREFS_EVENT,
+  loadThemePreference,
+  saveThemePreference,
+  themePreferenceLabel,
+  type ThemePreference,
+} from "@/lib/theme"
 import {
   AGENT_PROVIDER_PRESETS,
   EXTERNAL_CLI_CATALOG,
@@ -70,13 +81,14 @@ import type { ImageConnectionTestResult } from "../../server/image-providers"
 import type { ProjectUiSpec } from "../../server/project-spec"
 import type { SliceImportApplyResult, SliceImportPreviewResult } from "../../server/slice-import"
 
-function NativeModal({ open, onClose, title, subtitle, children, widthClass = "max-w-2xl" }: {
+function NativeModal({ open, onClose, title, subtitle, children, widthClass = "max-w-2xl", bare = false }: {
   open: boolean
   onClose: () => void
   title: string
   subtitle?: string
   children: React.ReactNode
   widthClass?: string
+  bare?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -118,18 +130,27 @@ function NativeModal({ open, onClose, title, subtitle, children, widthClass = "m
         if (ref.current) ref.current.returnValue = ""
         onClose()
       }}
-      className={`maker-dialog m-auto w-[calc(100vw-2rem)] ${widthClass} rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-xs`}
+      className={`maker-dialog m-auto w-[calc(100vw-2rem)] ${widthClass} overflow-hidden rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-xs`}
     >
-      <div className="flex items-start justify-between gap-4 border-b px-5 py-4">
-        <div className="min-w-0">
-          <h1 id={titleId} className="font-heading text-base font-semibold">{title}</h1>
-          {subtitle ? <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p> : null}
-        </div>
-        <Button type="button" variant="ghost" size="icon" aria-label="关闭弹窗" onClick={() => ref.current?.close()}>
-          <X className="size-4" />
-        </Button>
-      </div>
-      <div className="max-h-[75vh] overflow-y-auto px-5 py-4">{children}</div>
+      {bare ? (
+        <>
+          <h1 id={titleId} className="sr-only">{title}</h1>
+          {children}
+        </>
+      ) : (
+        <>
+          <div className="flex items-start justify-between gap-4 border-b px-5 py-4">
+            <div className="min-w-0">
+              <h1 id={titleId} className="font-heading text-base font-semibold">{title}</h1>
+              {subtitle ? <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p> : null}
+            </div>
+            <Button type="button" variant="ghost" size="icon" aria-label="关闭弹窗" onClick={() => ref.current?.close()}>
+              <X className="size-4" />
+            </Button>
+          </div>
+          <div className="max-h-[75vh] overflow-y-auto px-5 py-4">{children}</div>
+        </>
+      )}
     </dialog>
   )
 }
@@ -355,7 +376,7 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
             {verifyResult ? (
               <div
                 role="status"
-                className={`rounded-md border px-2.5 py-1.5 text-[11px] ${verifyResult.ok && verifyResult.applyTransactionAvailable && verifyResult.textMirrorActive ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-amber-500/40 bg-amber-500/10 text-amber-200"}`}
+                className={`rounded-md border px-2.5 py-1.5 text-[11px] ${verifyResult.ok && verifyResult.applyTransactionAvailable && verifyResult.textMirrorActive ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"}`}
               >
                 {verifyResult.ok ? verifyResult.summary : `MCP 端点自检失败：${verifyResult.error}`}
               </div>
@@ -430,16 +451,16 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                       <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{CATEGORY_LABELS[client.category]}</Badge>
                       {client.detected ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">已检测到</Badge> : null}
                       {isReady ? (
-                        <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">已连接就绪</Badge>
+                        <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">已连接就绪</Badge>
                       ) : needsSync ? (
-                        <Badge variant="outline" className="h-4 border-amber-500/50 bg-amber-500/15 px-1.5 text-[10px] text-amber-300">
+                        <Badge variant="outline" className="h-4 border-amber-500/50 bg-amber-500/15 px-1.5 text-[10px] text-amber-700 dark:text-amber-300">
                           {syncReasonLabel}
                         </Badge>
                       ) : null}
                       {pairedSkill ? (
                         <Badge
                           variant="outline"
-                          className={`h-4 px-1.5 text-[10px] ${pairedSkill.upToDate ? "border-emerald-500/35 text-emerald-300/90" : "text-muted-foreground"}`}
+                          className={`h-4 px-1.5 text-[10px] ${pairedSkill.upToDate ? "border-emerald-500/35 text-emerald-700 dark:text-emerald-300/90" : "text-muted-foreground"}`}
                         >
                           {pairedSkill.upToDate ? "Skill 最新" : pairedSkill.installed ? "Skill 待更新" : "未装 Skill"}
                         </Badge>
@@ -482,7 +503,7 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                     <span className="shrink-0 opacity-80">{client.transportNote}</span>
                   </div>
                   {client.configIssue ? (
-                    <p className="mt-1.5 flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+                    <p className="mt-1.5 flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200">
                       <TriangleAlert className="size-3.5 shrink-0 text-amber-400" aria-hidden="true" />
                       <span>{client.configIssue}</span>
                     </p>
@@ -510,7 +531,7 @@ export function McpConnectDialog({ open, onClose }: { open: boolean; onClose: ()
                       {skill.installed ? (
                         <Badge
                           variant={skill.upToDate ? "secondary" : "outline"}
-                          className={`h-4 px-1.5 text-[10px] ${skill.upToDate ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-amber-500/50 bg-amber-500/15 text-amber-300"}`}
+                          className={`h-4 px-1.5 text-[10px] ${skill.upToDate ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"}`}
                         >
                           {skill.upToDate ? "已安装且最新" : "已安装（可更新）"}
                         </Badge>
@@ -630,7 +651,7 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
     <NativeModal open={open} onClose={onClose} title="快捷导出 .fui 到游戏项目目录" subtitle="仅覆盖本次发布生成的 .fui 与图集文件，绝不清空目标目录，完整保留 Unity .meta 等原生文件。">
       <div className="space-y-4">
         {summary.session.dirty ? (
-          <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden="true" />
             <span>
               {onSaveBeforeExport
@@ -685,7 +706,7 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
           result.ok ? (
             <div role="status" className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-medium text-emerald-300">
+                <span className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
                   <PackageCheck className="size-4" aria-hidden="true" />
                   导出完成：{result.exportedPackages.length} 个包，写入 {result.files.length} 个文件
                 </span>
@@ -863,13 +884,7 @@ export function SliceImportDialog({ open, onClose, summary, initialPackageId, fi
                 <div className="flex min-w-0 items-center gap-2.5">
                   {thumbSrc ? (
                     <div
-                      className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded border border-white/10"
-                      style={{
-                        backgroundImage: "linear-gradient(45deg, #222631 25%, transparent 25%), linear-gradient(-45deg, #222631 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #222631 75%), linear-gradient(-45deg, transparent 75%, #222631 75%)",
-                        backgroundSize: "10px 10px",
-                        backgroundPosition: "0 0, 0 5px, 5px -5px, -5px 0",
-                        backgroundColor: "#171a22",
-                      }}
+                      className="maker-checkerboard flex size-9 shrink-0 items-center justify-center overflow-hidden rounded border border-border"
                     >
                       <img src={thumbSrc} alt={item.name} className="max-h-full max-w-full object-contain" />
                     </div>
@@ -1081,7 +1096,7 @@ export function loadByokPreferences(): ByokPreferences {
   }
 }
 
-export type SettingsTabId = "cloud" | "local" | "cli" | "image-gen" | "plugins" | "about"
+export type SettingsTabId = "cloud" | "local" | "cli" | "image-gen" | "plugins" | "appearance" | "about"
 
 const CLOUD_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category !== "local")
 const LOCAL_PROVIDERS = AGENT_PROVIDER_PRESETS.filter((p) => p.category === "local")
@@ -1134,6 +1149,7 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
   const [savingFigmaPat, setSavingFigmaPat] = useState(false)
   const [pendingUninstallPlugin, setPendingUninstallPlugin] = useState<DesignPluginPublicInfo | null>(null)
   const [uninstallingPlugin, setUninstallingPlugin] = useState(false)
+  const [themePref, setThemePref] = useState<ThemePreference>(loadThemePreference)
 
   const selectedProvider: AgentProviderId = activeTab === "local" ? editingLocalProvider : editingCloudProvider
   const selectedPreset = getAgentProviderPreset(selectedProvider)
@@ -1222,6 +1238,9 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
 
   useEffect(() => {
     if (!open || !desktop) return
+    setThemePref(loadThemePreference())
+    const syncTheme = () => setThemePref(loadThemePreference())
+    window.addEventListener(THEME_PREFS_EVENT, syncTheme)
     const loaded = loadByokPreferences()
     setPrefs(loaded)
     setImagePrefs(loadImageGenPreferences())
@@ -1248,6 +1267,9 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
     void desktop.getMcpClients().then(setMcpClients).catch(() => setMcpClients([]))
     void refreshExternalClis(loaded.cliProfiles)
     void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
+    return () => {
+      window.removeEventListener(THEME_PREFS_EVENT, syncTheme)
+    }
   }, [open, initialTab, desktop])
 
   useEffect(() => {
@@ -1521,961 +1543,1219 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
   const availableCliCount = externalClis.filter((c) => c.available).length
   const probedModelList = discoveredModels[selectedProvider] ?? []
   const quickPickModels = probedModelList.length > 0 ? probedModelList : [...selectedPreset.suggestedModels]
+  const activeEngineTab = tabForPreferences(prefs)
+
+  const activeTabHeader: Record<SettingsTabId, { title: string; subtitle: string }> = {
+    cloud: {
+      title: "云端 API 提供方",
+      subtitle: "各提供方独立保留模型、地址与系统加密密钥，切换引擎不丢失原有配置。",
+    },
+    local: {
+      title: "本地离线模型",
+      subtitle: "连接 Ollama、LM Studio、vLLM 等本机或局域网服务，支持免密钥自动探测可用模型。",
+    },
+    cli: {
+      title: "本机 CLI 引擎",
+      subtitle: "调用本机已安装的外部编码代理 CLI 协作，并自动保持 MCP 端口与 Skill 同步。",
+    },
+    "image-gen": {
+      title: "AI 图像生成",
+      subtitle: "几何底板、按钮与扁平图标默认内置 SVG 免密钥生成；启用后可额外生成位图氛围图与拟物图标。",
+    },
+    plugins: {
+      title: "设计源插件与凭据",
+      subtitle: "管理本地 PSD / Figma 解析插件（子进程隔离运行），以及可选的 Figma 官方链接直连令牌。",
+    },
+    appearance: {
+      title: "外观主题",
+      subtitle: "切换桌面工作台、弹窗与画板背景的深浅色主题，并同步操作系统标题栏与原生菜单外观。",
+    },
+    about: {
+      title: "应用与更新",
+      subtitle: "查看当前桌面端版本、检查在线更新，以及本地密钥加密存储说明。",
+    },
+  }
+
+  const navGroups: Array<{
+    title: string
+    items: Array<{
+      id: SettingsTabId
+      label: string
+      Icon: typeof Cloud
+      badge?: string
+      activeDot?: boolean
+    }>
+  }> = [
+    {
+      title: "AI 对话引擎",
+      items: [
+        { id: "cloud", label: "云端 API", Icon: Cloud, badge: String(CLOUD_PROVIDERS.length), activeDot: activeEngineTab === "cloud" },
+        { id: "local", label: "本地模型", Icon: Cpu, badge: String(LOCAL_PROVIDERS.length), activeDot: activeEngineTab === "local" },
+        { id: "cli", label: "本机 CLI", Icon: Terminal, badge: `${availableCliCount}/${EXTERNAL_CLI_CATALOG.length}`, activeDot: activeEngineTab === "cli" },
+      ],
+    },
+    {
+      title: "创作与扩展",
+      items: [
+        { id: "image-gen", label: "图像生成", Icon: ImagePlus, badge: imagePrefs.enabled ? "已开" : "未开", activeDot: imagePrefs.enabled },
+        { id: "plugins", label: "设计源插件", Icon: Plug, badge: String(designPlugins.length) },
+      ],
+    },
+    {
+      title: "通用偏好",
+      items: [
+        { id: "appearance", label: "外观主题", Icon: Palette, badge: themePreferenceLabel(themePref) },
+        { id: "about", label: "应用与更新", Icon: Info, badge: appVersion ? `v${appVersion}` : undefined },
+      ],
+    },
+  ]
+
+  const currentTabMeta = activeTabHeader[activeTab]
 
   return (
     <NativeModal
       open={open}
       onClose={onClose}
-      title="AI 模型与 Agent 设置"
-      subtitle="云端 API、本地离线模型与本机 CLI 分页独立管理，每个提供方独立保留配置，扩展更多模型也不拥挤。"
-      widthClass="max-w-3xl"
+      title="桌面端设置"
+      widthClass="max-w-5xl"
+      bare
     >
-      <div className="space-y-3.5">
-        {/* Current Active Engine Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className={`size-2 shrink-0 rounded-full ${activeEngineSummary.ready ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
-            <span className="text-muted-foreground">当前对话生效引擎：</span>
-            <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">{activeEngineSummary.categoryLabel}</Badge>
-            <span className="truncate font-medium text-foreground">{activeEngineSummary.detail}</span>
+      <div className="flex h-[min(84vh,720px)] max-h-[88vh] flex-col overflow-hidden md:flex-row">
+        {/* Left Grouped Settings Navigation Sidebar */}
+        <aside className="flex shrink-0 flex-col border-b bg-sidebar/95 md:w-56 md:border-r md:border-b-0">
+          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+            <div>
+              <p className="font-heading text-sm font-semibold tracking-tight text-foreground">设置</p>
+              <p className="text-[11px] text-muted-foreground">FairyGUI Maker</p>
+            </div>
+            <Button type="button" variant="ghost" size="icon" className="size-7 md:hidden" aria-label="关闭弹窗" onClick={onClose}>
+              <X className="size-4" />
+            </Button>
           </div>
-          {!activeEngineSummary.ready ? (
-            <span className="text-[11px] text-amber-300">尚未就绪（请补充密钥或检查命令）</span>
-          ) : (
-            <span className="text-[11px] text-emerald-400">已就绪</span>
-          )}
-        </div>
 
-        {/* 6-Category Navigation Tabs */}
-        <div role="tablist" aria-label="设置分类" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/25 p-1 sm:grid-cols-6">
-          {([
-            { id: "cloud", label: "云端 API", count: CLOUD_PROVIDERS.length, Icon: Cloud },
-            { id: "local", label: "本地模型", count: LOCAL_PROVIDERS.length, Icon: Cpu },
-            { id: "cli", label: "本机 CLI", count: EXTERNAL_CLI_CATALOG.length, Icon: Terminal },
-            { id: "image-gen", label: "图像生成", count: imagePrefs.enabled ? 1 : 0, Icon: ImagePlus },
-            { id: "plugins", label: "设计源插件", count: designPlugins.length, Icon: Plug },
-            { id: "about", label: "应用与更新", count: null, Icon: Info },
-          ] as const).map(({ id, label, count, Icon }) => {
-            const selected = activeTab === id
-            return (
-              <button
-                key={id}
-                role="tab"
-                type="button"
-                aria-selected={selected}
-                onClick={() => setActiveTab(id)}
-                className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${selected ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
-              >
-                <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>{label}</span>
-                {count !== null ? <span className="text-[10px] opacity-65">({count})</span> : null}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Tab 1 & 2: Cloud BYOK / Local Models (Master-Detail Layout) */}
-        {(activeTab === "cloud" || activeTab === "local") ? (
-          <div className="grid gap-3 md:grid-cols-[215px_minmax(0,1fr)]">
-            {/* Left Provider List */}
-            <div className="flex flex-col rounded-lg border bg-muted/15 p-2">
-              {activeTab === "cloud" ? (
-                <div className="relative mb-2">
-                  <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <input
-                    value={cloudQuery}
-                    onChange={(event) => setCloudQuery(event.target.value)}
-                    placeholder="筛选云端提供方…"
-                    aria-label="筛选云端提供方"
-                    className="h-7 w-full rounded-md border bg-background pr-2 pl-7 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  />
-                </div>
-              ) : (
-                <div className="mb-2 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
-                  <span>离线 / 局域网运行时</span>
-                  <Badge variant="outline" className="h-4 px-1 text-[9px]">免密钥</Badge>
-                </div>
-              )}
-
-              <div className="max-h-[310px] space-y-1 overflow-y-auto pr-0.5">
-                {(activeTab === "cloud" ? filteredCloudProviders : LOCAL_PROVIDERS).map((item) => {
-                  const isSelected = selectedProvider === item.id
-                  const isActive = prefs.engine === "builtin-api" && prefs.provider === item.id
-                  const hasKey = Boolean(savedKeys[item.id])
-                  const savedProfile = prefs.providerProfiles[item.id]
-                  const subtitle = activeTab === "local"
-                    ? (savedProfile?.baseUrl || item.defaultBaseUrl || "自定义地址").replace(/^https?:\/\//, "")
-                    : (item.category === "official" ? "官方原生 SDK" : (item.id === "openai-compatible" ? "兼容接口" : "云端 API"))
+          <nav
+            role="tablist"
+            aria-label="设置分类"
+            aria-orientation="vertical"
+            className="flex gap-2 overflow-x-auto px-3 pb-3 md:min-h-0 md:flex-1 md:flex-col md:gap-4 md:overflow-x-visible md:overflow-y-auto md:px-2.5 md:pb-3"
+          >
+            {navGroups.map((group) => (
+              <div key={group.title} className="flex shrink-0 items-center gap-1 md:block md:space-y-1">
+                <p className="hidden px-2.5 pb-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground/80 uppercase md:block">
+                  {group.title}
+                </p>
+                {group.items.map(({ id, label, Icon, badge, activeDot }) => {
+                  const selected = activeTab === id
                   return (
                     <button
-                      key={item.id}
+                      key={id}
+                      role="tab"
                       type="button"
-                      onClick={() => {
-                        if (activeTab === "local") setEditingLocalProvider(item.id)
-                        else setEditingCloudProvider(item.id)
-                      }}
-                      className={`w-full rounded-md border px-2.5 py-2 text-left transition-colors ${isSelected ? "border-primary bg-primary/10 text-foreground" : "border-transparent hover:bg-accent/70 text-muted-foreground hover:text-foreground"}`}
+                      aria-selected={selected}
+                      onClick={() => setActiveTab(id)}
+                      className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors md:w-full ${
+                        selected
+                          ? "bg-accent text-accent-foreground shadow-xs"
+                          : "text-muted-foreground hover:bg-accent/55 hover:text-foreground"
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="truncate text-xs font-medium">{item.shortName}</span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {isActive ? (
-                            <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-medium text-emerald-300">使用中</span>
-                          ) : null}
-                          {activeTab === "cloud" ? (
-                            <span
-                              title={hasKey ? "已保存 API Key" : (item.requiresApiKey ? "未配置 API Key" : "可选密钥")}
-                              className={`size-1.5 rounded-full ${hasKey ? "bg-emerald-500" : "bg-muted-foreground/35"}`}
-                              aria-hidden="true"
-                            />
-                          ) : null}
-                        </div>
-                      </div>
-                      <p className="mt-0.5 truncate font-mono text-[10px] opacity-70">{subtitle}</p>
+                      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{label}</span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                        {activeDot ? (
+                          <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                        ) : null}
+                        {badge ? (
+                          <span className="rounded bg-muted/80 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                            {badge}
+                          </span>
+                        ) : null}
+                      </span>
                     </button>
                   )
                 })}
               </div>
-            </div>
+            ))}
+          </nav>
 
-            {/* Right Provider Detail Form */}
-            <div className="space-y-3 rounded-lg border bg-card/50 p-3.5">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-2.5">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h2 className="text-sm font-semibold">{selectedPreset.name}</h2>
-                    <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
-                      {selectedPreset.visionTransport === "native" ? "原生视觉" : "桥接视觉"}
-                    </Badge>
-                    {!selectedPreset.requiresApiKey ? (
-                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">免 API Key</Badge>
-                    ) : null}
-                    {isViewingActiveTarget ? (
-                      <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">当前生效</Badge>
-                    ) : null}
-                  </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">{selectedPreset.note}</p>
-                </div>
+          {/* Compact Active Chat Engine Status Card */}
+          <div className="hidden border-t p-3 md:block">
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeEngineTab)}
+              title="点击跳转到当前生效的对话引擎配置"
+              className="w-full rounded-lg border bg-card/85 p-2.5 text-left transition-colors hover:border-foreground/25 hover:bg-accent/40"
+            >
+              <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+                  <span className={`size-1.5 shrink-0 rounded-full ${activeEngineSummary.ready ? "bg-emerald-500" : "bg-amber-400"}`} aria-hidden="true" />
+                  当前对话引擎
+                </span>
+                <span className={activeEngineSummary.ready ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-300"}>
+                  {activeEngineSummary.ready ? "已就绪" : "待配置"}
+                </span>
               </div>
+              <p className="mt-1 truncate text-xs font-medium text-foreground">{activeEngineSummary.detail}</p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">{activeEngineSummary.categoryLabel}</p>
+            </button>
+          </div>
+        </aside>
 
-              {activeTab === "local" ? (
-                <>
-                  {/* Local Model Primary Flow: Base URL + Discover Models + Model ID */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground" htmlFor="local-base-url">
-                      服务地址 (Base URL)
-                    </label>
-                    <div className="flex gap-2">
+        {/* Right Detail Pane: Sticky Header + Spacious Scroll Body + Sticky Footer */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b px-6 py-4">
+            <div className="min-w-0">
+              <h2 className="font-heading text-base font-semibold text-foreground">{currentTabMeta.title}</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{currentTabMeta.subtitle}</p>
+            </div>
+            <Button type="button" variant="ghost" size="icon" className="hidden size-8 shrink-0 md:inline-flex" aria-label="关闭弹窗" onClick={onClose}>
+              <X className="size-4" />
+            </Button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {/* Tab 1 & 2: Cloud BYOK / Local Models (Master-Detail Layout) */}
+            {(activeTab === "cloud" || activeTab === "local") ? (
+              <div className="grid gap-4 lg:grid-cols-[224px_minmax(0,1fr)]">
+                {/* Left Provider List */}
+                <div className="flex flex-col rounded-xl border bg-muted/20 p-2.5">
+                  {activeTab === "cloud" ? (
+                    <div className="relative mb-2.5">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                       <input
-                        id="local-base-url"
-                        value={currentForm.baseUrl}
-                        onChange={(event) => updateProviderForm(selectedProvider, { baseUrl: event.target.value })}
-                        placeholder={selectedPreset.baseUrlPlaceholder}
-                        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs"
+                        value={cloudQuery}
+                        onChange={(event) => setCloudQuery(event.target.value)}
+                        placeholder="筛选云端提供方…"
+                        aria-label="筛选云端提供方"
+                        className="h-8 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       />
-                      <Button type="button" variant="outline" className="h-9 shrink-0 px-2.5 text-xs" disabled={probingModels} onClick={() => void probeModels()}>
-                        <RefreshCw className={`size-3.5 ${probingModels ? "animate-spin" : ""}`} />
-                        {probingModels ? "探测中…" : "探测模型"}
-                      </Button>
                     </div>
-                    {probeError ? <p role="alert" className="text-[11px] text-amber-300">{probeError}</p> : null}
+                  ) : (
+                    <div className="mb-2.5 flex items-center justify-between px-1.5 text-[11px] text-muted-foreground">
+                      <span>离线 / 局域网运行时</span>
+                      <Badge variant="outline" className="h-4 px-1.5 text-[9px]">免密钥</Badge>
+                    </div>
+                  )}
+
+                  <div className="max-h-[430px] space-y-1 overflow-y-auto pr-0.5">
+                    {(activeTab === "cloud" ? filteredCloudProviders : LOCAL_PROVIDERS).map((item) => {
+                      const isSelected = selectedProvider === item.id
+                      const isActive = prefs.engine === "builtin-api" && prefs.provider === item.id
+                      const hasKey = Boolean(savedKeys[item.id])
+                      const savedProfile = prefs.providerProfiles[item.id]
+                      const subtitle = activeTab === "local"
+                        ? (savedProfile?.baseUrl || item.defaultBaseUrl || "自定义地址").replace(/^https?:\/\//, "")
+                        : (item.category === "official" ? "官方原生 SDK" : (item.id === "openai-compatible" ? "兼容接口" : "云端 API"))
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (activeTab === "local") setEditingLocalProvider(item.id)
+                            else setEditingCloudProvider(item.id)
+                          }}
+                          className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${isSelected ? "border-primary bg-primary/10 text-foreground shadow-2xs" : "border-transparent text-muted-foreground hover:bg-accent/70 hover:text-foreground"}`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="truncate text-xs font-medium">{item.shortName}</span>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {isActive ? (
+                                <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-medium text-emerald-700 dark:text-emerald-300">使用中</span>
+                              ) : null}
+                              {activeTab === "cloud" ? (
+                                <span
+                                  title={hasKey ? "已保存 API Key" : (item.requiresApiKey ? "未配置 API Key" : "可选密钥")}
+                                  className={`size-1.5 rounded-full ${hasKey ? "bg-emerald-500" : "bg-muted-foreground/35"}`}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </div>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[10px] opacity-70">{subtitle}</p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Provider Detail Form */}
+                <div className="space-y-4 rounded-xl border bg-background/50 p-5">
+                  <div className="border-b pb-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold text-foreground">{selectedPreset.name}</h3>
+                      <Badge variant="outline" className="h-5 px-2 text-[10px]">
+                        {selectedPreset.visionTransport === "native" ? "原生视觉" : "桥接视觉"}
+                      </Badge>
+                      {!selectedPreset.requiresApiKey ? (
+                        <Badge variant="secondary" className="h-5 px-2 text-[10px]">免 API Key</Badge>
+                      ) : null}
+                      {isViewingActiveTarget ? (
+                        <Badge variant="secondary" className="h-5 border-emerald-500/40 bg-emerald-500/15 px-2 text-[10px] text-emerald-700 dark:text-emerald-300">当前生效</Badge>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{selectedPreset.note}</p>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground" htmlFor="local-model-id">
-                      模型 ID
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        id="local-model-id"
-                        value={currentForm.model}
-                        onChange={(event) => updateProviderForm(selectedProvider, { model: event.target.value })}
-                        placeholder={selectedPreset.modelPlaceholder}
-                        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs"
-                      />
-                      <Button type="button" variant="outline" className="h-9 shrink-0 px-2.5 text-xs" disabled={testingConn} onClick={() => void testConnection()}>
-                        {testingConn ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
-                        {testingConn ? "测试中…" : "测试连接"}
-                      </Button>
-                    </div>
-                  </div>
+                  {activeTab === "local" ? (
+                    <div className="space-y-4">
+                      {/* Local Model Primary Flow: Base URL + Discover Models + Model ID */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-foreground/85" htmlFor="local-base-url">
+                          服务地址 (Base URL)
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="local-base-url"
+                            value={currentForm.baseUrl}
+                            onChange={(event) => updateProviderForm(selectedProvider, { baseUrl: event.target.value })}
+                            placeholder={selectedPreset.baseUrlPlaceholder}
+                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <Button type="button" variant="outline" className="h-9 shrink-0 px-3 text-xs" disabled={probingModels} onClick={() => void probeModels()}>
+                            <RefreshCw className={`size-3.5 ${probingModels ? "animate-spin" : ""}`} />
+                            {probingModels ? "探测中…" : "探测模型"}
+                          </Button>
+                        </div>
+                        {probeError ? <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{probeError}</p> : null}
+                      </div>
 
-                  {quickPickModels.length > 0 ? (
-                    <div className="space-y-1">
-                      <span className="text-[11px] text-muted-foreground">
-                        {probedModelList.length > 0 ? `已探测到 ${probedModelList.length} 个本机模型（点击选用）：` : "常用模型快捷选择："}
-                      </span>
-                      <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto text-[11px]">
-                        {quickPickModels.map((modelName) => (
-                          <button
-                            key={modelName}
-                            type="button"
-                            onClick={() => updateProviderForm(selectedProvider, { model: modelName })}
-                            className={`rounded border px-2 py-0.5 font-mono transition-colors ${currentForm.model === modelName ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-                          >
-                            {modelName}
-                          </button>
-                        ))}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-foreground/85" htmlFor="local-model-id">
+                          模型 ID
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="local-model-id"
+                            value={currentForm.model}
+                            onChange={(event) => updateProviderForm(selectedProvider, { model: event.target.value })}
+                            placeholder={selectedPreset.modelPlaceholder}
+                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <Button type="button" variant="outline" className="h-9 shrink-0 px-3 text-xs" disabled={testingConn} onClick={() => void testConnection()}>
+                            {testingConn ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
+                            {testingConn ? "测试中…" : "测试连接"}
+                          </Button>
+                        </div>
+                      </div>
+
+                      {quickPickModels.length > 0 ? (
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] text-muted-foreground">
+                            {probedModelList.length > 0 ? `已探测到 ${probedModelList.length} 个本机模型（点击选用）：` : "常用模型快捷选择："}
+                          </span>
+                          <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto text-[11px]">
+                            {quickPickModels.map((modelName) => (
+                              <button
+                                key={modelName}
+                                type="button"
+                                onClick={() => updateProviderForm(selectedProvider, { model: modelName })}
+                                className={`rounded-md border px-2 py-0.5 font-mono transition-colors ${currentForm.model === modelName ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+                              >
+                                {modelName}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={currentForm.visionEnabled}
+                            onChange={(event) => updateProviderForm(selectedProvider, { visionEnabled: event.target.checked })}
+                          />
+                          <span>启用画布视觉自检（仅视觉多模态模型如 Qwen-VL / Llama-Vision 开启）</span>
+                        </label>
+
+                        <details className="border-t pt-2.5 text-xs">
+                          <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">
+                            可选访问令牌（大多数本机服务无需填写{hasSavedKey ? " · 已保存" : ""}）
+                          </summary>
+                          <div className="mt-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[11px] text-muted-foreground" htmlFor="local-optional-key">Bearer Token</label>
+                              {hasSavedKey ? (
+                                <button type="button" onClick={() => void clearKey()} className="text-[11px] text-muted-foreground underline hover:text-destructive">清除已存令牌</button>
+                              ) : null}
+                            </div>
+                            <input
+                              id="local-optional-key"
+                              type="password"
+                              value={apiKeyDraft}
+                              onChange={(event) => setApiKeyDraft(event.target.value)}
+                              placeholder={hasSavedKey ? "留空则保留已保存令牌" : "留空即可；若服务启用了 --api-key 请填写"}
+                              className="h-8 w-full rounded-md border bg-background px-2.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            />
+                          </div>
+                        </details>
                       </div>
                     </div>
-                  ) : null}
+                  ) : (
+                    <div className="space-y-4">
+                      {/* Cloud BYOK Form */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-medium text-foreground/85" htmlFor="byok-api-key">
+                            API Key {!selectedPreset.requiresApiKey ? "（内网免鉴权可留空）" : ""}
+                          </label>
+                          {hasSavedKey ? (
+                            <div className="flex items-center gap-2 text-[11px] text-emerald-700 dark:text-emerald-400">
+                              <KeyRound className="size-3.5" aria-hidden="true" />已加密保存
+                              <button type="button" onClick={() => void clearKey()} className="text-muted-foreground underline hover:text-destructive">清除</button>
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            id="byok-api-key"
+                            type="password"
+                            value={apiKeyDraft}
+                            onChange={(event) => setApiKeyDraft(event.target.value)}
+                            placeholder={
+                              hasSavedKey
+                                ? "留空保留已保存的加密密钥，输入新值可覆盖"
+                                : selectedPreset.requiresApiKey
+                                  ? "输入 API Key（经系统 safeStorage 加密保存）"
+                                  : "输入 API Key，或免鉴权网关留空"
+                            }
+                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <Button type="button" variant="outline" className="h-9 shrink-0 px-3 text-xs" disabled={testingConn} onClick={() => void testConnection()}>
+                            {testingConn ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
+                            {testingConn ? "测试中…" : "测试连接"}
+                          </Button>
+                        </div>
+                      </div>
 
-                  <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={currentForm.visionEnabled}
-                      onChange={(event) => updateProviderForm(selectedProvider, { visionEnabled: event.target.checked })}
-                    />
-                    <span>启用画布视觉自检（仅视觉多模态模型如 Qwen-VL / Llama-Vision 开启）</span>
-                  </label>
-
-                  {/* Optional Access Token tucked neatly out of the way */}
-                  <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
-                    <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">
-                      可选访问令牌（大多数本机服务无需填写{hasSavedKey ? " · 已保存" : ""}）
-                    </summary>
-                    <div className="mt-2 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-[11px] text-muted-foreground" htmlFor="local-optional-key">Bearer Token</label>
-                        {hasSavedKey ? (
-                          <button type="button" onClick={() => void clearKey()} className="text-[11px] text-muted-foreground underline hover:text-destructive">清除已存令牌</button>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-foreground/85" htmlFor="cloud-model-id">模型 ID</label>
+                        <input
+                          id="cloud-model-id"
+                          value={currentForm.model}
+                          onChange={(event) => updateProviderForm(selectedProvider, { model: event.target.value })}
+                          placeholder={selectedPreset.modelPlaceholder}
+                          className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        {quickPickModels.length > 0 ? (
+                          <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto pt-1 text-[11px]">
+                            <span className="text-muted-foreground">{probedModelList.length > 0 ? "已探测：" : "推荐模型："}</span>
+                            {quickPickModels.map((modelName) => (
+                              <button
+                                key={modelName}
+                                type="button"
+                                onClick={() => updateProviderForm(selectedProvider, { model: modelName })}
+                                className={`rounded-md border px-2 py-0.5 font-mono transition-colors ${currentForm.model === modelName ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+                              >
+                                {modelName}
+                              </button>
+                            ))}
+                          </div>
                         ) : null}
                       </div>
-                      <input
-                        id="local-optional-key"
-                        type="password"
-                        value={apiKeyDraft}
-                        onChange={(event) => setApiKeyDraft(event.target.value)}
-                        placeholder={hasSavedKey ? "留空则保留已保存令牌" : "留空即可；若服务启用了 --api-key 请填写"}
-                        className="h-8 w-full rounded-md border bg-background px-2.5 text-xs"
-                      />
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-foreground/85" htmlFor="cloud-base-url">
+                          Base URL {selectedPreset.category === "official" ? "（可选中转）" : selectedPreset.id === "openai-compatible" ? "（必填）" : "（可覆盖）"}
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="cloud-base-url"
+                            value={currentForm.baseUrl}
+                            onChange={(event) => updateProviderForm(selectedProvider, { baseUrl: event.target.value })}
+                            placeholder={selectedPreset.baseUrlPlaceholder}
+                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          {selectedPreset.sdk === "openai-compatible" ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-9 shrink-0 px-3 text-xs"
+                              title="从网关 GET /models 探测模型列表"
+                              disabled={probingModels}
+                              onClick={() => void probeModels()}
+                            >
+                              <RefreshCw className={`size-3.5 ${probingModels ? "animate-spin" : ""}`} />
+                              探测模型
+                            </Button>
+                          ) : null}
+                        </div>
+                        {probeError ? <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{probeError}</p> : null}
+                      </div>
+
+                      <div className="rounded-lg border bg-muted/20 p-3.5">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={currentForm.visionEnabled}
+                            onChange={(event) => updateProviderForm(selectedProvider, { visionEnabled: event.target.checked })}
+                          />
+                          <span>
+                            启用画布视觉自检（{selectedPreset.visionTransport === "native" ? "原生多模态工具结果" : "视觉消息桥接模式"}；纯文本模型可关闭）
+                          </span>
+                        </label>
+                      </div>
                     </div>
-                  </details>
-                </>
-              ) : (
-                <>
-                  {/* Cloud BYOK Form */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-medium text-muted-foreground" htmlFor="byok-api-key">
-                        API Key {!selectedPreset.requiresApiKey ? "（内网免鉴权可留空）" : ""}
+                  )}
+
+                  {testResult ? (
+                    <div
+                      role="status"
+                      className={`rounded-lg border px-3 py-2 text-xs ${testResult.ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
+                    >
+                      {testResult.ok
+                        ? `连接成功（${testResult.latencyMs}ms）：${testResult.replyPreview}`
+                        : `连接失败：${testResult.error}`}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : activeTab === "cli" ? (
+              /* Tab 3: Local CLI Agents (Master-Detail Layout) */
+              <div className="grid gap-4 lg:grid-cols-[224px_minmax(0,1fr)]">
+                <div className="flex flex-col rounded-xl border bg-muted/20 p-2.5">
+                  <div className="mb-2.5 flex items-center justify-between px-1.5 text-[11px] text-muted-foreground">
+                    <span>已就绪 {availableCliCount}/{EXTERNAL_CLI_CATALOG.length}</span>
+                    <button
+                      type="button"
+                      disabled={detectingClis}
+                      onClick={() => void refreshExternalClis()}
+                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    >
+                      <RefreshCw className={`size-3 ${detectingClis ? "animate-spin" : ""}`} />重检
+                    </button>
+                  </div>
+                  <div className="max-h-[430px] space-y-1 overflow-y-auto pr-0.5">
+                    {EXTERNAL_CLI_CATALOG.map((cli) => {
+                      const info = externalClis.find((c) => c.id === cli.id)
+                      const isSelected = editingCliId === cli.id
+                      const isActive = prefs.engine === cli.id
+                      return (
+                        <button
+                          key={cli.id}
+                          type="button"
+                          onClick={() => setEditingCliId(cli.id)}
+                          className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${isSelected ? "border-primary bg-primary/10 text-foreground shadow-2xs" : "border-transparent text-muted-foreground hover:bg-accent/70 hover:text-foreground"}`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="flex items-center gap-1.5 truncate text-xs font-medium">
+                              <Terminal className="size-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{cli.shortName}</span>
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {isActive ? (
+                                <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-medium text-emerald-700 dark:text-emerald-300">使用中</span>
+                              ) : null}
+                              <span className={`size-1.5 rounded-full ${info?.available ? "bg-emerald-500" : "bg-muted-foreground/35"}`} aria-hidden="true" />
+                            </div>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[10px] opacity-70">
+                            {detectingClis && !info
+                              ? "检测中…"
+                              : info?.available
+                                ? (info.version?.slice(0, 22) || info.command)
+                                : `未检测到 ${cli.defaultCommand}`}
+                          </p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-4 rounded-xl border bg-background/50 p-5">
+                  <div className="space-y-1.5 border-b pb-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold">{selectedCliMeta.name}</h3>
+                        {isViewingActiveTarget ? (
+                          <Badge variant="secondary" className="h-5 border-emerald-500/40 bg-emerald-500/15 px-2 text-[10px] text-emerald-700 dark:text-emerald-300">当前生效</Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="h-5 px-2 text-[10px]">
+                          {selectedCliMeta.supportsDynamicMcp ? "动态注入 MCP" : "复用外部 MCP 配置"}
+                        </Badge>
+                        {selectedCliMeta.supportsResume ? (
+                          <Badge variant="outline" className="h-5 px-2 text-[10px]">多轮续接</Badge>
+                        ) : null}
+                      </div>
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">{selectedCliMeta.note}</p>
+                  </div>
+
+                  <div className={`rounded-lg border px-3.5 py-2.5 text-xs ${selectedCliStatus?.available ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200"}`}>
+                    {selectedCliStatus?.available ? (
+                      <p className="truncate font-mono text-[11px]">
+                        已就绪：{selectedCliStatus.resolvedCommand ?? selectedCliStatus.command}
+                        {selectedCliStatus.version ? ` (${selectedCliStatus.version})` : ""}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] leading-relaxed">
+                        当前 PATH 中未检测到 `{selectedCliStatus?.command ?? selectedCliMeta.defaultCommand}`，请先安装对应 CLI 或在下方指定可执行路径。
+                      </p>
+                    )}
+                  </div>
+
+                  {!selectedCliMeta.supportsDynamicMcp && selectedCliMeta.linkedMcpClientId ? (() => {
+                    const linkedId = selectedCliMeta.linkedMcpClientId as McpClientId
+                    const mcpReady = Boolean(linkedMcpStatus?.configured && linkedMcpStatus.endpointMatches && linkedMcpStatus.tokenMatches && linkedMcpStatus.configMatches)
+                    return (
+                      <div className={`rounded-lg border px-3.5 py-3 text-xs ${mcpReady ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium">
+                              {mcpReady
+                                ? `关联 MCP 配置已同步（${linkedMcpStatus?.name ?? linkedId}）`
+                                : !linkedMcpStatus?.configured
+                                  ? `尚未写入 ${linkedMcpStatus?.name ?? linkedId} MCP 配置`
+                                  : !linkedMcpStatus.endpointMatches
+                                    ? "关联 MCP 端口已变动，需同步"
+                                    : !linkedMcpStatus.tokenMatches
+                                      ? "关联 MCP 令牌已变动，需同步"
+                                      : "关联 MCP 工具规则已更新，需同步"}
+                            </p>
+                            <p className="mt-1 text-[11px] opacity-85">
+                              {linkedMcpStatus?.configIssue
+                                ?? (mcpReady
+                                  ? "发送对话前若端口、令牌或工具配置有变动也会自动同步。"
+                                  : "点击右侧即可一键写入 MCP 配置并同步 Skill（发起对话时也会自动补齐）。")}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={mcpReady ? "outline" : "default"}
+                            className="h-8 shrink-0 px-3 text-xs"
+                            disabled={syncingLinkedMcp}
+                            onClick={() => void syncLinkedMcp(linkedId)}
+                          >
+                            <RefreshCw className={`size-3.5 ${syncingLinkedMcp ? "animate-spin" : ""}`} />
+                            {syncingLinkedMcp ? "同步中…" : mcpReady ? "重新同步" : "一键写入 MCP + Skill"}
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })() : null}
+
+                  <div className="space-y-4">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium text-foreground/85">可选模型覆盖（--model）</span>
+                      <input
+                        value={selectedCliProfile.model}
+                        onChange={(event) => updateCliProfile(editingCliId, { model: event.target.value })}
+                        placeholder={selectedCliMeta.modelPlaceholder}
+                        className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium text-foreground/85">自定义可执行路径（可选）</span>
+                      <input
+                        value={selectedCliProfile.command}
+                        onChange={(event) => updateCliProfile(editingCliId, { command: event.target.value })}
+                        placeholder={`留空自动查找 ${selectedCliMeta.commands.join(" / ")}`}
+                        className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            ) : activeTab === "image-gen" ? (() => {
+              const activeImgPreset = getImageGenProviderPreset(imagePrefs.provider)
+              const activeImgProfile = resolveImageGenProfile(imagePrefs, imagePrefs.provider)
+              const linkedChatProvider = activeImgProfile.reuseFromChatProvider ?? activeImgPreset.linkedChatProviders[0]
+              const linkedChatHasKey = linkedChatProvider ? Boolean(savedKeys[linkedChatProvider]) : false
+              const hasDedicatedKey = Boolean(savedImageKeys[imagePrefs.provider])
+              return (
+                <div className="space-y-5 text-xs">
+                  {/* Section 1: Master Switch + Provider Cards */}
+                  <section className="space-y-3 rounded-xl border bg-background/50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground">AI 位图素材生成</h3>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          适用于 Banner、角色氛围图与拟物道具图标；基础几何底板仍走零成本内置 SVG。
+                        </p>
+                      </div>
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-1.5 text-xs font-medium shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={imagePrefs.enabled}
+                          onChange={(event) => setImagePrefs((prev) => ({ ...prev, enabled: event.target.checked }))}
+                        />
+                        <span>{imagePrefs.enabled ? "已启用" : "未启用"}</span>
                       </label>
-                      {hasSavedKey ? (
-                        <div className="flex items-center gap-2 text-[11px] text-emerald-400">
-                          <KeyRound className="size-3.5" aria-hidden="true" />已加密保存
-                          <button type="button" onClick={() => void clearKey()} className="text-muted-foreground underline hover:text-destructive">清除</button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      {IMAGE_GEN_PROVIDER_PRESETS.map((preset) => {
+                        const selected = imagePrefs.provider === preset.id
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setImagePrefs((prev) => ({ ...prev, provider: preset.id }))
+                              setImageApiKeyDraft("")
+                              setImageTestResult(null)
+                            }}
+                            className={`rounded-xl border p-3 text-left transition ${
+                              selected
+                                ? "border-primary bg-primary/8 text-foreground ring-1 ring-primary/30"
+                                : "border-border bg-card/70 text-muted-foreground hover:border-foreground/25 hover:bg-accent/40"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-semibold text-foreground">{preset.name}</span>
+                              {preset.supportsNativeTransparency ? (
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[9px] text-emerald-700 dark:text-emerald-300">原生透明</Badge>
+                              ) : null}
+                            </div>
+                            <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{preset.note}</p>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Section 2: Model, Endpoint & Credentials */}
+                  <section className="space-y-4 rounded-xl border bg-background/50 p-4">
+                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">模型与鉴权</h3>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-foreground/85">图像模型 ID</span>
+                        <input
+                          value={activeImgProfile.model}
+                          onChange={(event) => updateImageProfile(imagePrefs.provider, { model: event.target.value })}
+                          placeholder={activeImgPreset.modelPlaceholder}
+                          className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {activeImgPreset.suggestedModels.map((candidate) => (
+                            <button
+                              key={candidate}
+                              type="button"
+                              onClick={() => updateImageProfile(imagePrefs.provider, { model: candidate })}
+                              className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                                activeImgProfile.model === candidate
+                                  ? "border-primary bg-primary/15 text-foreground"
+                                  : "bg-muted/40 text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {candidate}
+                            </button>
+                          ))}
+                        </div>
+                      </label>
+
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-foreground/85">
+                          Base URL {imagePrefs.provider === "openai-compatible" ? "（必填）" : "（可选中转）"}
+                        </span>
+                        <input
+                          value={activeImgProfile.baseUrl}
+                          onChange={(event) => updateImageProfile(imagePrefs.provider, { baseUrl: event.target.value })}
+                          placeholder={activeImgPreset.baseUrlPlaceholder}
+                          className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                          <input
+                            type="checkbox"
+                            checked={activeImgProfile.reuseChatApiKey}
+                            onChange={(event) => updateImageProfile(imagePrefs.provider, { reuseChatApiKey: event.target.checked })}
+                          />
+                          <span>沿用对话模型 API Key（免重复配置）</span>
+                        </label>
+                        {activeImgProfile.reuseChatApiKey && activeImgPreset.linkedChatProviders.length > 0 ? (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label="选择沿用的对话模型密钥来源"
+                              value={linkedChatProvider ?? ""}
+                              onChange={(event) => updateImageProfile(imagePrefs.provider, { reuseFromChatProvider: event.target.value as AgentProviderId })}
+                              className="h-7 rounded-md border bg-background px-2 text-[11px]"
+                            >
+                              {activeImgPreset.linkedChatProviders.map((cid) => (
+                                <option key={cid} value={cid}>
+                                  {getAgentProviderPreset(cid).name} {savedKeys[cid] ? "（已存密钥）" : "（未配置）"}
+                                </option>
+                              ))}
+                            </select>
+                            <Badge variant={linkedChatHasKey ? "secondary" : "outline"} className="text-[10px]">
+                              {linkedChatHasKey ? "可复用" : "未存密钥"}
+                            </Badge>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {!activeImgProfile.reuseChatApiKey ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <input
+                            type="password"
+                            value={imageApiKeyDraft}
+                            onChange={(event) => setImageApiKeyDraft(event.target.value)}
+                            placeholder={hasDedicatedKey ? "已加密保存独立密钥（留空保持不变，输入新值可覆盖）" : "输入生图专用 API Key（经 OS 安全存储加密）"}
+                            className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2.5 font-mono text-xs"
+                          />
+                          {hasDedicatedKey ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 px-2.5 text-[11px] text-destructive"
+                              onClick={async () => {
+                                if (!desktop) return
+                                await desktop.deleteSecret(`imageGen.${imagePrefs.provider}.apiKey`)
+                                setSavedImageKeys((prev) => ({ ...prev, [imagePrefs.provider]: false }))
+                                setStatus(`已清除 ${activeImgPreset.name} 的独立密钥。`)
+                              }}
+                            >
+                              清除密钥
+                            </Button>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
-                    <div className="flex gap-2">
-                      <input
-                        id="byok-api-key"
-                        type="password"
-                        value={apiKeyDraft}
-                        onChange={(event) => setApiKeyDraft(event.target.value)}
-                        placeholder={
-                          hasSavedKey
-                            ? "留空保留已保存的加密密钥，输入新值可覆盖"
-                            : selectedPreset.requiresApiKey
-                              ? "输入 API Key（经系统 safeStorage 加密保存）"
-                              : "输入 API Key，或免鉴权网关留空"
-                        }
-                        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm"
-                      />
-                      <Button type="button" variant="outline" className="h-9 shrink-0 px-2.5 text-xs" disabled={testingConn} onClick={() => void testConnection()}>
-                        {testingConn ? <RefreshCw className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
-                        {testingConn ? "测试中…" : "测试连接"}
-                      </Button>
-                    </div>
-                  </div>
+                  </section>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block space-y-1">
-                      <span className="text-xs font-medium text-muted-foreground">模型 ID</span>
-                      <input
-                        value={currentForm.model}
-                        onChange={(event) => updateProviderForm(selectedProvider, { model: event.target.value })}
-                        placeholder={selectedPreset.modelPlaceholder}
-                        className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Base URL {selectedPreset.category === "official" ? "（可选中转）" : selectedPreset.id === "openai-compatible" ? "（必填）" : "（可覆盖）"}
-                      </span>
-                      <div className="flex gap-1.5">
-                        <input
-                          value={currentForm.baseUrl}
-                          onChange={(event) => updateProviderForm(selectedProvider, { baseUrl: event.target.value })}
-                          placeholder={selectedPreset.baseUrlPlaceholder}
-                          className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2.5 font-mono text-xs"
-                        />
-                        {selectedPreset.sdk === "openai-compatible" ? (
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="outline"
-                            className="size-9 shrink-0"
-                            title="从网关 GET /models 探测模型列表"
-                            aria-label="探测模型列表"
-                            disabled={probingModels}
-                            onClick={() => void probeModels()}
-                          >
-                            <RefreshCw className={`size-3.5 ${probingModels ? "animate-spin" : ""}`} />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </label>
-                  </div>
-
-                  {probeError ? <p role="alert" className="text-[11px] text-amber-300">{probeError}</p> : null}
-
-                  {quickPickModels.length > 0 ? (
-                    <div className="flex max-h-16 flex-wrap items-center gap-1.5 overflow-y-auto text-[11px]">
-                      <span className="text-muted-foreground">{probedModelList.length > 0 ? "已探测：" : "快捷选择："}</span>
-                      {quickPickModels.map((modelName) => (
-                        <button
-                          key={modelName}
-                          type="button"
-                          onClick={() => updateProviderForm(selectedProvider, { model: modelName })}
-                          className={`rounded border px-2 py-0.5 font-mono transition-colors ${currentForm.model === modelName ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-                        >
-                          {modelName}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={currentForm.visionEnabled}
-                      onChange={(event) => updateProviderForm(selectedProvider, { visionEnabled: event.target.checked })}
-                    />
-                    <span>
-                      启用画布视觉自检（{selectedPreset.visionTransport === "native" ? "原生多模态工具结果" : "视觉消息桥接模式"}；纯文本模型可关闭）
-                    </span>
-                  </label>
-                </>
-              )}
-
-              {testResult ? (
-                <div
-                  role="status"
-                  className={`rounded-md border px-2.5 py-1.5 text-[11px] ${testResult.ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
-                >
-                  {testResult.ok
-                    ? `连接成功（${testResult.latencyMs}ms）：${testResult.replyPreview}`
-                    : `连接失败：${testResult.error}`}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : activeTab === "cli" ? (
-          /* Tab 3: Local CLI Agents (Master-Detail Layout) */
-          <div className="grid gap-3 md:grid-cols-[215px_minmax(0,1fr)]">
-            <div className="flex flex-col rounded-lg border bg-muted/15 p-2">
-              <div className="mb-2 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
-                <span>已就绪 {availableCliCount}/{EXTERNAL_CLI_CATALOG.length}</span>
-                <button
-                  type="button"
-                  disabled={detectingClis}
-                  onClick={() => void refreshExternalClis()}
-                  className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
-                >
-                  <RefreshCw className={`size-3 ${detectingClis ? "animate-spin" : ""}`} />重检
-                </button>
-              </div>
-              <div className="max-h-[310px] space-y-1 overflow-y-auto pr-0.5">
-                {EXTERNAL_CLI_CATALOG.map((cli) => {
-                  const info = externalClis.find((c) => c.id === cli.id)
-                  const isSelected = editingCliId === cli.id
-                  const isActive = prefs.engine === cli.id
-                  return (
-                    <button
-                      key={cli.id}
-                      type="button"
-                      onClick={() => setEditingCliId(cli.id)}
-                      className={`w-full rounded-md border px-2.5 py-2 text-left transition-colors ${isSelected ? "border-primary bg-primary/10 text-foreground" : "border-transparent hover:bg-accent/70 text-muted-foreground hover:text-foreground"}`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="flex items-center gap-1.5 truncate text-xs font-medium">
-                          <Terminal className="size-3 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{cli.shortName}</span>
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {isActive ? (
-                            <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-medium text-emerald-300">使用中</span>
-                          ) : null}
-                          <span className={`size-1.5 rounded-full ${info?.available ? "bg-emerald-500" : "bg-muted-foreground/35"}`} aria-hidden="true" />
+                  {/* Section 3: Insert Policy & Connectivity */}
+                  <section className="space-y-4 rounded-xl border bg-background/50 p-4">
+                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">入包策略与连通性</h3>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-medium text-foreground/85">默认素材入包模式（右栏也可随时切换）</span>
+                        <div className="grid grid-cols-2 gap-2">
+                          {([
+                            { id: "auto", label: "全自动入包", desc: "直出草稿，支持单轮回退" },
+                            { id: "confirm", label: "先选再入", desc: "右栏确认卡挑图 / 重抽" },
+                          ] as const).map((mode) => (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() => setImagePrefs((prev) => ({ ...prev, assetInsertMode: mode.id }))}
+                              className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                                imagePrefs.assetInsertMode === mode.id
+                                  ? "border-primary bg-primary/10 text-foreground"
+                                  : "border-border bg-card/70 text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              <div className="font-medium">{mode.label}</div>
+                              <div className="mt-0.5 text-[10px] text-muted-foreground">{mode.desc}</div>
+                            </button>
+                          ))}
                         </div>
                       </div>
-                      <p className="mt-0.5 truncate font-mono text-[10px] opacity-70">
-                        {detectingClis && !info
-                          ? "检测中…"
-                          : info?.available
-                            ? (info.version?.slice(0, 22) || info.command)
-                            : `未检测到 ${cli.defaultCommand}`}
-                      </p>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
 
-            <div className="space-y-3 rounded-lg border bg-card/50 p-3.5">
-              <div className="space-y-1.5 border-b pb-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h2 className="text-sm font-semibold">{selectedCliMeta.name}</h2>
-                    {isViewingActiveTarget ? (
-                      <Badge variant="secondary" className="h-4 border-emerald-500/40 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">当前生效</Badge>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
-                      {selectedCliMeta.supportsDynamicMcp ? "动态注入 MCP" : "复用外部 MCP 配置"}
-                    </Badge>
-                    {selectedCliMeta.supportsResume ? (
-                      <Badge variant="outline" className="h-4 px-1.5 text-[10px]">多轮续接</Badge>
-                    ) : null}
-                  </div>
-                </div>
-                <p className="text-[11px] text-muted-foreground">{selectedCliMeta.note}</p>
-              </div>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-foreground/85">单轮生图上限（1–12 张）</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={12}
+                          value={imagePrefs.maxImagesPerTurn}
+                          onChange={(event) => {
+                            const val = Number(event.target.value)
+                            if (Number.isFinite(val)) {
+                              setImagePrefs((prev) => ({ ...prev, maxImagesPerTurn: Math.max(1, Math.min(12, Math.round(val))) }))
+                            }
+                          }}
+                          className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        <p className="text-[11px] text-muted-foreground">生成图默认落入目标包 `/ai_generated/`，不污染正式美术目录。</p>
+                      </label>
+                    </div>
 
-              <div className={`rounded-md border px-3 py-2 text-xs ${selectedCliStatus?.available ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200" : "border-amber-500/35 bg-amber-500/10 text-amber-200"}`}>
-                {selectedCliStatus?.available ? (
-                  <p className="truncate font-mono text-[11px]">
-                    已就绪：{selectedCliStatus.resolvedCommand ?? selectedCliStatus.command}
-                    {selectedCliStatus.version ? ` (${selectedCliStatus.version})` : ""}
-                  </p>
-                ) : (
-                  <p className="text-[11px]">
-                    当前 PATH 中未检测到 `{selectedCliStatus?.command ?? selectedCliMeta.defaultCommand}`，请先安装对应 CLI 或在下方指定可执行路径。
-                  </p>
-                )}
-              </div>
-
-              {!selectedCliMeta.supportsDynamicMcp && selectedCliMeta.linkedMcpClientId ? (() => {
-                const linkedId = selectedCliMeta.linkedMcpClientId as McpClientId
-                const mcpReady = Boolean(linkedMcpStatus?.configured && linkedMcpStatus.endpointMatches && linkedMcpStatus.tokenMatches && linkedMcpStatus.configMatches)
-                return (
-                  <div className={`rounded-md border px-3 py-2 text-xs ${mcpReady ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-amber-500/40 bg-amber-500/10 text-amber-200"}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-medium">
-                          {mcpReady
-                            ? `关联 MCP 配置已同步（${linkedMcpStatus?.name ?? linkedId}）`
-                            : !linkedMcpStatus?.configured
-                              ? `尚未写入 ${linkedMcpStatus?.name ?? linkedId} MCP 配置`
-                              : !linkedMcpStatus.endpointMatches
-                                ? "关联 MCP 端口已变动，需同步"
-                                : !linkedMcpStatus.tokenMatches
-                                  ? "关联 MCP 令牌已变动，需同步"
-                                  : "关联 MCP 工具规则已更新，需同步"}
-                        </p>
-                        <p className="mt-0.5 truncate text-[11px] opacity-85">
-                          {linkedMcpStatus?.configIssue
-                            ?? (mcpReady
-                              ? "发送对话前若端口、令牌或工具配置有变动也会自动同步。"
-                              : "点击右侧即可一键写入 MCP 配置并同步 Skill（发起对话时也会自动补齐）。")}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={mcpReady ? "outline" : "default"}
-                        className="h-7 shrink-0 px-2.5 text-xs"
-                        disabled={syncingLinkedMcp}
-                        onClick={() => void syncLinkedMcp(linkedId)}
-                      >
-                        <RefreshCw className={`size-3 ${syncingLinkedMcp ? "animate-spin" : ""}`} />
-                        {syncingLinkedMcp ? "同步中…" : mcpReady ? "重新同步" : "一键写入 MCP + Skill"}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                      <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs" disabled={testingImageConn} onClick={() => void testImageConnection()}>
+                        <Wifi className="size-3.5" />{testingImageConn ? "检测中…" : "测试生图连通性"}
                       </Button>
+                      {imageTestResult ? (
+                        <span className={`text-xs ${imageTestResult.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>
+                          {imageTestResult.ok
+                            ? `✓ ${imageTestResult.message} (${imageTestResult.latencyMs}ms)`
+                            : `✗ ${imageTestResult.error}`}
+                        </span>
+                      ) : null}
                     </div>
+                  </section>
+                </div>
+              )
+            })() : activeTab === "plugins" ? (
+              <div className="space-y-5 text-xs">
+                {/* Section 1: Figma REST PAT Configuration */}
+                <section className="space-y-3 rounded-xl border bg-background/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="size-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+                      <h3 className="text-sm font-semibold text-foreground">Figma 链接直连凭据（可选增强）</h3>
+                    </div>
+                    <Badge variant={hasFigmaPat ? "secondary" : "outline"} className="h-5 px-2 text-[10px]">
+                      {hasFigmaPat ? "已加密保存" : "未配置（可继续使用离线 .fig）"}
+                    </Badge>
                   </div>
-                )
-              })() : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-muted-foreground">可选模型覆盖（--model）</span>
-                  <input
-                    value={selectedCliProfile.model}
-                    onChange={(event) => updateCliProfile(editingCliId, { model: event.target.value })}
-                    placeholder={selectedCliMeta.modelPlaceholder}
-                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-muted-foreground">自定义可执行路径（可选）</span>
-                  <input
-                    value={selectedCliProfile.command}
-                    onChange={(event) => updateCliProfile(editingCliId, { command: event.target.value })}
-                    placeholder={`留空自动查找 ${selectedCliMeta.commands.join(" / ")}`}
-                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
-                  />
-                </label>
-              </div>
-            </div>
-          </div>
-        ) : activeTab === "image-gen" ? (() => {
-          const activeImgPreset = getImageGenProviderPreset(imagePrefs.provider)
-          const activeImgProfile = resolveImageGenProfile(imagePrefs, imagePrefs.provider)
-          const linkedChatProvider = activeImgProfile.reuseFromChatProvider ?? activeImgPreset.linkedChatProviders[0]
-          const linkedChatHasKey = linkedChatProvider ? Boolean(savedKeys[linkedChatProvider]) : false
-          const hasDedicatedKey = Boolean(savedImageKeys[imagePrefs.provider])
-          return (
-            <div className="space-y-3 rounded-lg border bg-muted/10 p-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card/80 p-3">
-                <div>
-                  <p className="font-semibold">AI 位图素材生成（Banner / 头图 / 拟物图标）</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    几何底板、按钮与扁平图标由内置 SVG 光栅化免密钥生成；开启本项后 Agent 可额外调用 AI 位图模型补齐氛围图与道具图标。
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    配置 Figma Personal Access Token（需勾选 <code className="rounded bg-muted px-1">File content: Read</code>）后，可直接粘贴 Figma Frame 链接拉取官方云端 100% 渲染切图与整页真图；断网或内网环境仍可随时直接拖入离线 <code className="rounded bg-muted px-1">.fig</code> 文件。
                   </p>
-                </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={imagePrefs.enabled}
-                    onChange={(event) => setImagePrefs((prev) => ({ ...prev, enabled: event.target.checked }))}
-                  />
-                  <span>{imagePrefs.enabled ? "已启用" : "未启用"}</span>
-                </label>
-              </div>
-
-              {/* Provider Selector */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {IMAGE_GEN_PROVIDER_PRESETS.map((preset) => {
-                  const selected = imagePrefs.provider === preset.id
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        setImagePrefs((prev) => ({ ...prev, provider: preset.id }))
-                        setImageApiKeyDraft("")
-                        setImageTestResult(null)
-                      }}
-                      className={`rounded-lg border p-2.5 text-left transition ${
-                        selected
-                          ? "border-primary bg-primary/10 text-foreground"
-                          : "border-border bg-card/60 text-muted-foreground hover:bg-muted/40"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold text-foreground">{preset.name}</span>
-                        {preset.supportsNativeTransparency ? (
-                          <Badge variant="secondary" className="h-4 px-1 text-[9px] text-emerald-300">原生透明</Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-muted-foreground">{preset.note}</p>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-muted-foreground">图像模型 ID</span>
-                  <input
-                    value={activeImgProfile.model}
-                    onChange={(event) => updateImageProfile(imagePrefs.provider, { model: event.target.value })}
-                    placeholder={activeImgPreset.modelPlaceholder}
-                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
-                  />
-                  <div className="flex flex-wrap gap-1 pt-0.5">
-                    {activeImgPreset.suggestedModels.map((candidate) => (
-                      <button
-                        key={candidate}
-                        type="button"
-                        onClick={() => updateImageProfile(imagePrefs.provider, { model: candidate })}
-                        className="rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
-                      >
-                        {candidate}
-                      </button>
-                    ))}
-                  </div>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-muted-foreground">
-                    Base URL {imagePrefs.provider === "openai-compatible" ? "（必填）" : "（可选中转）"}
-                  </span>
-                  <input
-                    value={activeImgProfile.baseUrl}
-                    onChange={(event) => updateImageProfile(imagePrefs.provider, { baseUrl: event.target.value })}
-                    placeholder={activeImgPreset.baseUrlPlaceholder}
-                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
-                  />
-                </label>
-              </div>
-
-              {/* API Key Reuse or Dedicated Secret */}
-              <div className="space-y-2 rounded-lg border bg-card/70 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
-                    <input
-                      type="checkbox"
-                      checked={activeImgProfile.reuseChatApiKey}
-                      onChange={(event) => updateImageProfile(imagePrefs.provider, { reuseChatApiKey: event.target.checked })}
-                    />
-                    <span>沿用对话模型 API Key（免重复配置）</span>
-                  </label>
-                  {activeImgProfile.reuseChatApiKey && activeImgPreset.linkedChatProviders.length > 0 ? (
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        aria-label="选择沿用的对话模型密钥来源"
-                        value={linkedChatProvider ?? ""}
-                        onChange={(event) => updateImageProfile(imagePrefs.provider, { reuseFromChatProvider: event.target.value as AgentProviderId })}
-                        className="h-7 rounded border bg-background px-2 text-[11px]"
-                      >
-                        {activeImgPreset.linkedChatProviders.map((cid) => (
-                          <option key={cid} value={cid}>
-                            {getAgentProviderPreset(cid).name} {savedKeys[cid] ? "（已存密钥）" : "（未配置）"}
-                          </option>
-                        ))}
-                      </select>
-                      <Badge variant={linkedChatHasKey ? "secondary" : "outline"} className="text-[10px]">
-                        {linkedChatHasKey ? "可复用" : "未存密钥"}
-                      </Badge>
-                    </div>
-                  ) : null}
-                </div>
-
-                {!activeImgProfile.reuseChatApiKey ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="password"
-                      value={imageApiKeyDraft}
-                      onChange={(event) => setImageApiKeyDraft(event.target.value)}
-                      placeholder={hasDedicatedKey ? "已加密保存独立密钥（留空保持不变，输入新值可覆盖）" : "输入生图专用 API Key（经 OS 安全存储加密）"}
-                      className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2.5 font-mono text-xs"
+                      value={figmaPatDraft}
+                      onChange={(event) => setFigmaPatDraft(event.target.value)}
+                      placeholder={hasFigmaPat ? "已加密存储，留空保持不变或输入新 Token 覆盖…" : "输入 figd_... 个人访问令牌"}
+                      className="h-9 min-w-52 flex-1 rounded-md border bg-background px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                    {hasDedicatedKey ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-9 px-3"
+                      disabled={savingFigmaPat || !figmaPatDraft.trim()}
+                      onClick={() => {
+                        if (!desktop || !figmaPatDraft.trim()) return
+                        setSavingFigmaPat(true)
+                        setStatus("")
+                        void desktop.setSecret("plugin.figma.pat", figmaPatDraft.trim())
+                          .then(() => {
+                            setHasFigmaPat(true)
+                            setFigmaPatDraft("")
+                            setStatus("Figma Personal Access Token 已通过操作系统安全存储加密保存。")
+                          })
+                          .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                          .finally(() => setSavingFigmaPat(false))
+                      }}
+                    >
+                      保存 Token
+                    </Button>
+                    {hasFigmaPat ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-9 px-3"
+                        disabled={savingFigmaPat}
+                        onClick={() => {
+                          if (!desktop) return
+                          setSavingFigmaPat(true)
+                          setStatus("")
+                          void desktop.deleteSecret("plugin.figma.pat")
+                            .then(() => {
+                              setHasFigmaPat(false)
+                              setStatus("已清除已保存的 Figma Token。")
+                            })
+                            .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                            .finally(() => setSavingFigmaPat(false))
+                        }}
+                      >
+                        清除
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Token 仅通过系统 DPAPI / Keychain 加密存储，且只定向透传给隔离的 <code className="rounded bg-muted px-1">maker.builtin.figma</code> 子进程，绝不向模型对话、日志或外部 MCP 泄露。
+                  </p>
+                </section>
+
+                {/* Section 2: Installed Design Source Plugins List */}
+                <section className="space-y-3 rounded-xl border bg-background/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">已注册设计源解析插件（{designPlugins.length}）</h3>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">独立 Node 子进程隔离运行；外部插件默认停用，确认来源可信后再手动启用。</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-8 text-xs"
+                        onClick={() => {
+                          if (!desktop) return
+                          setStatus("")
+                          void desktop.pickDirectory({ title: "选择包含 plugin.json 的外部设计源插件目录" })
+                            .then(async (picked) => {
+                              if (!picked) return
+                              const installed = await desktop.installDesignPlugin(picked)
+                              const refreshed = await desktop.listDesignPlugins()
+                              setDesignPlugins(refreshed)
+                              setStatus(`已安装外部插件「${installed.name}」（默认停用，请核实来源后点击启用）。`)
+                            })
+                            .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                        }}
+                      >
+                        <Upload className="size-3.5" />安装外部插件…
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => {
+                          if (!desktop) return
+                          void desktop.openDesignPluginsFolder()
+                        }}
+                      >
+                        <FolderOpen className="size-3.5" />插件目录
+                      </Button>
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-8 px-2 text-[11px] text-destructive"
-                        onClick={async () => {
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => {
                           if (!desktop) return
-                          await desktop.deleteSecret(`imageGen.${imagePrefs.provider}.apiKey`)
-                          setSavedImageKeys((prev) => ({ ...prev, [imagePrefs.provider]: false }))
-                          setStatus(`已清除 ${activeImgPreset.name} 的独立密钥。`)
+                          void desktop.reloadDesignPlugins()
+                            .then((list) => {
+                              setDesignPlugins(list)
+                              setStatus(`已刷新插件列表，共发现 ${list.length} 个插件。`)
+                            })
+                            .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
                         }}
                       >
-                        清除密钥
+                        <RefreshCw className="size-3.5" />刷新
                       </Button>
-                    ) : null}
+                    </div>
                   </div>
-                ) : null}
-              </div>
-
-              {/* Dual-mode + Turn Quota */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-muted-foreground">默认素材入包模式（右栏输入框亦可随时切换）</span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {([
-                      { id: "auto", label: "全自动入包", desc: "丝滑直出草稿，支持单轮回退" },
-                      { id: "confirm", label: "先选再入", desc: "右栏确认卡挑图/单张重抽" },
-                    ] as const).map((mode) => (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() => setImagePrefs((prev) => ({ ...prev, assetInsertMode: mode.id }))}
-                        className={`rounded-md border px-2.5 py-1.5 text-left ${
-                          imagePrefs.assetInsertMode === mode.id
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <div className="font-medium">{mode.label}</div>
-                        <div className="text-[10px] text-muted-foreground">{mode.desc}</div>
-                      </button>
+                  <div className="space-y-2.5">
+                    {designPlugins.map((plugin) => (
+                      <div key={plugin.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/80 px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-foreground">{plugin.name}</span>
+                            <Badge variant="outline" className="h-4 px-1.5 text-[10px]">v{plugin.version}</Badge>
+                            <Badge variant={plugin.kind === "builtin" ? "secondary" : "outline"} className="h-4 px-1.5 text-[10px]">
+                              {plugin.kind === "builtin" ? "官方内置" : "外部扩展"}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            ID: {plugin.id} · 支持：{plugin.extensions.join(", ") || "—"}
+                            {plugin.urlPatterns.length > 0 ? " + 官方链接直连" : ""}
+                          </p>
+                        </div>
+                        {plugin.kind === "external" ? (
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={plugin.enabled ? "secondary" : "outline"}
+                              className="h-7 text-[11px]"
+                              onClick={() => {
+                                if (!desktop) return
+                                void desktop.setDesignPluginEnabled(plugin.id, !plugin.enabled)
+                                  .then((updated) => {
+                                    setDesignPlugins((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+                                    setStatus(`外部插件 ${updated.name} 已${updated.enabled ? "启用" : "停用"}。`)
+                                  })
+                                  .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
+                              }}
+                            >
+                              {plugin.enabled ? "已启用" : "启用"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                              aria-label={`卸载插件 ${plugin.name}`}
+                              onClick={() => setPendingUninstallPlugin(plugin)}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <Badge variant="secondary" className="h-5 border border-emerald-500/35 bg-emerald-500/15 px-2 text-[10px] text-emerald-700 dark:text-emerald-300">
+                            内置就绪
+                          </Badge>
+                        )}
+                      </div>
                     ))}
                   </div>
-                </div>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-muted-foreground">单轮 AI 生图上限（防失控护栏，1–12 张）</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={12}
-                    value={imagePrefs.maxImagesPerTurn}
-                    onChange={(event) => {
-                      const val = Number(event.target.value)
-                      if (Number.isFinite(val)) {
-                        setImagePrefs((prev) => ({ ...prev, maxImagesPerTurn: Math.max(1, Math.min(12, Math.round(val))) }))
-                      }
-                    }}
-                    className="h-9 w-full rounded-md border bg-background px-3 font-mono text-xs"
-                  />
-                  <p className="text-[10px] text-muted-foreground">生成图默认落入目标包 /ai_generated/，不污染正式美术目录。</p>
-                </label>
+                </section>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
-                <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs" disabled={testingImageConn} onClick={() => void testImageConnection()}>
-                  <Wifi className="size-3.5" />{testingImageConn ? "检测中…" : "测试生图连通性"}
-                </Button>
-                {imageTestResult ? (
-                  <span className={`text-[11px] ${imageTestResult.ok ? "text-emerald-400" : "text-destructive"}`}>
-                    {imageTestResult.ok
-                      ? `✓ ${imageTestResult.message} (${imageTestResult.latencyMs}ms)`
-                      : `✗ ${imageTestResult.error}`}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          )
-        })() : activeTab === "plugins" ? (
-          <div className="space-y-3 rounded-lg border bg-muted/10 p-4 text-xs">
-            {/* Figma REST PAT Configuration */}
-            <div className="space-y-2 rounded-lg border bg-card/80 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="size-3.5 text-violet-400" aria-hidden="true" />
-                  <span className="font-semibold">Figma 链接直连凭据（可选增强）</span>
-                </div>
-                <Badge variant={hasFigmaPat ? "secondary" : "outline"} className="h-5 text-[10px]">
-                  {hasFigmaPat ? "已加密保存" : "未配置（可继续使用离线 .fig）"}
-                </Badge>
-              </div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                配置 Figma Personal Access Token（需勾选 <code className="rounded bg-muted px-1">File content: Read</code>）后，可直接粘贴 Figma Frame 链接拉取官方云端 100% 渲染切图与整页真图；断网或内网环境仍可随时直接拖入离线 <code className="rounded bg-muted px-1">.fig</code> 文件。
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="password"
-                  value={figmaPatDraft}
-                  onChange={(event) => setFigmaPatDraft(event.target.value)}
-                  placeholder={hasFigmaPat ? "已加密存储，留空保持不变或输入新 Token 覆盖…" : "输入 figd_... 个人访问令牌"}
-                  className="h-8 min-w-52 flex-1 rounded-md border bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={savingFigmaPat || !figmaPatDraft.trim()}
-                  onClick={() => {
-                    if (!desktop || !figmaPatDraft.trim()) return
-                    setSavingFigmaPat(true)
-                    setStatus("")
-                    void desktop.setSecret("plugin.figma.pat", figmaPatDraft.trim())
-                      .then(() => {
-                        setHasFigmaPat(true)
-                        setFigmaPatDraft("")
-                        setStatus("Figma Personal Access Token 已通过操作系统安全存储加密保存。")
-                      })
-                      .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
-                      .finally(() => setSavingFigmaPat(false))
-                  }}
-                >
-                  保存 Token
-                </Button>
-                {hasFigmaPat ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={savingFigmaPat}
-                    onClick={() => {
-                      if (!desktop) return
-                      setSavingFigmaPat(true)
-                      setStatus("")
-                      void desktop.deleteSecret("plugin.figma.pat")
-                        .then(() => {
-                          setHasFigmaPat(false)
-                          setStatus("已清除已保存的 Figma Token。")
-                        })
-                        .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
-                        .finally(() => setSavingFigmaPat(false))
-                    }}
-                  >
-                    清除
-                  </Button>
-                ) : null}
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Token 仅通过系统 DPAPI / Keychain 加密存储，且只定向透传给隔离的 <code className="rounded bg-muted px-1">maker.builtin.figma</code> 子进程，绝不向模型对话、日志或外部 MCP 泄露。
-              </p>
-            </div>
-
-            {/* Installed Design Source Plugins List */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-semibold">已注册设计源解析插件（{designPlugins.length}）</h3>
-                  <p className="text-[11px] text-muted-foreground">独立 Node 子进程隔离运行；外部插件默认停用，确认来源可信后再手动启用</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="h-7 text-[11px]"
-                    onClick={() => {
-                      if (!desktop) return
-                      setStatus("")
-                      void desktop.pickDirectory({ title: "选择包含 plugin.json 的外部设计源插件目录" })
-                        .then(async (picked) => {
-                          if (!picked) return
-                          const installed = await desktop.installDesignPlugin(picked)
-                          const refreshed = await desktop.listDesignPlugins()
-                          setDesignPlugins(refreshed)
-                          setStatus(`已安装外部插件「${installed.name}」（默认停用，请核实来源后点击启用）。`)
-                        })
-                        .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
-                    }}
-                  >
-                    <Upload className="size-3" />安装外部插件…
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[11px]"
-                    onClick={() => {
-                      if (!desktop) return
-                      void desktop.openDesignPluginsFolder()
-                    }}
-                  >
-                    <FolderOpen className="size-3" />插件目录
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-[11px]"
-                    onClick={() => {
-                      if (!desktop) return
-                      void desktop.reloadDesignPlugins()
-                        .then((list) => {
-                          setDesignPlugins(list)
-                          setStatus(`已刷新插件列表，共发现 ${list.length} 个插件。`)
-                        })
-                        .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
-                    }}
-                  >
-                    <RefreshCw className="size-3" />刷新
-                  </Button>
-                </div>
-              </div>
-              <div className="space-y-2">
-                {designPlugins.map((plugin) => (
-                  <div key={plugin.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card/60 px-3 py-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-foreground">{plugin.name}</span>
-                        <Badge variant="outline" className="h-4 px-1 text-[10px]">v{plugin.version}</Badge>
-                        <Badge variant={plugin.kind === "builtin" ? "secondary" : "outline"} className="h-4 px-1 text-[10px]">
-                          {plugin.kind === "builtin" ? "官方内置" : "外部扩展"}
-                        </Badge>
-                      </div>
+            ) : activeTab === "appearance" ? (
+              /* Dedicated Tab: Appearance Theme */
+              <div className="space-y-5 text-xs">
+                <section className="space-y-4 rounded-xl border bg-background/50 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">界面主题模式</h3>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        ID: {plugin.id} · 支持：{plugin.extensions.join(", ") || "—"}
-                        {plugin.urlPatterns.length > 0 ? " + 官方链接直连" : ""}
+                        实时作用于三栏工作台、右键菜单、代码块、弹窗与多画板，并同步操作系统标题栏外观。
                       </p>
                     </div>
-                    {plugin.kind === "external" ? (
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={plugin.enabled ? "secondary" : "outline"}
-                          className="h-7 text-[11px]"
-                          onClick={() => {
-                            if (!desktop) return
-                            void desktop.setDesignPluginEnabled(plugin.id, !plugin.enabled)
-                              .then((updated) => {
-                                setDesignPlugins((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-                                setStatus(`外部插件 ${updated.name} 已${updated.enabled ? "启用" : "停用"}。`)
-                              })
-                              .catch((err) => setStatus(err instanceof Error ? err.message : String(err)))
-                          }}
-                        >
-                          {plugin.enabled ? "已启用" : "启用"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive"
-                          aria-label={`卸载插件 ${plugin.name}`}
-                          onClick={() => setPendingUninstallPlugin(plugin)}
-                        >
-                          <Trash2 className="size-3" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <Badge variant="secondary" className="h-5 border border-emerald-500/35 bg-emerald-500/15 text-[10px] text-emerald-300">
-                        内置就绪
-                      </Badge>
-                    )}
+                    <Badge variant="outline" className="h-5 px-2 text-[10px]">
+                      当前：{themePreferenceLabel(themePref)}
+                    </Badge>
                   </div>
-                ))}
+
+                  <div className="grid gap-3.5 sm:grid-cols-3" role="radiogroup" aria-label="界面外观主题">
+                    {([
+                      {
+                        id: "dark",
+                        label: "深色模式",
+                        desc: "低眩光深灰工作台，突出游戏 UI 色彩、透明度与切图边缘细节。",
+                        Icon: Moon,
+                      },
+                      {
+                        id: "light",
+                        label: "浅色模式",
+                        desc: "明亮高对比界面，适合白天办公与策划/设计文档对照验收。",
+                        Icon: Sun,
+                      },
+                      {
+                        id: "system",
+                        label: "跟随系统",
+                        desc: "自动监听 Windows / macOS 系统的深浅色偏好变化并实时切换。",
+                        Icon: Monitor,
+                      },
+                    ] as const).map(({ id, label, desc, Icon }) => {
+                      const selected = themePref === id
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            setThemePref(id)
+                            saveThemePreference(id)
+                            setStatus(`已切换界面主题为「${label}」。`)
+                          }}
+                          className={`flex flex-col gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                            selected
+                              ? "border-primary bg-primary/5 ring-1 ring-primary/40"
+                              : "border-border bg-card/70 hover:border-foreground/30 hover:bg-accent/40"
+                          }`}
+                        >
+                          {/* Mini Studio Wireframe Preview */}
+                          <div className="relative h-20 w-full overflow-hidden rounded-lg border border-border/80">
+                            {id === "dark" ? (
+                              <div className="flex size-full bg-[#16181c]">
+                                <div className="w-1/4 border-r border-white/10 bg-[#1e2025] p-1.5 space-y-1">
+                                  <div className="h-1.5 w-3/4 rounded bg-white/20" />
+                                  <div className="h-1.5 w-1/2 rounded bg-white/10" />
+                                  <div className="h-1.5 w-2/3 rounded bg-sky-400/40" />
+                                </div>
+                                <div className="flex flex-1 items-center justify-center p-2">
+                                  <div className="h-10 w-16 rounded border border-white/15 bg-[#24272d]" />
+                                </div>
+                              </div>
+                            ) : id === "light" ? (
+                              <div className="flex size-full bg-[#e9ecf1]">
+                                <div className="w-1/4 border-r border-slate-300 bg-[#f6f7fa] p-1.5 space-y-1">
+                                  <div className="h-1.5 w-3/4 rounded bg-slate-400/60" />
+                                  <div className="h-1.5 w-1/2 rounded bg-slate-300" />
+                                  <div className="h-1.5 w-2/3 rounded bg-sky-500/45" />
+                                </div>
+                                <div className="flex flex-1 items-center justify-center p-2">
+                                  <div className="h-10 w-16 rounded border border-slate-300 bg-white shadow-2xs" />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="grid size-full grid-cols-2">
+                                <div className="flex bg-[#16181c] p-2 items-center justify-center">
+                                  <div className="h-10 w-full rounded border border-white/15 bg-[#24272d]" />
+                                </div>
+                                <div className="flex bg-[#e9ecf1] p-2 items-center justify-center border-l border-border">
+                                  <div className="h-10 w-full rounded border border-slate-300 bg-white" />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                <Icon className="size-3.5" aria-hidden="true" />
+                                {label}
+                              </span>
+                              {selected ? (
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[9px]">已启用</Badge>
+                              ) : null}
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-muted-foreground">{desc}</p>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </section>
+
+                <section className="rounded-xl border bg-muted/20 p-4 text-[11px] leading-relaxed text-muted-foreground">
+                  提示：你也可以随时点击工作台或启动页右上角的主题图标一键循环切换，或在快速跳转面板（<code className="rounded bg-muted px-1 font-mono">Ctrl/Cmd+K</code>）中输入 <code className="rounded bg-muted px-1 font-mono">&gt;主题</code> 切换。画布内部的深灰 / 浅灰 / 棋盘格底色仍可独立按当前 UI 资产自由切换。
+                </section>
               </div>
-            </div>
+            ) : (
+              /* Dedicated Tab: App Version & Updates */
+              <div className="space-y-5 text-xs">
+                <section className="space-y-4 rounded-xl border bg-background/50 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">FairyGUI Maker Desktop</h3>
+                      <p className="mt-1 font-mono text-xs text-muted-foreground">当前版本：{appVersion ? `v${appVersion}` : "读取中…"}</p>
+                    </div>
+                    <Button type="button" size="sm" variant="outline" className="h-8 px-3.5 text-xs" disabled={checkingUpdate} onClick={() => void checkUpdates()}>
+                      <RefreshCw className={`size-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />检查更新
+                    </Button>
+                  </div>
+                  {updateResult ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3.5 text-xs">
+                      {updateResult.status === "update-available" ? (
+                        <>
+                          <span className="text-emerald-700 dark:text-emerald-400">发现新版本 v{updateResult.latestVersion}（当前 v{updateResult.currentVersion}）</span>
+                          {updateResult.releaseUrl ? (
+                            <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => void desktop?.openExternalUrl(updateResult.releaseUrl!)}>
+                              <ExternalLink className="size-3.5" />前往发布页下载
+                            </Button>
+                          ) : null}
+                        </>
+                      ) : updateResult.status === "up-to-date" ? (
+                        <span className="text-muted-foreground">当前已是最新版本（v{updateResult.currentVersion}）。</span>
+                      ) : (
+                        <span className="text-amber-700 dark:text-amber-300">更新检查未完成：{updateResult.error}</span>
+                      )}
+                    </div>
+                  ) : null}
+                </section>
+
+                <section className="space-y-2 rounded-xl border bg-background/50 p-5">
+                  <h3 className="text-sm font-semibold text-foreground">凭据与本地安全说明</h3>
+                  <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-muted-foreground">
+                    <li>所有 BYOK API Key、生图密钥、Figma Token 与桌面端 MCP 令牌均经操作系统安全存储（Windows DPAPI / macOS Keychain）加密保存于应用私有数据目录。</li>
+                    <li>敏感凭据绝不写入用户 FairyGUI 工程目录，也不会暴露给模型对话历史或导出产物。</li>
+                    <li>所有手动微调与 AI 修改均优先进入内存/会话草稿，落盘写入磁盘前必须由用户显式确认或授权。</li>
+                  </ul>
+                </section>
+              </div>
+            )}
           </div>
-        ) : (
-          /* Tab 5: App Version & Updates */
-          <div className="space-y-3 rounded-lg border bg-card/50 p-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-semibold">FairyGUI Maker Desktop</p>
-                <p className="mt-0.5 font-mono text-muted-foreground">当前版本：v{appVersion || "0.1.2"}</p>
-              </div>
-              <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs" disabled={checkingUpdate} onClick={() => void checkUpdates()}>
-                <RefreshCw className={`size-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />检查更新
-              </Button>
-            </div>
-            {updateResult ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
-                {updateResult.status === "update-available" ? (
-                  <>
-                    <span className="text-emerald-400">发现新版本 v{updateResult.latestVersion}（当前 v{updateResult.currentVersion}）</span>
-                    {updateResult.releaseUrl ? (
-                      <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => void desktop?.openExternalUrl(updateResult.releaseUrl!)}>
-                        <ExternalLink className="size-3.5" />前往发布页下载
-                      </Button>
-                    ) : null}
-                  </>
-                ) : updateResult.status === "up-to-date" ? (
-                  <span className="text-muted-foreground">当前已是最新版本（v{updateResult.currentVersion}）。</span>
-                ) : (
-                  <span className="text-amber-300">更新检查未完成：{updateResult.error}</span>
-                )}
-              </div>
-            ) : null}
-            <p className="border-t pt-3 text-[11px] text-muted-foreground">
-              所有 BYOK API Key 与桌面端 MCP 令牌均经操作系统安全存储（Windows DPAPI / macOS Keychain）加密保存于应用私有数据目录，绝不写入用户工程目录。
+
+          {/* Sticky Footer: Status + Contextual Save Actions */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t bg-muted/20 px-6 py-3.5">
+            <p role="status" className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={status}>
+              {status}
             </p>
-          </div>
-        )}
-
-        <p role="status" className="min-h-5 text-xs text-muted-foreground">{status}</p>
-
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-          <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
-          {activeTab === "image-gen" ? (
-            <Button type="button" onClick={() => void saveConfig(true)}>
-              保存图像生成配置
-            </Button>
-          ) : activeTab !== "about" && activeTab !== "plugins" ? (
-            <>
-              {!isViewingActiveTarget ? (
-                <Button type="button" variant="secondary" onClick={() => void saveConfig(false)}>
-                  仅保存配置
+            <div className="flex shrink-0 items-center gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
+              {activeTab === "image-gen" ? (
+                <Button type="button" onClick={() => void saveConfig(true)}>
+                  保存图像生成配置
                 </Button>
+              ) : activeTab === "cloud" || activeTab === "local" || activeTab === "cli" ? (
+                <>
+                  {!isViewingActiveTarget ? (
+                    <Button type="button" variant="secondary" onClick={() => void saveConfig(false)}>
+                      仅保存配置
+                    </Button>
+                  ) : null}
+                  <Button type="button" onClick={() => void saveConfig(true)}>
+                    {isViewingActiveTarget ? "保存配置" : "保存并设为当前引擎"}
+                  </Button>
+                </>
               ) : null}
-              <Button type="button" onClick={() => void saveConfig(true)}>
-                {isViewingActiveTarget ? "保存配置" : "保存并设为当前引擎"}
-              </Button>
-            </>
-          ) : null}
+            </div>
+          </div>
         </div>
       </div>
 

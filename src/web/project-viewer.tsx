@@ -242,7 +242,7 @@ export function ProjectViewer({ project, compact = false, onCapture }: { project
                 <iframe key={`${bundle.dataUpdatedAt}:${bundle.isFetching}`} ref={iframeRef} data-runtime="/viewer-runtime.html" title="FairyGUI LayaAir Viewer Runtime" sandbox="allow-scripts" className="absolute inset-0 size-full border-0" />
                 {(bundle.isFetching || (bundle.data && !session && !runtimeError && !bundle.isError && !scanCancelled)) && (
                   <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-sm">
-                    <ViewerLoading message={bundle.isFetching ? scanProgress || "正在读取当前工程模型…" : "正在启动 LayaAir 3.3.10…"} />
+                    <ViewerLoading message={bundle.isFetching ? scanProgress || "正在读取当前工程模型…" : "正在启动 LayaAir 3.4.4…"} />
                   </div>
                 )}
                 {(bundle.isError || runtimeError) && (

@@ -80,7 +80,7 @@ export async function sessionPreviewSmoke(context: BrowserContext, host: { origi
     const redPixels = await capture(first, "Before", "red")
     const edit = await backend("apply_transaction", { sessionId, expectedRevision: 0, operations: [
       { kind: "setDisplayNodeProps", selector, props: { text: "Unsaved after" } },
-      { kind: "replaceResourceBytes", selector: { packageId: "SHARED01", resourceId: "ICON0001" }, sourceBytes: [...blue] },
+      { kind: "replaceResourceBytes", selector: { packageId: "SHARED01", resourceId: "ICON0001" }, sourceBytes: Buffer.from(blue).toString("base64") },
     ] })
     assert.equal(edit.data.revision, 1)
     const readback = await backend("query_entity", { sessionId, target: { kind: "displayNode", selector } })

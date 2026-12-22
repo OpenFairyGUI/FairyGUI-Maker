@@ -1,10 +1,10 @@
-import type { ArtifactManifest, PlayerRenderSource } from "../artifact-protocol"
+import { PLAYER_RUNTIME_PROFILE, type ArtifactManifest, type PlayerRenderSource } from "../artifact-protocol"
 import { artifactPackageClosure } from "./artifact-resources"
 import { playRuntimeAudio, prepareRuntimeAudio } from "./audio-budget"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
 import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
-import { disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
+import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
 import {
@@ -187,9 +187,7 @@ async function handleCommand(command: ViewerCommand) {
         flushRuntimeFrame()
         const runtimeEventSeq = runtime.interactionSeq
         const observation = runtime.current ? createObservation() : undefined
-        const canvas = Laya.stage.drawToCanvas(runtime.width, runtime.height, 0, 0)?.source as HTMLCanvasElement | undefined
-        if (!canvas) throw new Error("LayaAir Canvas 尚未创建。")
-        const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Canvas 截图失败。")), "image/png"))
+        const blob = await captureStageToPngBlob(runtime.width, runtime.height)
         const data = await blob.arrayBuffer()
         runtime.port?.postMessage({ kind: "response", requestId: command.requestId, ok: true, runtimeEventSeq, value: { data, type: blob.type, observation } } satisfies ViewerRuntimeMessage, [data])
         return
@@ -265,7 +263,7 @@ function transferredFiles({ artifact, files }: PlayerRenderSource) {
 
 async function loadArtifact(source: PlayerRenderSource) {
   const { artifact } = source
-  if (artifact.runtimeProfile !== "layaair-3.3.10/fairygui") throw new Error(`Player 不支持 runtime profile：${artifact.runtimeProfile}`)
+  if (artifact.runtimeProfile !== PLAYER_RUNTIME_PROFILE) throw new Error(`Player 不支持 runtime profile：${artifact.runtimeProfile}`)
   resetArtifact()
   const readFile = transferredFiles(source)
   const packages = artifactPackageClosure(artifact.packages, source.packageId)

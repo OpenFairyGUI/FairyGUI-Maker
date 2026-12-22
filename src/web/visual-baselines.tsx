@@ -431,7 +431,7 @@ export function VisualBaselinesPage({ desktopContext }: { desktopContext?: Visua
             {actionFeedback ? (
               <p
                 role={actionFeedback.tone === "error" ? "alert" : "status"}
-                className={`text-xs ${actionFeedback.tone === "error" ? "text-destructive" : "text-emerald-300"}`}
+                className={`text-xs ${actionFeedback.tone === "error" ? "text-destructive" : "text-emerald-700 dark:text-emerald-300"}`}
               >
                 {actionFeedback.text}
               </p>
@@ -755,7 +755,7 @@ function BaselineDetailPanel({
               />
             </div>
           ) : (
-            <figure className="overflow-auto rounded-lg border bg-[#202226] p-3">
+            <figure className="overflow-auto rounded-lg border bg-stage-frame p-3">
               <figcaption className="mb-2 text-xs text-muted-foreground">
                 底层：r{selectedHistory?.revision} · 上层：r{baseline.revision}（{opacity}%）
               </figcaption>
@@ -791,7 +791,7 @@ function BaselineDetailPanel({
                 <span className="text-xs text-muted-foreground">针对 r{lastComparison.baselineRevision} · {formatTime(lastComparison.comparedAt)}</span>
               </div>
               {lastComparison.environmentDifferences.length > 0 ? (
-                <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <p>渲染环境与基线不一致（{lastComparison.environmentDifferences.join("、")}）；请先在同一环境重跑再判定是否为 UI 回归。</p>
                 </div>
@@ -859,7 +859,7 @@ function BaselineDetailPanel({
                           width={item.environment.image.width}
                           height={item.environment.image.height}
                           loading="lazy"
-                          className="size-14 shrink-0 rounded border bg-[#202226] object-contain p-1"
+                          className="size-14 shrink-0 rounded border bg-stage-frame object-contain p-1"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
@@ -892,7 +892,7 @@ function BaselineFigure({ label, alt, src, width, height, dark = false, priority
   priority?: boolean
 }) {
   return (
-    <figure className={`overflow-auto rounded-lg border p-3 ${dark ? "bg-[#202226]" : "bg-muted/20"}`}>
+    <figure className={`overflow-auto rounded-lg border p-3 ${dark ? "bg-stage-frame" : "bg-muted/20"}`}>
       <figcaption className="mb-2 text-xs text-muted-foreground">{label}</figcaption>
       <img
         src={src}

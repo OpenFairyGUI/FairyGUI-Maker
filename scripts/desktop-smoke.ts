@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
-import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -53,9 +53,12 @@ try {
 
   const match = /DESKTOP_SMOKE_RESULT=(\{[^\r\n]+\})/.exec(result.stdout ?? "")
   assert.ok(match, "Missing DESKTOP_SMOKE_RESULT JSON in stdout")
+  const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf-8")) as { version: string }
   const report = JSON.parse(match[1]!) as {
     ok: boolean
     bridgeCheck: boolean
+    appVersion?: string
+    windowStateCheck?: boolean
     sharpBytes: number
     resvgBytes: number
     desktopEnabled: boolean
@@ -65,12 +68,16 @@ try {
   }
   assert.equal(report.ok, true, JSON.stringify(report))
   assert.equal(report.bridgeCheck, true)
+  assert.equal(report.appVersion, packageJson.version, `Desktop app version must match package.json (${packageJson.version}), got ${report.appVersion}`)
+  assert.equal(report.windowStateCheck, true, "Custom frameless window state IPC must return structured boolean state")
   assert.equal(report.desktopEnabled, true)
   assert.equal(report.openedProjectName, "SmokeProject")
   assert.ok(report.sharpBytes > 0, "sharp native module must encode PNG")
   assert.ok(report.resvgBytes > 0, "@resvg/resvg-js native module must render PNG")
   assert.ok(report.headlessPngBytes > 0, "Electron hidden BrowserWindow must render FairyGUI component and return PNG")
   assert.equal(report.multiArtboardCount, 2, "Multi-artboard capture must return 2 PNG boards")
+  const strayLocks = (await readdir(tempRoot)).filter((name) => name.includes(".openfairygui.backend.lock"))
+  assert.deepEqual(strayLocks, [], `Desktop must not leave backend lock/coordination files beside the project: ${strayLocks.join(", ")}`)
   console.log(`\n[PASS] Desktop smoke verified (${packagedExe ? "packaged exe" : "dev electron"}): headless LayaAir PNG = ${report.headlessPngBytes} bytes, multi-artboards = ${report.multiArtboardCount}`)
 } finally {
   await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined)

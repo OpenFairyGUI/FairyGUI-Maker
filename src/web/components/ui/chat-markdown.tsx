@@ -233,7 +233,7 @@ function renderInlineTokens(
     }
     if (token.type === "code") {
       return (
-        <code key={key} className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-sky-200">
+        <code key={key} className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-sky-700 dark:text-sky-200">
           {token.value}
         </code>
       )
@@ -254,7 +254,7 @@ function renderInlineTokens(
           type="button"
           onClick={() => onCopyText?.(token.value, "FairyGUI URL")}
           title="点击复制 FairyGUI URL"
-          className="inline-flex items-center rounded bg-sky-500/15 px-1 py-0.5 font-mono text-[11px] text-sky-300 hover:bg-sky-500/25"
+          className="inline-flex items-center rounded bg-sky-500/15 px-1 py-0.5 font-mono text-[11px] text-sky-700 hover:bg-sky-500/25 dark:text-sky-300"
         >
           {token.value}
         </button>
@@ -272,7 +272,7 @@ function renderInlineTokens(
             onOpenExternalUrl(token.href)
           }
         }}
-        className="text-sky-400 underline decoration-sky-400/50 underline-offset-2 hover:text-sky-300"
+        className="text-sky-700 underline decoration-sky-500/50 underline-offset-2 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
       >
         {token.label}
       </a>
@@ -291,19 +291,19 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   }
 
   return (
-    <div className="my-1.5 overflow-hidden rounded-lg border border-white/10 bg-[#14161a]">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-2.5 py-1 text-[10px] text-muted-foreground">
+    <div className="my-1.5 overflow-hidden rounded-lg border border-border bg-code-bg">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-code-header-bg px-2.5 py-1 text-[10px] text-muted-foreground">
         <span className="font-mono uppercase">{language || "code"}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
-          {copied ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
+          {copied ? <Check className="size-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="size-3" />}
           {copied ? "已复制" : "复制"}
         </button>
       </div>
-      <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed text-zinc-200">
+      <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed text-code-foreground">
         <code>{code}</code>
       </pre>
     </div>

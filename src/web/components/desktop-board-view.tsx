@@ -156,7 +156,7 @@ export function DesktopBoardView({
 
   return (
     <div
-      className={`flex size-full flex-col bg-[#16181c] ${dragOverBoard ? "ring-2 ring-inset ring-sky-400" : ""}`}
+      className={`flex size-full flex-col bg-stage-backdrop ${dragOverBoard ? "ring-2 ring-inset ring-sky-400" : ""}`}
       onDragOver={(event) => {
         if (mode !== "free") return
         if (event.dataTransfer.types.includes(DRAG_COMPONENT_MIME)) {
@@ -322,7 +322,7 @@ export function DesktopBoardView({
           ) : (
             <div
               ref={freeCanvasRef}
-              className="relative rounded-xl border border-dashed border-white/10 bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px]"
+              className="maker-dot-grid relative rounded-xl border border-dashed border-border/80"
               style={{ width: freeCanvasWidth, height: freeCanvasHeight }}
             >
               {freeItems.map((item) => {
@@ -336,11 +336,11 @@ export function DesktopBoardView({
                   <div
                     key={item.id}
                     style={{ left: leftPx, top: topPx, width: cardWidth }}
-                    className={`group absolute flex flex-col overflow-hidden rounded-xl border bg-[#202226] shadow-xl transition-colors ${isDragging ? "z-30 border-sky-400 ring-2 ring-sky-400/40" : "z-10 border-white/15 hover:border-sky-400/70"}`}
+                    className={`group absolute flex flex-col overflow-hidden rounded-xl border bg-stage-frame shadow-xl transition-colors ${isDragging ? "z-30 border-sky-400 ring-2 ring-sky-400/40" : "z-10 border-border hover:border-sky-400/70"}`}
                   >
                     <div
                       style={{ touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
-                      className={`flex items-center justify-between gap-2 border-b border-white/10 bg-card/95 px-2.5 py-1.5 text-xs ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+                      className={`flex items-center justify-between gap-2 border-b border-border bg-card/95 px-2.5 py-1.5 text-xs ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
                       onPointerDown={(event) => {
                         if (event.button !== 0) return
                         const targetEl = event.target as HTMLElement | null
@@ -413,7 +413,7 @@ export function DesktopBoardView({
                       onClick={() => {
                         if (captured) onActivateArtboard(captured)
                       }}
-                      className="block w-full overflow-hidden bg-[#202226] text-left"
+                      className="block w-full overflow-hidden bg-stage-frame text-left"
                     >
                       {captured ? (
                         <img src={captured.dataUrl} alt={captured.label} className="block h-auto w-full object-contain" />
@@ -439,9 +439,9 @@ export function DesktopBoardView({
             {artboards.map((board) => (
               <div
                 key={board.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#202226] shadow-xl transition-colors hover:border-sky-400/70"
+                className="group flex flex-col overflow-hidden rounded-xl border border-border bg-stage-frame shadow-xl transition-colors hover:border-sky-400/70"
               >
-                <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-card/90 px-3 py-2 text-xs">
+                <div className="flex items-center justify-between gap-3 border-b border-border bg-card/90 px-3 py-2 text-xs">
                   <div className="min-w-0">
                     <span className="truncate font-medium">{board.label}</span>
                     <span className="ml-2 text-[11px] text-muted-foreground">{board.width}×{board.height}</span>
@@ -459,7 +459,7 @@ export function DesktopBoardView({
                 <button
                   type="button"
                   onClick={() => onActivateArtboard(board)}
-                  className="block overflow-hidden bg-[#202226] text-left"
+                  className="block overflow-hidden bg-stage-frame text-left"
                   style={{ width: Math.max(220, Math.round(board.width * boardScale)) }}
                 >
                   <img

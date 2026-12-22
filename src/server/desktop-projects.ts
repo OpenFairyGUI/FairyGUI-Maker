@@ -18,6 +18,11 @@ import { z } from "zod"
 import { analyzeProjectAssets, type ProjectAssetAnalysis } from "../asset-analysis"
 import { snapshotFileSystem } from "../project-snapshot"
 import { assertNotPrivateMakerPath, canonicalPathKey } from "./backend-files"
+import {
+  getMakerConfigFilePaths,
+  readConfigTextWithLegacyFallback,
+  writeConfigFileAtomic,
+} from "./maker-paths"
 import type { DesktopCheckpointService } from "./desktop-checkpoints"
 import type { GameExportProfile, GameExportResult, GameExportService, GameExportTarget } from "./export-game"
 import type { RegisteredProject } from "./host-types"
@@ -98,7 +103,7 @@ export type PatchDisplayNodeInput = {
     visible?: boolean
     alpha?: number
     text?: string
-    color?: string
+    color?: string | null
     scale9?: {
       enabled: boolean
       grid?: [number, number, number, number] | null
@@ -107,7 +112,14 @@ export type PatchDisplayNodeInput = {
 }
 
 export type PatchDisplayNodeResult =
-  | { ok: true; summary: DesktopProjectSummary | null; node: InspectedDisplayNode | null; revision: number }
+  | {
+    ok: true
+    summary: DesktopProjectSummary | null
+    node: InspectedDisplayNode | null
+    revision: number
+    appliedPatch?: PatchDisplayNodeInput["patch"]
+    inversePatch?: PatchDisplayNodeInput["patch"]
+  }
   | { ok: false; error: { code: string; message: string } }
 
 export type ResolvedResourceDiskPath = {
@@ -250,6 +262,7 @@ function buildOutlineSignature(runtime: OpenFairyGuiBackendRuntime, sessionId: s
  */
 export class DesktopProjectService {
   private readonly recentFile: string
+  private readonly legacyRecentFile: string
   private recent: RecentDesktopProject[] = []
   private readonly sessionPaths = new Map<string, { canonicalDir: string; fairyFile: string }>()
   private readonly cleanBaselines = new Map<string, { packageSignatures: OutlineSignature; componentSignatures: OutlineSignature }>()
@@ -267,12 +280,19 @@ export class DesktopProjectService {
     authorizeProjectRoot(canonicalDir: string): void
     ensureSessionPreview(sessionId: string, expectedRevision: number, meta?: { name?: string; directoryName?: string; fairyPath?: string }): { ok: true; project: RegisteredProject } | { ok: false; error: { code: string; message: string } }
   }) {
-    this.recentFile = path.join(deps.dataDir, "desktop-recent-projects.json")
+    const paths = getMakerConfigFilePaths(deps.dataDir, "recentProjects")
+    this.recentFile = paths.path
+    this.legacyRecentFile = paths.legacyPath
   }
 
   async init() {
     try {
-      const raw = JSON.parse(await readFile(this.recentFile, "utf-8"))
+      const text = await readConfigTextWithLegacyFallback(this.recentFile, this.legacyRecentFile)
+      if (!text) {
+        this.recent = []
+        return
+      }
+      const raw = JSON.parse(text)
       const parsed = z.array(recentProjectSchema).safeParse(raw)
       this.recent = parsed.success ? parsed.data.slice(0, MAX_RECENT_PROJECTS) : []
     } catch {
@@ -296,10 +316,9 @@ export class DesktopProjectService {
   }
 
   private async persistRecent() {
-    await mkdir(this.deps.dataDir, { recursive: true })
-    const temp = `${this.recentFile}.${randomUUID()}.tmp`
-    await writeFile(temp, JSON.stringify(this.recent, null, 2), "utf-8")
-    await rename(temp, this.recentFile)
+    await writeConfigFileAtomic(this.recentFile, JSON.stringify(this.recent, null, 2), {
+      legacyPath: this.legacyRecentFile,
+    })
   }
 
   getCanonicalPathForSession(sessionId: string): string | null {
@@ -819,6 +838,8 @@ export class DesktopProjectService {
 
     const operations: UamTransactionOperation[] = []
     const props: UamDisplayNodePropsUpdate = {}
+    const appliedPatch: PatchDisplayNodeInput["patch"] = {}
+    const inversePatch: PatchDisplayNodeInput["patch"] = {}
     const { patch } = input
 
     if (patch.x !== undefined || patch.y !== undefined) {
@@ -826,6 +847,10 @@ export class DesktopProjectService {
       const nextY = patch.y !== undefined && Number.isFinite(patch.y) ? Math.round(patch.y) : node.position.y
       if (nextX !== node.position.x || nextY !== node.position.y) {
         props.position = { x: nextX, y: nextY }
+        appliedPatch.x = nextX
+        appliedPatch.y = nextY
+        inversePatch.x = Math.round(node.position.x)
+        inversePatch.y = Math.round(node.position.y)
       }
     }
     if (patch.width !== undefined || patch.height !== undefined) {
@@ -833,40 +858,66 @@ export class DesktopProjectService {
       const nextH = patch.height !== undefined && Number.isFinite(patch.height) ? Math.max(0, Math.round(patch.height)) : node.size.height
       if (nextW !== node.size.width || nextH !== node.size.height) {
         props.size = { width: nextW, height: nextH }
+        appliedPatch.width = nextW
+        appliedPatch.height = nextH
+        inversePatch.width = Math.round(node.size.width)
+        inversePatch.height = Math.round(node.size.height)
       }
     }
     if (patch.visible !== undefined && patch.visible !== node.visible) {
       props.visible = patch.visible
+      appliedPatch.visible = patch.visible
+      inversePatch.visible = node.visible
     }
     if (patch.alpha !== undefined && Number.isFinite(patch.alpha)) {
       const clamped = Math.max(0, Math.min(1, Number(patch.alpha.toFixed(2))))
-      if (Math.abs(clamped - node.alpha) > 0.001) props.alpha = clamped
+      if (Math.abs(clamped - node.alpha) > 0.001) {
+        props.alpha = clamped
+        appliedPatch.alpha = clamped
+        inversePatch.alpha = Number(Number(node.alpha ?? 1).toFixed(2))
+      }
     }
     if (patch.text !== undefined) {
       if (node.kind === "text" || node.kind === "richText" || node.kind === "textInput") {
-        if (patch.text !== node.text) props.text = patch.text
+        if (patch.text !== node.text) {
+          props.text = patch.text
+          appliedPatch.text = patch.text
+          inversePatch.text = node.text
+        }
       } else if (node.kind === "component" && node.instanceProperties && "title" in node.instanceProperties) {
         if (patch.text !== node.instanceProperties.title) {
           props.componentInstanceProperties = { ...node.instanceProperties, title: patch.text }
+          appliedPatch.text = patch.text
+          inversePatch.text = node.instanceProperties.title
         }
       }
     }
-    if (patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color)) {
+    if (patch.color !== undefined && (patch.color === null || /^#[0-9a-fA-F]{6}$/.test(patch.color))) {
+      const validHex = (val: unknown): string | null =>
+        typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val) ? val : null
       if (node.kind === "text" || node.kind === "richText" || node.kind === "textInput") {
-        if (patch.color.toLowerCase() !== String(node.color ?? "").toLowerCase()) props.color = patch.color
+        if (typeof patch.color === "string" && patch.color.toLowerCase() !== String(node.color ?? "").toLowerCase()) {
+          props.color = patch.color
+          appliedPatch.color = patch.color
+          inversePatch.color = validHex(node.color) ?? "#000000"
+        }
       } else if (node.kind === "image") {
-        if (patch.color.toLowerCase() !== String(node.color ?? "").toLowerCase()) {
+        const prevColor = validHex(node.color)
+        const nextColor = patch.color
+        if ((nextColor ?? "").toLowerCase() !== (prevColor ?? "").toLowerCase()) {
           props.imageProperties = {
-            color: patch.color,
+            color: nextColor ?? "",
             flip: node.flip,
             fillMethod: node.fillMethod,
             fillOrigin: node.fillOrigin,
             fillClockwise: node.fillClockwise,
             fillAmount: node.fillAmount,
           }
+          appliedPatch.color = nextColor
+          inversePatch.color = prevColor
         }
       } else if (node.kind === "graph") {
-        if (patch.color.toLowerCase() !== String(node.fillColor ?? "").toLowerCase()) {
+        if (typeof patch.color === "string" && patch.color.toLowerCase() !== String(node.fillColor ?? "").toLowerCase()) {
           props.graphProperties = {
             graphType: node.graphType,
             lineSize: node.lineSize,
@@ -878,17 +929,25 @@ export class DesktopProjectService {
             startAngle: node.startAngle,
             distances: node.distances,
           }
+          appliedPatch.color = patch.color
+          inversePatch.color = validHex(node.fillColor) ?? "#ffffff"
         }
       } else if (node.kind === "movieClip") {
-        if (patch.color.toLowerCase() !== String(node.color ?? "").toLowerCase()) {
+        const prevColor = validHex(node.color)
+        const nextColor = patch.color
+        if ((nextColor ?? "").toLowerCase() !== (prevColor ?? "").toLowerCase()) {
           props.movieClipProperties = {
-            color: patch.color,
+            color: nextColor ?? "",
             frame: node.frame,
             playing: node.playing,
           }
+          appliedPatch.color = nextColor
+          inversePatch.color = prevColor
         }
       } else if (node.kind === "loader") {
-        if (patch.color.toLowerCase() !== String(node.color ?? "").toLowerCase()) {
+        const prevColor = validHex(node.color)
+        const nextColor = patch.color
+        if ((nextColor ?? "").toLowerCase() !== (prevColor ?? "").toLowerCase()) {
           props.loaderProperties = {
             url: node.url,
             fill: node.fill,
@@ -900,13 +959,15 @@ export class DesktopProjectService {
             vAlign: node.vAlign,
             playing: node.playing,
             frame: node.frame,
-            color: patch.color,
+            color: nextColor ?? "",
             fillMethod: node.fillMethod,
             fillOrigin: node.fillOrigin,
             fillClockwise: node.fillClockwise,
             fillAmount: node.fillAmount,
             clearOnPublish: node.clearOnPublish,
           }
+          appliedPatch.color = nextColor
+          inversePatch.color = prevColor
         }
       }
     }
@@ -934,15 +995,28 @@ export class DesktopProjectService {
         const nextGrid: [number, number, number, number] | null = patch.scale9.enabled
           ? (patch.scale9.grid ?? imgRes.image.scale9Grid ?? [defaultW, defaultH, defaultW, defaultH])
           : null
-        operations.push({
-          kind: "setImageResourceProps",
-          selector: { packageId: imgPkgId, resourceId: imgRes.id },
-          props: {
-            ...imgRes.image,
-            scaleOption: nextScaleOption,
-            scale9Grid: nextGrid,
-          },
-        })
+        const prevGrid = imgRes.image.scale9Grid ? [...imgRes.image.scale9Grid] as [number, number, number, number] : null
+        const scaleChanged = nextScaleOption !== imgRes.image.scaleOption
+          || JSON.stringify(nextGrid) !== JSON.stringify(prevGrid)
+        if (scaleChanged) {
+          operations.push({
+            kind: "setImageResourceProps",
+            selector: { packageId: imgPkgId, resourceId: imgRes.id },
+            props: {
+              ...imgRes.image,
+              scaleOption: nextScaleOption,
+              scale9Grid: nextGrid,
+            },
+          })
+          appliedPatch.scale9 = {
+            enabled: nextScaleOption === 1,
+            grid: nextGrid ? [...nextGrid] as [number, number, number, number] : null,
+          }
+          inversePatch.scale9 = {
+            enabled: imgRes.image.scaleOption === 1,
+            grid: prevGrid,
+          }
+        }
       }
     }
 
@@ -976,7 +1050,7 @@ export class DesktopProjectService {
       componentId: input.componentId,
       targetPath: input.targetPath,
     })
-    return { ok: true, summary, node: refreshedNode, revision: applied.data.revision }
+    return { ok: true, summary, node: refreshedNode, revision: applied.data.revision, appliedPatch, inversePatch }
   }
 
   async rollbackToCheckpoint(input: {

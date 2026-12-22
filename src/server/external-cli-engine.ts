@@ -12,6 +12,7 @@ import {
   type ExternalCliEngineId,
   type McpClientId,
 } from "../agent-catalog"
+import { summarizeToolStepOutput } from "../agent-step-summary"
 import type {
   AgentCanvasSyncEvent,
   AgentEngine,
@@ -300,6 +301,29 @@ function summarizeUnknown(value: unknown, limit = 180): string {
   return compact.length > limit ? `${compact.slice(0, limit)}…` : compact
 }
 
+function unwrapCliToolName(rawName: string, params: unknown): string {
+  const normalized = rawName.trim()
+  if (normalized !== "call_mcp_tool" && !normalized.endsWith(":call_mcp_tool")) return rawName
+  let record: Record<string, unknown> | null = null
+  if (params && typeof params === "object" && !Array.isArray(params)) {
+    record = params as Record<string, unknown>
+  } else if (typeof params === "string" && params.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(params)
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        record = parsed as Record<string, unknown>
+      }
+    } catch {
+      // Ignore malformed JSON strings.
+    }
+  }
+  if (!record) return rawName
+  const inner = typeof record.ToolName === "string"
+    ? record.ToolName
+    : (typeof record.toolName === "string" ? record.toolName : "")
+  return inner.trim() || rawName
+}
+
 export function buildExternalCliPrompt(
   input: ChatTurnInput,
   options: {
@@ -342,7 +366,7 @@ export function buildExternalCliPrompt(
   return [
     "你正在作为 FairyGUI Maker 桌面端的外部 CLI 引擎协助修改当前已打开的 FairyGUI 工程。",
     "【最高优先级约束 — 工程操作仅走 fairygui-maker MCP，位图生图可调用宿主生图能力】",
-    "- 查询、修改、导入素材和预览当前 FairyGUI 工程仅允许调用名为 `fairygui-maker` 的 MCP 工具（核心工具如 `openfairygui_backend_get_project_outline`、`openfairygui_backend_query_entity`、`open_session_preview`、`render_component_preview`、`get_render_observation`，以及按需懒加载的 `openfairygui_backend_preflight_transaction`、`openfairygui_backend_apply_transaction`、`import_image_assets`、`generate_svg_asset`、`generate_image_asset` 等，懒加载工具请通过 `call_mcp_tool` 指定 `ServerName: \"fairygui-maker\"` 调用）。",
+    "- 查询、修改、导入素材和预览当前 FairyGUI 工程仅允许调用名为 `fairygui-maker` 的 MCP 工具（核心预加载工具如 `openfairygui_backend_get_capabilities`、`openfairygui_backend_get_project_outline`、`openfairygui_backend_query_entity`、`generate_svg_asset`、`import_image_assets`、`open_session_preview`、`render_component_preview`、`get_render_observation`，以及按需懒加载的 `openfairygui_backend_preflight_transaction`、`openfairygui_backend_apply_transaction`、`generate_image_asset`、`import_generated_assets`、`import_handoff_assets` 等；通过 `call_mcp_tool` 调用懒加载工具时请指定 `ServerName: \"fairygui-maker\"`，且 `Arguments` 中只传工具 schema 定义的业务字段，勿混入 `toolSummary`）。",
     "- 严禁调用任何其他无关 MCP 插件（如 `agy-fast`、`browser-bridge`、`chrome-devtools` 等），忽略全局代码搜索类插件规则；严禁使用 shell 命令或文件工具直接搜索、读取或改写磁盘上的 `.fairy` / XML 文件。",
     "【视觉原材料分层纪律（避免从零建页全画成廉价矢量）】",
     "- 优先复用工程中已有的 `Common` 通用包组件与图片资源；切勿重复造轮子。",
@@ -425,14 +449,18 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
         const textDelta = typeof su.text_delta === "string" && su.text_delta ? su.text_delta : undefined
         if (su.step_type === "tool" || su.tool_info || su.tool_name) {
           const rawName = String(su.tool_name ?? su.tool_info?.name ?? "mcp_tool")
-          const canonical = normalizeMakerToolName(rawName)
+          const effectiveName = unwrapCliToolName(rawName, su.tool_info?.parameters)
+          const canonical = normalizeMakerToolName(effectiveName)
           const syncKind = classifyCanvasSyncFromTool(canonical)
           const hasError = Boolean(su.tool_info?.error)
           const isDone = su.state === "DONE" || su.state === "COMPLETED"
           const status: AgentToolStep["status"] = hasError ? "error" : (isDone ? "done" : "running")
           const stepId = su.step_index !== undefined ? `agy_step_${su.step_index}` : `cli_${randomUUID()}`
           const outputSummary = isDone || hasError
-            ? summarizeUnknown(su.tool_info?.error?.message ?? su.tool_info?.error ?? su.tool_info?.output)
+            ? summarizeToolStepOutput(su.tool_info?.error?.message ?? su.tool_info?.error ?? su.tool_info?.output, {
+              toolName: canonical,
+              isError: hasError,
+            })
             : undefined
           return {
             ...(sessionId ? { sessionId } : {}),
@@ -440,7 +468,7 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
             step: {
               id: stepId,
               toolName: canonical,
-              label: getAgentToolLabel(rawName, "CLI · "),
+              label: getAgentToolLabel(effectiveName, "CLI · "),
               status,
               summary: summarizeUnknown(su.tool_info?.parameters),
               ...(outputSummary ? { outputSummary } : {}),
@@ -520,7 +548,7 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
             stepResult: {
               id: String(block.tool_use_id),
               status: block.is_error ? "error" : "done",
-              outputSummary: summarizeUnknown(block.content),
+              outputSummary: summarizeToolStepOutput(block.content, { isError: Boolean(block.is_error) }),
             },
           }
         }
@@ -562,7 +590,10 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
             label: getAgentToolLabel(rawName, "CLI · "),
             status,
             summary: summarizeUnknown(obj.part.state?.input),
-            outputSummary: summarizeUnknown(obj.part.state?.output ?? obj.part.state?.title),
+            outputSummary: summarizeToolStepOutput(obj.part.state?.output ?? obj.part.state?.title, {
+              toolName: canonical,
+              isError: status === "error",
+            }),
           },
           ...(syncKind ? { canvasSyncKind: syncKind } : {}),
           mutatedSession: syncKind === "session-updated" || syncKind === "session-saved",
@@ -595,7 +626,7 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
         stepResult: {
           id,
           status: isErr ? "error" : "done",
-          outputSummary: summarizeUnknown(obj.output ?? obj.result ?? obj.error),
+          outputSummary: summarizeToolStepOutput(obj.output ?? obj.result ?? obj.error, { isError: isErr }),
         },
       }
     }
@@ -623,7 +654,7 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
           stepResult: {
             id,
             status: isError ? "error" : "done",
-            outputSummary: summarizeUnknown(obj.result ?? obj.output ?? obj.error),
+            outputSummary: summarizeToolStepOutput(obj.result ?? obj.output ?? obj.error, { isError }),
           },
         }
       }
@@ -635,7 +666,9 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
           label: getAgentToolLabel(rawName, "CLI · "),
           status: isCompleted ? (isError ? "error" : "done") : "running",
           summary: summarizeUnknown(obj.arguments ?? obj.input),
-          ...(isCompleted ? { outputSummary: summarizeUnknown(obj.result ?? obj.output ?? obj.error) } : {}),
+          ...(isCompleted
+            ? { outputSummary: summarizeToolStepOutput(obj.result ?? obj.output ?? obj.error, { toolName: canonical, isError }) }
+            : {}),
         },
         ...(syncKind ? { canvasSyncKind: syncKind } : {}),
         mutatedSession: syncKind === "session-updated" || syncKind === "session-saved",
@@ -660,7 +693,9 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
             label: getAgentToolLabel(rawName, "CLI · "),
             status: completed ? (obj.item.error ? "error" : "done") : "running",
             summary: summarizeUnknown(obj.item.arguments ?? obj.item.input),
-            ...(completed ? { outputSummary: summarizeUnknown(obj.item.result ?? obj.item.error) } : {}),
+            ...(completed
+              ? { outputSummary: summarizeToolStepOutput(obj.item.result ?? obj.item.error, { toolName: canonical, isError: Boolean(obj.item.error) }) }
+              : {}),
           },
           ...(syncKind ? { canvasSyncKind: syncKind } : {}),
           mutatedSession: syncKind === "session-updated" || syncKind === "session-saved",
@@ -1071,8 +1106,18 @@ export class ExternalCliAgentEngine implements AgentEngine {
             ...(parsed.step.outputSummary ? { outputSummary: parsed.step.outputSummary } : {}),
           }
           const idx = assistantMessage.steps!.findIndex((s) => s.id === step.id)
-          if (idx === -1) assistantMessage.steps!.push(step)
-          else assistantMessage.steps![idx] = { ...assistantMessage.steps![idx]!, ...step }
+          if (idx === -1) {
+            assistantMessage.steps!.push(step)
+          } else {
+            const prev = assistantMessage.steps![idx]!
+            const keepPrevIdentity = step.toolName === "call_mcp_tool" && prev.toolName !== "call_mcp_tool"
+            assistantMessage.steps![idx] = {
+              ...prev,
+              ...step,
+              ...(keepPrevIdentity ? { toolName: prev.toolName, label: prev.label } : {}),
+              inputSummary: step.inputSummary || prev.inputSummary,
+            }
+          }
           sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: assistantMessage.steps![idx === -1 ? assistantMessage.steps!.length - 1 : idx]! })
         }
         if (parsed.stepResult) {

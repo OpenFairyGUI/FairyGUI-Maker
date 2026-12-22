@@ -1,12 +1,14 @@
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import test from "node:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+import { createNodeBackendRuntime } from "@openfairygui/backend/node"
 import { Document } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
-import { createHostBackendFileSystem, PRIVATE_PROJECT_ERROR } from "../src/server/backend-files"
+import { createHostBackendFileSystem, getHostSessionLockPath, PRIVATE_PROJECT_ERROR } from "../src/server/backend-files"
+import { getMakerLocksDir } from "../src/server/maker-paths"
 import { startMakerHost } from "../src/server/index"
 
 test("Host project writes exclude private data, ancestors and aliases while sibling projects remain editable", async (t) => {
@@ -43,10 +45,26 @@ test("Host project writes exclude private data, ancestors and aliases while sibl
     const state = await fetch(`${host.origin}/api/sessions`, { headers: { Authorization: `Bearer ${host.token}` } }).then((response) => response.json())
     assert.equal(state.projects.length, 0)
     assert.equal(state.activity[0].errorCode, "project_open_failed")
-    assert.ok(!(await readdir(root)).some((name) => name.endsWith(".backend.lock")), "denied opens must not create locks")
+    assert.ok(!(await readdir(root)).some((name) => name.includes(".backend.lock")), "denied opens must not create locks beside projects")
+    const locksBeforeOpen = await readdir(getMakerLocksDir(dataDir)).catch(() => [] as string[])
+    assert.deepEqual(locksBeforeOpen, [], "denied opens must not create locks in dataDir/locks")
     const opened = await call("open_session", { projectPath: projectDir })
     assert.equal(opened.ok, true)
     sessionId = opened.data.sessionId
+    assert.ok(
+      !(await readdir(root)).some((name) => name.includes(".backend.lock") || name.includes(".coordination")),
+      "opening a project must not create lock or coordination entries beside the project directory",
+    )
+    const expectedLockName = basename(getHostSessionLockPath(dataDir, projectDir))
+    const locksWhileOpen = await readdir(getMakerLocksDir(dataDir))
+    assert.ok(locksWhileOpen.includes(expectedLockName), `session lock should live in dataDir/locks (${expectedLockName})`)
+    const peerRuntime = createNodeBackendRuntime({
+      allowedProjectRoots: [root],
+      fileSystem: await createHostBackendFileSystem(dataDir),
+    })
+    const conflict = await peerRuntime.openSession({ projectPath: projectDir })
+    assert.equal(conflict.ok, false)
+    assert.equal(conflict.error.code, "lock_conflict")
     assert.equal((await call("apply_transaction", { sessionId, expectedRevision: 0, operations: [{ kind: "renameResource", selector: { packageId: "DEMO0001", resourceId: "MAIN0001" }, newName: "After" }] })).ok, true)
     const input = { sessionId, expectedRevision: 1 }
     const approval = (await call("save_session", input)).error.approval
@@ -64,6 +82,15 @@ test("Host project writes exclude private data, ancestors and aliases while sibl
       await assert.rejects(fs.runProjectWriteTransaction!(projectPath, write), { code: PRIVATE_PROJECT_ERROR })
     }
     await call("close_session", { sessionId }); sessionId = undefined
+    const locksAfterClose = await readdir(getMakerLocksDir(dataDir))
+    assert.ok(!locksAfterClose.includes(expectedLockName), "closing a session must release its consolidated lock file")
+    assert.ok(
+      !(await readdir(root)).some((name) => name.includes(".backend.lock") || name.includes(".coordination")),
+      "project parent directory must remain clean after session close",
+    )
+    const reopenedByPeer = await peerRuntime.openSession({ projectPath: projectDir })
+    assert.equal(reopenedByPeer.ok, true, "peer runtime sharing dataDir can acquire the lock after close")
+    await peerRuntime.closeSession({ sessionId: reopenedByPeer.data.sessionId })
     await rename(projectDir, `${projectDir}-original`)
     await symlink(insideDir, projectDir, process.platform === "win32" ? "junction" : "dir")
     await assert.rejects(fs.runProjectWriteTransaction!(projectDir, write), { code: PRIVATE_PROJECT_ERROR }, "save must recheck a replaced ancestor")

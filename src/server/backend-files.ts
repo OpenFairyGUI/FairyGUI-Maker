@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
+import { mkdir } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { createNodeBackendFileSystem, type BackendFileSystem } from "@openfairygui/backend/node"
+import { getMakerLocksDir } from "./maker-paths"
 
 /**
  * Canonicalizes a filesystem path for stable Map keys / hashes across Windows 8.3 short paths
@@ -47,9 +50,20 @@ export async function assertNotPrivateMakerPath(targetPath: string, dataDir: str
   }
 }
 
+/**
+ * Computes a consolidated, collision-resistant lock file path inside Maker's private `<dataDir>/locks/` directory
+ * so opening projects never leaves `.openfairygui.backend.lock` or `.coordination` entries beside user projects.
+ */
+export function getHostSessionLockPath(dataDir: string, canonicalProjectPath: string): string {
+  const key = canonicalPathKey(canonicalProjectPath)
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 24)
+  return join(getMakerLocksDir(dataDir), `${hash}.openfairygui.backend.lock`)
+}
+
 export async function createHostBackendFileSystem(dataDir: string): Promise<BackendFileSystem> {
   const base = createNodeBackendFileSystem()
-  const privateRoots = [resolve(dataDir), await base.resolvePath(dataDir)]
+  const canonicalDataDir = await base.resolvePath(dataDir)
+  const privateRoots = [resolve(dataDir), canonicalDataDir]
   const assertProjectRoot = async (projectRoot: string) => {
     const canonical = await base.resolvePath(projectRoot)
     const roots = [...privateRoots, await base.resolvePath(dataDir)]
@@ -60,6 +74,13 @@ export async function createHostBackendFileSystem(dataDir: string): Promise<Back
   }
   return {
     ...base,
+    getSessionLockPath(canonicalProjectPath) {
+      return getHostSessionLockPath(canonicalDataDir, canonicalProjectPath)
+    },
+    async acquireSessionLock(lockPath) {
+      await mkdir(dirname(lockPath), { recursive: true })
+      return await base.acquireSessionLock(lockPath)
+    },
     async validateProjectRoot(projectRoot) {
       await assertProjectRoot(projectRoot)
       await base.validateProjectRoot!(projectRoot)

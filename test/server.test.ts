@@ -718,7 +718,7 @@ test("Maker Host imports, validates, serves, and reloads immutable Player artifa
     assert.equal(completed.status, 201)
     const artifact = (await completed.json()).artifact
     assert.match(artifact.artifactId, /^artifact_[a-f0-9]{24}$/)
-    assert.equal(artifact.runtimeProfile, "layaair-3.3.10/fairygui")
+    assert.equal(artifact.runtimeProfile, "layaair-3.4.4/fairygui")
     assert.equal(artifact.packages[0].packageId, "DEMO0001")
     assert.deepEqual(artifact.packages[0].components, [{ id: "MAIN0001", name: "Main" }])
     assert.equal(artifact.files[0].size, binary.byteLength)

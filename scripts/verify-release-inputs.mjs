@@ -19,10 +19,10 @@ export async function verifyReleaseInputs(root, { upstream = false, githubReposi
   const notices = await readFile(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8")
   const lock = JSON.parse(await readFile(path.join(root, "vendor-runtime.lock.json"), "utf8"))
   assert.equal(lock.schemaVersion, 1)
-  assert.equal(lock.runtimeProfile, "layaair-3.3.10/fairygui")
+  assert.equal(lock.runtimeProfile, "layaair-3.4.4/fairygui")
   assert.match(lock.source.repository, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/)
   assert.match(lock.source.commit, /^[a-f0-9]{40}$/)
-  assert.equal(lock.source.method, "copy-prebuilt")
+  assert.ok(lock.source.method === "copy-prebuilt" || lock.source.method === "hybrid-prebuilt")
   assert.deepEqual(lock.files.map((file) => file.path).sort(), runtimeFiles.map((file) => `public/viewer-runtime/${file}`))
   assert.deepEqual((await readdir(path.join(root, "public/viewer-runtime"))).filter((file) => file.endsWith(".js")).sort(), runtimeFiles)
   for (const file of lock.files) {
@@ -35,7 +35,7 @@ export async function verifyReleaseInputs(root, { upstream = false, githubReposi
     assert.equal(bytes.length, file.byteLength, `Runtime byte length changed: ${file.path}`)
     assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256, `Runtime checksum changed: ${file.path}`)
     assert.ok(notices.includes(`| \`${file.path}\` | ${file.byteLength} | \`${file.sha256}\` |`), `Runtime notice disagrees with lock: ${file.path}`)
-    if (upstream) {
+    if (upstream && file.origin !== "layaair-ide-minified") {
       const source = `${lock.source.repository.replace("github.com", "raw.githubusercontent.com")}/${lock.source.commit}/${file.sourcePath}`
       const response = await fetch(source, { signal: AbortSignal.timeout(30_000) })
       assert.equal(response.status, 200, `Runtime source is unavailable: ${source}`)

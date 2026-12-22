@@ -26,6 +26,8 @@ import {
   Keyboard,
   Layers,
   LayoutGrid,
+  Monitor,
+  Moon,
   MousePointer2,
   Package,
   PanelLeft,
@@ -33,6 +35,7 @@ import {
   Pin,
   Play,
   Plug,
+  Redo2,
   RefreshCw,
   RotateCcw,
   Save,
@@ -41,8 +44,10 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   TriangleAlert,
+  Undo2,
   Upload,
   X,
   ZoomIn,
@@ -67,6 +72,7 @@ import {
   toDesktopImageGenClientConfig,
   type SettingsTabId,
 } from "@/components/desktop-dialogs"
+import { DesktopTitleBar, useDesktopWindowState } from "@/components/desktop-titlebar"
 import { DesktopMicroInspector } from "@/components/desktop-micro-inspector"
 import { QuickJumpDialog, ShortcutsHelpDialog, type QuickJumpAction } from "@/components/desktop-quick-jump"
 import { DesktopResourcesPanel } from "@/components/desktop-resources-panel"
@@ -92,7 +98,17 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { ToastViewport, type ToastItem, type ToastTone } from "@/components/ui/toast"
 import { ViewerLoading } from "@/components/workbench"
 import { getArtifact, getSessions } from "@/lib/api"
+import type { DesktopWindowState } from "../desktop/ipc-contract"
 import { getDesktopApi } from "@/lib/desktop-bridge"
+import { ManualEditHistory, type ManualEditHistorySnapshot } from "@/lib/edit-history"
+import {
+  THEME_PREFS_EVENT,
+  cycleThemePreference,
+  loadThemePreference,
+  saveThemePreference,
+  themePreferenceLabel,
+  type ThemePreference,
+} from "@/lib/theme"
 import { startPlayerRenderer } from "@/lib/player"
 import { watchRenderViewport, type RenderSessionClient } from "@/lib/render-session"
 import {
@@ -306,7 +322,7 @@ function applyOptimisticPatchToInspectedNode(
     ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
     ...(patch.alpha !== undefined ? { alpha: Math.max(0, Math.min(1, Number(patch.alpha.toFixed(2)))) } : {}),
     ...(patch.text !== undefined ? { text: patch.text } : {}),
-    ...(patch.color !== undefined ? { color: patch.color } : {}),
+    ...(patch.color !== undefined ? { color: patch.color === null ? "#ffffff" : patch.color } : {}),
     scale9: nextScale9,
   }
 }
@@ -389,6 +405,8 @@ function formatRelativeTime(iso: string) {
 
 export function DesktopStudio() {
   const desktop = getDesktopApi()
+  const { windowState } = useDesktopWindowState()
+  const [appVersion, setAppVersion] = useState("")
   const [summary, setSummary] = useState<DesktopProjectSummary | null>(null)
   const [recentProjects, setRecentProjects] = useState<RecentDesktopProject[]>([])
   const [openingPath, setOpeningPath] = useState("")
@@ -410,6 +428,7 @@ export function DesktopStudio() {
   useEffect(() => {
     void refreshRecent()
     if (desktop) {
+      void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
       void desktop.syncImageGenConfig(
         toDesktopImageGenClientConfig(loadImageGenPreferences(), loadByokPreferences()),
       )
@@ -458,11 +477,16 @@ export function DesktopStudio() {
 
   if (!desktop) return null
 
+  const windowFrameClass = !windowState.isMaximized && !windowState.isFullScreen
+    ? "border border-border/80"
+    : ""
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className={`flex h-screen flex-col overflow-hidden bg-background text-foreground ${windowFrameClass}`}>
       {summary ? (
         <DesktopStudioWorkspace
           summary={summary}
+          windowState={windowState}
           aiStreaming={aiStreaming}
           onAiStreamingChange={setAiStreaming}
           onSummaryChange={setSummary}
@@ -477,6 +501,8 @@ export function DesktopStudio() {
         />
       ) : (
         <DesktopLauncher
+          appVersion={appVersion}
+          windowState={windowState}
           recentProjects={recentProjects}
           openingPath={openingPath}
           openError={openError}
@@ -510,6 +536,8 @@ export function DesktopStudio() {
 }
 
 function DesktopLauncher({
+  appVersion,
+  windowState,
   recentProjects,
   openingPath,
   openError,
@@ -520,6 +548,8 @@ function DesktopLauncher({
   onOpenMcp,
   onOpenSettings,
 }: {
+  appVersion: string
+  windowState: DesktopWindowState
   recentProjects: RecentDesktopProject[]
   openingPath: string
   openError: string
@@ -534,8 +564,15 @@ function DesktopLauncher({
   const [dragging, setDragging] = useState(false)
   const [missingPaths, setMissingPaths] = useState<Set<string>>(() => new Set())
   const [launcherNotice, setLauncherNotice] = useState("")
+  const [themePref, setThemePref] = useState<ThemePreference>(loadThemePreference)
   const revealLabel = desktop?.platform === "darwin" ? "在 Finder 中显示" : "在资源管理器中显示"
   const pathSep = desktop?.platform === "win32" ? "\\" : "/"
+
+  useEffect(() => {
+    const syncTheme = () => setThemePref(loadThemePreference())
+    window.addEventListener(THEME_PREFS_EVENT, syncTheme)
+    return () => window.removeEventListener(THEME_PREFS_EVENT, syncTheme)
+  }, [])
 
   useEffect(() => {
     if (!desktop || recentProjects.length === 0) {
@@ -572,28 +609,55 @@ function DesktopLauncher({
 
   return (
     <div
-      className="flex h-full flex-col bg-[radial-gradient(circle_at_top_center,oklch(0.27_0.06_255/0.28),transparent_42rem)]"
+      className="maker-launcher-bg flex h-full flex-col"
       onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
       }}
       onDrop={handleDrop}
     >
-      <header className="flex h-14 shrink-0 items-center justify-between border-b px-6">
-        <div className="flex items-center gap-2.5">
-          <div className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <Sparkles className="size-4" aria-hidden="true" />
+      <DesktopTitleBar
+        windowState={windowState}
+        left={(
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="grid size-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+              <Sparkles className="size-3.5" aria-hidden="true" />
+            </div>
+            <span className="font-heading text-[13px] font-semibold leading-none tracking-tight">FairyGUI Maker</span>
+            {appVersion ? (
+              <span className="rounded border border-border/80 bg-background/70 px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                v{appVersion}
+              </span>
+            ) : null}
+            <span className="hidden truncate text-[11px] text-muted-foreground sm:inline">· AI 游戏 UI 桌面工作台</span>
           </div>
-          <div>
-            <div className="font-heading text-sm font-semibold leading-none">FairyGUI Maker</div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">AI 游戏 UI 桌面工作台</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onOpenMcp}><Plug className="size-3.5" />连接外部 MCP</Button>
-          <Button type="button" variant="outline" size="sm" onClick={onOpenSettings}><Settings className="size-3.5" />模型设置</Button>
-        </div>
-      </header>
+        )}
+        right={(
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              aria-label={`切换界面主题（当前：${themePreferenceLabel(themePref)}）`}
+              title={`外观主题：${themePreferenceLabel(themePref)}（点击切换深色 / 浅色 / 跟随系统）`}
+              onClick={() => {
+                const next = cycleThemePreference(themePref)
+                setThemePref(next)
+                saveThemePreference(next)
+              }}
+            >
+              {themePref === "light" ? <Sun className="size-3.5" /> : themePref === "system" ? <Monitor className="size-3.5" /> : <Moon className="size-3.5" />}
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={onOpenMcp}>
+              <Plug className="size-3.5" />连接外部 MCP
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={onOpenSettings}>
+              <Settings className="size-3.5" />模型设置
+            </Button>
+          </>
+        )}
+      />
 
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-8 overflow-y-auto px-6 py-10">
         <section className={`rounded-2xl border-2 border-dashed p-10 text-center transition-colors ${dragging ? "border-blue-400 bg-blue-500/10" : "border-border/80 bg-card/70"}`}>
@@ -714,6 +778,7 @@ function DesktopLauncher({
 
 function DesktopStudioWorkspace({
   summary,
+  windowState,
   aiStreaming,
   onAiStreamingChange,
   onSummaryChange,
@@ -723,6 +788,7 @@ function DesktopStudioWorkspace({
   onOpenSettings,
 }: {
   summary: DesktopProjectSummary
+  windowState: DesktopWindowState
   aiStreaming: boolean
   onAiStreamingChange: (streaming: boolean) => void
   onSummaryChange: (next: DesktopProjectSummary) => void
@@ -773,7 +839,11 @@ function DesktopStudioWorkspace({
     } | null
   }>({ inFlight: false, pending: null })
   const wheelZoomQueueRef = useRef<{ inFlight: boolean; pendingZoom: number | null }>({ inFlight: false, pendingZoom: null })
+  const editHistoryRef = useRef<ManualEditHistory>(new ManualEditHistory())
+  const historyApplyingRef = useRef(false)
   const toastTimersRef = useRef<Map<string, number>>(new Map())
+  const [editHistoryState, setEditHistoryState] = useState<ManualEditHistorySnapshot>(() => editHistoryRef.current.getSnapshot())
+  const [themePref, setThemePref] = useState<ThemePreference>(loadThemePreference)
   const [initialPanelLayout] = useState<Layout | undefined>(() => loadStudioPanelLayout())
   const [leftCollapsed, setLeftCollapsed] = useState(() => (initialPanelLayout ? initialPanelLayout["studio-left"] === 0 : false))
   const [rightCollapsed, setRightCollapsed] = useState(() => (initialPanelLayout ? initialPanelLayout["studio-right"] === 0 : false))
@@ -1193,6 +1263,18 @@ function DesktopStudioWorkspace({
           void loadNodeInspector(job.targetPath, job.packageId, job.componentId)
         } else {
           latestRevisionRef.current = result.revision
+          if (result.appliedPatch && result.inversePatch) {
+            const snap = editHistoryRef.current.push({
+              packageId: job.packageId,
+              componentId: job.componentId,
+              displayNodeId: job.displayNodeId,
+              targetPath: job.targetPath,
+              nodeName: job.nodeName,
+              beforePatch: result.inversePatch,
+              afterPatch: result.appliedPatch,
+            })
+            setEditHistoryState(snap)
+          }
           if (result.summary) onSummaryChange(result.summary)
           if (!patchQueueRef.current.pending && result.node) {
             setInspectedNode(result.node)
@@ -1238,6 +1320,86 @@ function DesktopStudioWorkspace({
     }
     await drainPatchQueue()
   }, [drainPatchQueue, inspectedNode])
+
+  // Clear manual edit undo/redo stack whenever the underlying session is replaced (project switch, discard, or AI rollback).
+  useEffect(() => {
+    setEditHistoryState(editHistoryRef.current.clear())
+  }, [summary.session.sessionId])
+
+  useEffect(() => {
+    const syncTheme = () => setThemePref(loadThemePreference())
+    window.addEventListener(THEME_PREFS_EVENT, syncTheme)
+    return () => window.removeEventListener(THEME_PREFS_EVENT, syncTheme)
+  }, [])
+
+  const performHistoryStep = useCallback(async (direction: "undo" | "redo") => {
+    if (historyApplyingRef.current || patchQueueRef.current.inFlight || patchQueueRef.current.pending) return
+    const entry = direction === "undo" ? editHistoryRef.current.peekUndo() : editHistoryRef.current.peekRedo()
+    if (!entry) {
+      setStatusNotice(direction === "undo" ? "暂无可撤销的手动微调操作。" : "暂无可重做的手动微调操作。")
+      return
+    }
+    historyApplyingRef.current = true
+    setInspectSaving(true)
+    try {
+      const targetPatch = direction === "undo" ? entry.beforePatch : entry.afterPatch
+      const result = await desktop.patchNode({
+        sessionId: summary.session.sessionId,
+        expectedRevision: latestRevisionRef.current,
+        packageId: entry.packageId,
+        componentId: entry.componentId,
+        displayNodeId: entry.displayNodeId,
+        targetPath: entry.targetPath,
+        patch: targetPatch,
+      })
+      if (!result.ok) {
+        pushToast({
+          tone: "warning",
+          message: direction === "undo" ? `撤销失败：${entry.label}` : `重做失败：${entry.label}`,
+          detail: result.error.message,
+        })
+        const fresh = await desktop.getProjectSummary(summary.project.projectId).catch(() => null)
+        if (fresh) {
+          latestRevisionRef.current = fresh.session.revision
+          onSummaryChange(fresh)
+        }
+        return
+      }
+      const nextSnap = direction === "undo"
+        ? editHistoryRef.current.commitUndo()
+        : editHistoryRef.current.commitRedo()
+      setEditHistoryState(nextSnap)
+      latestRevisionRef.current = result.revision
+      if (result.summary) onSummaryChange(result.summary)
+      if (result.node) {
+        setInspectedNode((prev) => (
+          prev && prev.packageId === entry.packageId && prev.componentId === entry.componentId && prev.displayNodeId === entry.displayNodeId
+            ? result.node!
+            : prev
+        ))
+      }
+      setStatusNotice(`${direction === "undo" ? "已撤销" : "已重做"}：${entry.label}（rev ${result.revision}）`)
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      pushToast({
+        tone: "error",
+        message: direction === "undo" ? "撤销微调失败" : "重做微调失败",
+        detail: msg,
+        copyText: msg,
+      })
+    } finally {
+      historyApplyingRef.current = false
+      setInspectSaving(false)
+    }
+  }, [desktop, onSummaryChange, pushToast, summary.project.projectId, summary.session.sessionId])
+
+  useEffect(() => {
+    const unsubscribe = desktop.onMenuAction((action) => {
+      if (document.querySelector("dialog[open]")) return
+      void performHistoryStep(action)
+    })
+    return unsubscribe
+  }, [desktop, performHistoryStep])
 
   const copyToClipboard = useCallback((value: string, label: string) => {
     void navigator.clipboard?.writeText(value).then(() => {
@@ -2184,6 +2346,24 @@ function DesktopStudioWorkspace({
   }, [])
 
   const quickJumpActions = useMemo<QuickJumpAction[]>(() => [
+    ...(editHistoryState.canUndo
+      ? [{
+        id: "undo",
+        label: `撤销：${editHistoryState.undoLabel}`,
+        shortcut: `${modKey}+Z`,
+        keywords: "undo 撤销 回退 微调",
+        run: () => void performHistoryStep("undo"),
+      }]
+      : []),
+    ...(editHistoryState.canRedo
+      ? [{
+        id: "redo",
+        label: `重做：${editHistoryState.redoLabel}`,
+        shortcut: `${modKey}+Shift+Z`,
+        keywords: "redo 重做 恢复 微调",
+        run: () => void performHistoryStep("redo"),
+      }]
+      : []),
     {
       id: "save",
       label: "保存当前草稿到磁盘",
@@ -2236,10 +2416,40 @@ function DesktopStudioWorkspace({
       run: () => toggleRightPanel(),
     },
     {
+      id: "theme-light",
+      label: "切换为浅色主题",
+      keywords: "theme light appearance 浅色 外观 主题",
+      run: () => {
+        setThemePref("light")
+        saveThemePreference("light")
+        pushToast({ tone: "info", message: "已切换为浅色主题。" })
+      },
+    },
+    {
+      id: "theme-dark",
+      label: "切换为深色主题",
+      keywords: "theme dark appearance 深色 外观 主题",
+      run: () => {
+        setThemePref("dark")
+        saveThemePreference("dark")
+        pushToast({ tone: "info", message: "已切换为深色主题。" })
+      },
+    },
+    {
+      id: "theme-system",
+      label: "外观主题跟随系统",
+      keywords: "theme system appearance 跟随系统 外观 主题",
+      run: () => {
+        setThemePref("system")
+        saveThemePreference("system")
+        pushToast({ tone: "info", message: "界面外观已设为跟随系统。" })
+      },
+    },
+    {
       id: "settings",
-      label: "打开模型、图像生成与插件设置",
+      label: "打开模型、外观与插件设置",
       shortcut: `${modKey}+,`,
-      keywords: "settings config byok model",
+      keywords: "settings config byok model theme 外观",
       run: () => onOpenSettings(),
     },
     {
@@ -2249,7 +2459,7 @@ function DesktopStudioWorkspace({
       keywords: "keyboard hotkey help",
       run: () => setShortcutsHelpOpen(true),
     },
-  ], [leftCollapsed, modKey, onOpenSettings, pushToast, resetCanvasView, rightCollapsed, summary.session.dirty, summary.session.revision, toggleLeftPanel, toggleRightPanel])
+  ], [editHistoryState.canRedo, editHistoryState.canUndo, editHistoryState.redoLabel, editHistoryState.undoLabel, leftCollapsed, modKey, onOpenSettings, performHistoryStep, pushToast, resetCanvasView, rightCollapsed, summary.session.dirty, summary.session.revision, toggleLeftPanel, toggleRightPanel])
 
   // Global desktop workbench keyboard shortcuts.
   useEffect(() => {
@@ -2265,6 +2475,18 @@ function DesktopStudioWorkspace({
           return
         }
         if (hasOpenModal) return
+        if (!isKeyboardTypingTarget(event.target)) {
+          if (keyLower === "z") {
+            event.preventDefault()
+            void performHistoryStep(event.shiftKey ? "redo" : "undo")
+            return
+          }
+          if (!isMac && keyLower === "y") {
+            event.preventDefault()
+            void performHistoryStep("redo")
+            return
+          }
+        }
         if (keyLower === "s") {
           event.preventDefault()
           if (event.shiftKey) {
@@ -2367,6 +2589,7 @@ function DesktopStudioWorkspace({
     inspectedNode,
     isMac,
     onOpenSettings,
+    performHistoryStep,
     pushToast,
     resetCanvasView,
     selectedNode,
@@ -2396,55 +2619,154 @@ function DesktopStudioWorkspace({
 
   return (
     <>
-      {/* Top 48px Studio Header */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-sidebar px-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant={leftCollapsed ? "secondary" : "ghost"}
-            size="icon"
-            className="size-8 shrink-0"
-            onClick={toggleLeftPanel}
-            aria-label={leftCollapsed ? "展开左侧栏" : "折叠左侧栏"}
-            title={`${leftCollapsed ? "展开" : "折叠"}左侧栏 (${modKey}+B)`}
-          >
-            <PanelLeft className="size-4" />
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => requestLeaveOrCreate("close")} title="返回启动页">
-            <ArrowLeft className="size-4" />
-            <span className="hidden sm:inline">工程</span>
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => requestLeaveOrCreate("create")} title="新建空白 FairyGUI 工程">
-            <FolderPlus className="size-4" />
-            <span className="hidden md:inline">新建</span>
-          </Button>
-          <span className="h-4 w-px bg-border" aria-hidden="true" />
-          <button
-            type="button"
-            onClick={() => void desktop.openInFolder(summary.session.canonicalProjectPath)}
-            title={`${revealLabel}：${summary.session.canonicalProjectPath}`}
-            className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium hover:bg-accent"
-          >
-            <FolderOpen className="size-4 shrink-0 text-blue-400" aria-hidden="true" />
-            <span className="truncate">{summary.project.name}</span>
-          </button>
+      {/* Unified Cross-Platform Custom Window Titlebar (40px) */}
+      <DesktopTitleBar
+        windowState={windowState}
+        left={(
+          <>
+            <div className="grid size-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+              <Sparkles className="size-3.5" aria-hidden="true" />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => requestLeaveOrCreate("close")}
+              title="返回启动页"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span className="hidden sm:inline">工程</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => requestLeaveOrCreate("create")}
+              title="新建空白 FairyGUI 工程"
+            >
+              <FolderPlus className="size-3.5" />
+              <span className="hidden md:inline">新建</span>
+            </Button>
+            <span className="h-3.5 w-px shrink-0 bg-border" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => void desktop.openInFolder(summary.session.canonicalProjectPath)}
+              title={`${revealLabel}：${summary.session.canonicalProjectPath}`}
+              className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium hover:bg-accent"
+            >
+              <FolderOpen className="size-3.5 shrink-0 text-blue-400" aria-hidden="true" />
+              <span className="max-w-44 truncate">{summary.project.name}</span>
+              {summary.session.dirty ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="存在未保存草稿" aria-label="存在未保存草稿" />
+              ) : null}
+            </button>
+          </>
+        )}
+        center={(
           <button
             type="button"
             onClick={() => setQuickJumpOpen(true)}
             title={`快速跳转组件或执行工作台命令 (${modKey}+K)`}
-            className="hidden items-center gap-1.5 rounded-md border bg-background/70 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground lg:flex"
+            className="maker-no-drag flex h-7 w-full max-w-72 items-center justify-between gap-2 rounded-md border border-border/80 bg-background/75 px-2.5 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
-            <Search className="size-3" aria-hidden="true" />
-            <span>快速跳转</span>
-            <kbd className="rounded bg-muted px-1 py-0.2 font-mono text-[10px]">{modKey}+K</kbd>
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Search className="size-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">快速跳转组件或命令…</span>
+            </span>
+            <kbd className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none">{modKey}+K</kbd>
           </button>
-        </div>
+        )}
+        right={(
+          <>
+            <Button
+              type="button"
+              variant={leftCollapsed ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7 shrink-0"
+              aria-pressed={!leftCollapsed}
+              onClick={toggleLeftPanel}
+              aria-label={leftCollapsed ? "展开左侧栏" : "折叠左侧栏"}
+              title={`${leftCollapsed ? "展开" : "折叠"}左侧栏 (${modKey}+B)`}
+            >
+              <PanelLeft className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant={rightCollapsed ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7 shrink-0"
+              aria-pressed={!rightCollapsed}
+              onClick={toggleRightPanel}
+              aria-label={rightCollapsed ? "展开右侧 AI 栏" : "折叠右侧 AI 栏"}
+              title={`${rightCollapsed ? "展开" : "折叠"}右侧 AI 栏 (${modKey}+\\)`}
+            >
+              <PanelRight className="size-3.5" />
+            </Button>
+            <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border/80" aria-hidden="true" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              aria-label={`切换界面主题（当前：${themePreferenceLabel(themePref)}）`}
+              title={`外观主题：${themePreferenceLabel(themePref)}（点击切换深色 / 浅色 / 跟随系统）`}
+              onClick={() => {
+                const next = cycleThemePreference(themePref)
+                setThemePref(next)
+                saveThemePreference(next)
+              }}
+            >
+              {themePref === "light" ? <Sun className="size-3.5" /> : themePref === "system" ? <Monitor className="size-3.5" /> : <Moon className="size-3.5" />}
+            </Button>
+            <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="快捷键说明" title="桌面快捷键速查 (?)" onClick={() => setShortcutsHelpOpen(true)}>
+              <Keyboard className="size-3.5" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="模型与偏好设置" title={`模型、引擎与版本设置 (${modKey}+,)`} onClick={() => onOpenSettings()}>
+              <Settings className="size-3.5" />
+            </Button>
+          </>
+        )}
+      />
 
-        {/* Center Status & Persistence Capsule */}
-        <div className="flex items-center gap-1.5 rounded-lg border bg-background/80 px-2 py-1">
+      {/* Studio Persistence & Project Action Bar (40px) */}
+      <div
+        role="toolbar"
+        aria-label="工程编辑与发布操作"
+        className="flex h-10 shrink-0 items-center justify-between gap-3 border-b bg-card/70 px-3"
+      >
+        <div role="group" aria-label="撤销重做与保存发布" className="flex min-w-0 items-center gap-1.5">
+          <div className="flex items-center gap-0.5">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7"
+              disabled={!editHistoryState.canUndo || inspectSaving || Boolean(busyAction)}
+              aria-label={editHistoryState.canUndo ? `撤销：${editHistoryState.undoLabel}` : "暂无可撤销微调"}
+              title={editHistoryState.canUndo ? `撤销：${editHistoryState.undoLabel} (${modKey}+Z)` : `暂无可撤销微调 (${modKey}+Z)`}
+              onClick={() => void performHistoryStep("undo")}
+            >
+              <Undo2 className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7"
+              disabled={!editHistoryState.canRedo || inspectSaving || Boolean(busyAction)}
+              aria-label={editHistoryState.canRedo ? `重做：${editHistoryState.redoLabel}` : "暂无可重做微调"}
+              title={editHistoryState.canRedo ? `重做：${editHistoryState.redoLabel} (${modKey}+Shift+Z)` : `暂无可重做微调 (${modKey}+Shift+Z)`}
+              onClick={() => void performHistoryStep("redo")}
+            >
+              <Redo2 className="size-3.5" />
+            </Button>
+          </div>
+          <span role="separator" aria-orientation="vertical" className="h-4 w-px shrink-0 bg-border" />
           {summary.session.dirty ? (
             <>
-              <span className="flex items-center gap-1.5 px-1.5 text-xs font-medium text-amber-400">
+              <span className="flex items-center gap-1.5 px-1.5 text-xs font-medium text-amber-500 dark:text-amber-400">
                 <span className="size-2 rounded-full bg-amber-400" aria-hidden="true" />
                 未保存草稿{summary.changedPackages.length > 0 ? ` (${summary.changedPackages.length} 包)` : ""}
               </span>
@@ -2469,41 +2791,23 @@ function DesktopStudioWorkspace({
               </Button>
             </>
           )}
-          <span className="h-4 w-px bg-border" aria-hidden="true" />
+          <span role="separator" aria-orientation="vertical" className="h-4 w-px shrink-0 bg-border" />
           <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => setExportOpen(true)}>
             <Upload className="size-3.5" />导出 .fui
           </Button>
         </div>
 
-        {/* Right Global Controls */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setSpecDialogOpen(true)} title="工程 UI 规范卡（每轮自动注入 AI）">
+        <div role="group" aria-label="工程规范与 MCP 集成" className="flex shrink-0 items-center gap-1.5">
+          <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs" onClick={() => setSpecDialogOpen(true)} title="工程 UI 规范卡（每轮自动注入 AI）">
             <span className={`size-1.5 rounded-full ${hasUiSpec ? "bg-emerald-500" : "bg-muted-foreground/40"}`} aria-hidden="true" />
             <BookOpen className="size-3.5" />规范卡
           </Button>
-          <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onOpenMcp}>
+          <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs" onClick={onOpenMcp}>
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
             <Plug className="size-3.5" />外部 MCP
           </Button>
-          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="快捷键说明" title="桌面快捷键速查 (?)" onClick={() => setShortcutsHelpOpen(true)}>
-            <Keyboard className="size-4" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="模型与偏好设置" title={`模型、引擎与版本设置 (${modKey}+,)`} onClick={() => onOpenSettings()}>
-            <Settings className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant={rightCollapsed ? "secondary" : "ghost"}
-            size="icon"
-            className="size-8 shrink-0"
-            onClick={toggleRightPanel}
-            aria-label={rightCollapsed ? "展开右侧 AI 栏" : "折叠右侧 AI 栏"}
-            title={`${rightCollapsed ? "展开" : "折叠"}右侧 AI 栏 (${modKey}+\\)`}
-          >
-            <PanelRight className="size-4" />
-          </Button>
         </div>
-      </header>
+      </div>
 
       {/* Main 3-Pane Workspace */}
       <div className="min-h-0 flex-1">
@@ -2727,7 +3031,7 @@ function DesktopStudioWorkspace({
                                       ) : null}
                                     </span>
                                     {meta?.exported ? (
-                                      <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-300" title="已导出组件">导</span>
+                                      <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-700 dark:text-emerald-300" title="已导出组件">导</span>
                                     ) : null}
                                     {compDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-400" title="未保存改动" /> : null}
                                     <code className="shrink-0 pl-1 text-[10px] opacity-45">{component.id}</code>
@@ -2917,6 +3221,17 @@ function DesktopStudioWorkspace({
                         return
                       }
                       latestRevisionRef.current = res.revision
+                      if (res.appliedPatch && res.inversePatch) {
+                        setEditHistoryState(editHistoryRef.current.push({
+                          packageId: info.ownerPackageId,
+                          componentId: info.ownerComponentId,
+                          displayNodeId: info.displayNodeId,
+                          targetPath,
+                          nodeName,
+                          beforePatch: res.inversePatch,
+                          afterPatch: res.appliedPatch,
+                        }))
+                      }
                       if (res.summary) onSummaryChange(res.summary)
                       if (selectedNode?.id === targetPath && res.node) setInspectedNode(res.node)
                       setStatusNotice(`已${!info.visible ? "显示" : "隐藏"}图层 ${nodeName}`)
@@ -3055,7 +3370,7 @@ function DesktopStudioWorkspace({
                           ))}
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-emerald-300">未发现断链、冲突或重复资源问题。</div>
+                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-emerald-700 dark:text-emerald-300">未发现断链、冲突或重复资源问题。</div>
                       )}
                     </div>
                   ) : null}
@@ -3068,7 +3383,7 @@ function DesktopStudioWorkspace({
 
           {/* CENTER STAGE: Unified Viewer / Player / Diff Canvas */}
           <ResizablePanel id="studio-stage" minSize={420} className="min-w-0">
-            <div className="flex h-full min-h-0 flex-col bg-[#191b1f]">
+            <div className="flex h-full min-h-0 flex-col bg-stage-backdrop">
               {/* Stage Toolbar */}
               <div
                 role="toolbar"
@@ -3168,7 +3483,7 @@ function DesktopStudioWorkspace({
                             disabled={!activeSession || !rendered}
                             onChange={(event) => void applyStressTest(event.target.value as StressTestMode)}
                             title="临时压力测试（不污染工程草稿）"
-                            className={`h-8 rounded-md border px-2 text-xs ${stressMode !== "none" ? "border-amber-500/70 bg-amber-500/15 text-amber-200" : "bg-background"}`}
+                            className={`h-8 rounded-md border px-2 text-xs ${stressMode !== "none" ? "border-amber-500/70 bg-amber-500/15 text-amber-800 dark:text-amber-200" : "bg-background"}`}
                           >
                             {STRESS_TEST_OPTIONS.map((opt) => (
                               <option key={opt.id} value={opt.id}>{opt.label}</option>
@@ -3178,7 +3493,7 @@ function DesktopStudioWorkspace({
                             aria-label="安全区辅助框"
                             value={safeAreaPreset}
                             onChange={(event) => setSafeAreaPreset(event.target.value as SafeAreaPresetId)}
-                            className={`h-8 rounded-md border px-2 text-xs ${safeAreaPreset !== "none" ? "border-sky-500/70 bg-sky-500/15 text-sky-200" : "bg-background"}`}
+                            className={`h-8 rounded-md border px-2 text-xs ${safeAreaPreset !== "none" ? "border-sky-500/70 bg-sky-500/15 text-sky-800 dark:text-sky-200" : "bg-background"}`}
                           >
                             {SAFE_AREA_OPTIONS.map((opt) => (
                               <option key={opt.id} value={opt.id}>{opt.label}</option>
@@ -3226,7 +3541,7 @@ function DesktopStudioWorkspace({
                             title={`点击重置 100% 缩放并居中画布 (${modKey}+0) · 支持 ${modKey}+滚轮缩放、Space+拖动平移`}
                             className={`h-8 min-w-12 rounded-md border px-1.5 text-center font-mono text-xs transition-colors hover:bg-accent disabled:opacity-50 ${
                               stagePan.panX !== 0 || stagePan.panY !== 0 || Math.abs(zoom - 1) > 0.01
-                                ? "border-sky-500/60 bg-sky-500/15 text-sky-200"
+                                ? "border-sky-500/60 bg-sky-500/15 text-sky-800 dark:text-sky-200"
                                 : "border-transparent text-muted-foreground"
                             }`}
                           >
@@ -3327,7 +3642,7 @@ function DesktopStudioWorkspace({
                 ) : stageMode === "viewer" ? (
                   <div className={`relative flex size-full items-center justify-center ${fixedStageFrame ? "p-6" : ""}`}>
                     <div
-                      className={`relative overflow-hidden bg-[#202226] ${fixedStageFrame ? "rounded-lg border border-white/15 shadow-2xl" : "size-full"}`}
+                      className={`relative overflow-hidden bg-stage-frame ${fixedStageFrame ? "rounded-lg border border-border shadow-2xl" : "size-full"}`}
                       style={fixedStageFrame ? { width: fixedStageFrame.width, height: fixedStageFrame.height } : undefined}
                     >
                       <iframe
@@ -3457,11 +3772,11 @@ function DesktopStudioWorkspace({
                       ) : null}
                       {(!viewerSession && !viewerError && (viewerBundle.isFetching || viewerBundle.data)) ? (
                         <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-xs">
-                          <ViewerLoading message={!viewerBundle.data ? "读取工程会话模型…" : "启动 LayaAir 3.3.10 画布…"} />
+                          <ViewerLoading message={!viewerBundle.data ? "读取工程会话模型…" : "启动 LayaAir 3.4.4 画布…"} />
                         </div>
                       ) : null}
                       {(viewerSession && !viewerError && (viewerHotSwapping || viewerBundle.isFetching)) ? (
-                        <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-md border border-white/10 bg-card/85 px-2 py-1 text-[10px] text-muted-foreground shadow backdrop-blur">
+                        <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-md border border-border bg-card/85 px-2 py-1 text-[10px] text-muted-foreground shadow backdrop-blur">
                           <RefreshCw className="size-3 animate-spin text-sky-400" aria-hidden="true" />
                           <span>同步画布…</span>
                         </div>
@@ -3492,7 +3807,7 @@ function DesktopStudioWorkspace({
                 ) : stageMode === "player" ? (
                   <div className="flex size-full flex-col">
                     {summary.session.dirty && latestArtifact ? (
-                      <div className="flex items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+                      <div className="flex items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
                         <span className="flex items-center gap-1.5">
                           <TriangleAlert className="size-3.5 text-amber-400" aria-hidden="true" />
                           当前显示的是上次发布结果（{latestArtifact.name}），不包含最新未保存草稿。
@@ -3505,7 +3820,7 @@ function DesktopStudioWorkspace({
                     {latestArtifact ? (
                       <div className={`relative flex min-h-0 flex-1 items-center justify-center ${fixedStageFrame ? "p-6" : ""}`}>
                         <div
-                          className={`relative overflow-hidden bg-[#202226] ${fixedStageFrame ? "rounded-lg border border-white/15 shadow-2xl" : "size-full"}`}
+                          className={`relative overflow-hidden bg-stage-frame ${fixedStageFrame ? "rounded-lg border border-border shadow-2xl" : "size-full"}`}
                           style={fixedStageFrame ? { width: fixedStageFrame.width, height: fixedStageFrame.height } : undefined}
                         >
                           <iframe
@@ -3554,7 +3869,7 @@ function DesktopStudioWorkspace({
                   <span>{stageMode === "player" ? "来源：原生发布态 Player" : stageMode === "diff" ? "来源：视觉基线对比" : "来源：工程编辑预览 Viewer"}</span>
                   {rendered ? <span>{rendered.packageName}/{rendered.componentName} · {rendered.width}×{rendered.height}</span> : null}
                   {fixedStageFrame ? (
-                    <span className="font-mono text-sky-300/90">
+                    <span className="font-mono text-sky-700 dark:text-sky-300/90">
                       画幅 {resolution.width}×{resolution.height} ({Math.round(fixedStageFrame.fitScale * 100)}%)
                     </span>
                   ) : null}
@@ -3691,7 +4006,7 @@ function DesktopStudioWorkspace({
                     <div className="mt-3 space-y-2">
                       {pendingApprovals.map((req) => (
                         <div key={req.approvalRequestId} className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
-                          <p className="font-medium text-amber-200">{req.operation} · rev {req.revision}</p>
+                          <p className="font-medium text-amber-800 dark:text-amber-200">{req.operation} · rev {req.revision}</p>
                           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{req.canonicalProjectPath}</p>
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             <Button type="button" size="sm" className="h-7 px-2 text-[11px]" onClick={() => void handleApprovalDecision(req.approvalRequestId, "approve")}>批准一次</Button>

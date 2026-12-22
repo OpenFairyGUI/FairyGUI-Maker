@@ -5,7 +5,10 @@ import { createRoot } from "react-dom/client"
 
 import { router } from "./app"
 import { TooltipProvider } from "./components/ui/tooltip"
+import { initDesktopTheme } from "./lib/theme"
 import "./styles.css"
+
+initDesktopTheme()
 
 const queryClient = new QueryClient({
   defaultOptions: {

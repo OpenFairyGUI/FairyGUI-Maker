@@ -30,6 +30,7 @@ import {
   type AssetInsertMode,
   type ExternalCliEngineId,
 } from "../agent-catalog"
+import { summarizeToolStepOutput } from "../agent-step-summary"
 import { canonicalPathKey } from "./backend-files"
 import {
   generatedAssetCategorySchema,
@@ -235,9 +236,6 @@ const TOOL_LABELS = AGENT_TOOL_LABELS
 const DESKTOP_HIDDEN_TOOLS = new Set([
   "openfairygui_backend_open_session",
   "openfairygui_backend_close_session",
-  "openfairygui_backend_get_events",
-  "openfairygui_backend_get_cache_snapshot",
-  "openfairygui_backend_refresh_cache",
   // Built-in runner provides its own generate_image_asset wrapper with dual-mode approval and turn quota.
   "generate_image_asset",
 ])
@@ -252,9 +250,8 @@ function summarizeInput(input: unknown): string {
   return text.length > 260 ? `${text.slice(0, 260)}…` : text
 }
 
-function summarizeOutput(text: string): string {
-  const compact = text.replace(/\s+/g, " ").trim()
-  return compact.length > 260 ? `${compact.slice(0, 260)}…` : compact
+function summarizeOutput(text: string, toolName?: string, isError?: boolean): string {
+  return summarizeToolStepOutput(text, { toolName, isError, limit: 260 })
 }
 
 async function compressPngBase64(rawBase64: string): Promise<string> {
@@ -1282,7 +1279,7 @@ export class DesktopAgentService implements AgentEngine {
 
             const isError = Boolean(callResult.isError)
             step.status = isError ? "error" : "done"
-            step.outputSummary = summarizeOutput(textOutput || (isError ? "工具执行失败" : "完成"))
+            step.outputSummary = summarizeOutput(textOutput || (isError ? "工具执行失败" : "完成"), mcpTool.name, isError)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
             emitCanvasSync(mcpTool.name, args, structured)
 

@@ -10,6 +10,7 @@ import { NodeIO } from "@openfairygui/core/node"
 import { MockLanguageModelV4 } from "ai/test"
 
 import { AGENT_PROVIDER_PRESETS, getAgentToolLabel, normalizeMakerToolName } from "../src/agent-catalog"
+import { summarizeToolStepOutput } from "../src/agent-step-summary"
 import {
   ANTIGRAVITY_EAGER_TOOLS,
   inspectAgentSkills,
@@ -119,6 +120,9 @@ test("mcp-installer supports all 9 clients, JSONC, tokenMatches, bulk sync, safe
     assert.equal(agyDoc.mcpServers["fairygui-maker"].serverUrl, cfg1.mcpEndpoint)
     assert.equal(agyDoc.mcpServers["fairygui-maker"].timeoutSeconds, 180)
     assert.equal(agyDoc.mcpServers["fairygui-maker"].tools?.openfairygui_backend_get_project_outline?.eager, true)
+    assert.equal(agyDoc.mcpServers["fairygui-maker"].tools?.openfairygui_backend_get_capabilities?.eager, true)
+    assert.equal(agyDoc.mcpServers["fairygui-maker"].tools?.generate_svg_asset?.eager, true)
+    assert.equal(agyDoc.mcpServers["fairygui-maker"].tools?.import_image_assets?.eager, true)
     // Heavy 99 KB UAM schemas MUST stay lazy in Antigravity so Antigravity never drops/disables them!
     assert.equal("openfairygui_backend_apply_transaction" in (agyDoc.mcpServers["fairygui-maker"].tools ?? {}), false)
     assert.equal("openfairygui_backend_preflight_transaction" in (agyDoc.mcpServers["fairygui-maker"].tools ?? {}), false)
@@ -863,4 +867,275 @@ test("ExternalCliAgentEngine auto-syncs stale linked MCP config before spawning 
     await host.close()
     await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
   }
+})
+
+function findTupleSchemaPaths(schema: unknown, currentPath = "$"): string[] {
+  if (!schema || typeof schema !== "object") return []
+  if (Array.isArray(schema)) {
+    return schema.flatMap((item, idx) => findTupleSchemaPaths(item, `${currentPath}[${idx}]`))
+  }
+  const hits: string[] = []
+  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+    const nextPath = `${currentPath}.${key}`
+    if (key === "items" && Array.isArray(value)) {
+      hits.push(nextPath)
+    } else if (key === "prefixItems") {
+      hits.push(nextPath)
+    }
+    hits.push(...findTupleSchemaPaths(value, nextPath))
+  }
+  return hits
+}
+
+test("MCP tools emit tuple-free JSON Schemas and tolerate host-injected toolSummary without weakening strict validation", async () => {
+  const tempRoot = await mkdtemp(join(os.tmpdir(), "fairygui-mcp-compat-"))
+  const dataDir = join(tempRoot, "maker-data")
+  const projectDir = join(tempRoot, "CompatProject")
+  await createSampleProject(projectDir)
+
+  const host = await startMakerHost({ port: 0, dataDir, desktopMode: true })
+  const client = new Client({ name: "antigravity-compat-test", version: "1.0.0" })
+  try {
+    const opened = await host.desktop.openProject(projectDir)
+    const transport = new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${host.token}` } },
+    })
+    await client.connect(transport)
+
+    // 1. Every advertised tool inputSchema must avoid tuple-form `"items": [...]` / `prefixItems`
+    //    so Antigravity & Gemini MCP parsers never drop asset-import / generation tools.
+    const listed = await client.listTools()
+    const toolNames = new Set(listed.tools.map((t) => t.name))
+    for (const requiredTool of [
+      "openfairygui_backend_get_capabilities",
+      "generate_svg_asset",
+      "import_generated_assets",
+      "import_image_assets",
+      "generate_image_asset",
+      "import_handoff_assets",
+    ]) {
+      assert.ok(toolNames.has(requiredTool), `expected tool ${requiredTool} to be listed`)
+    }
+    for (const tool of listed.tools) {
+      const tuplePaths = findTupleSchemaPaths(tool.inputSchema)
+      assert.deepEqual(
+        tuplePaths,
+        [],
+        `tool ${tool.name} emitted tuple JSON Schema at ${tuplePaths.join(", ")}`,
+      )
+    }
+
+    // 2. Host-injected `toolSummary` forwarded via lazy `call_mcp_tool` is stripped cleanly
+    //    before strict validation on both `@openfairygui/mcp` backend tools and Maker's own strict tools.
+    const capRes = await client.callTool({
+      name: "openfairygui_backend_get_capabilities",
+      arguments: { toolSummary: "Get backend capabilities" },
+    })
+    assert.equal(Boolean(capRes.isError), false, `expected get_capabilities with toolSummary to succeed: ${JSON.stringify(capRes)}`)
+    const capText = (capRes.content as Array<{ type: string; text?: string }>).find((c) => c.type === "text")?.text ?? ""
+    assert.equal((JSON.parse(capText) as { ok?: boolean }).ok, true)
+
+    const previewRes = await client.callTool({
+      name: "open_session_preview",
+      arguments: {
+        sessionId: opened.session.sessionId,
+        expectedRevision: opened.session.revision,
+        toolSummary: "Open unsaved preview",
+      },
+    })
+    assert.equal(Boolean(previewRes.isError), false, `expected open_session_preview with toolSummary to succeed: ${JSON.stringify(previewRes)}`)
+
+    // 3. Genuine unknown keys are still rejected by strict schema validation.
+    const invalidRes = await client.callTool({
+      name: "openfairygui_backend_get_capabilities",
+      arguments: { unexpectedBogusKey: 123 },
+    })
+    assert.equal(Boolean(invalidRes.isError), true)
+    const invalidText = (invalidRes.content as Array<{ type: string; text?: string }>).find((c) => c.type === "text")?.text ?? ""
+    assert.match(invalidText, /unexpectedBogusKey|Unrecognized key/i)
+
+    // 4. `generate_svg_asset` exposes a description on `scale9` and accepts boolean aliases (`true` -> auto, `false` -> none).
+    const svgTool = listed.tools.find((t) => t.name === "generate_svg_asset")
+    const scale9Prop = (svgTool?.inputSchema?.properties as Record<string, { description?: string }> | undefined)?.scale9
+    assert.match(scale9Prop?.description ?? "", /9-slice/i)
+    const sampleSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="12" fill="#3b82f6"/></svg>'
+    const svgTrueRes = await client.callTool({
+      name: "generate_svg_asset",
+      arguments: { name: "btn_bool_true.png", svg: sampleSvg, width: 64, height: 64, category: "button", scale9: true, stageOnly: true },
+    })
+    assert.equal(Boolean(svgTrueRes.isError), false, `expected scale9: true to succeed: ${JSON.stringify(svgTrueRes)}`)
+    const svgFalseRes = await client.callTool({
+      name: "generate_svg_asset",
+      arguments: { name: "btn_bool_false.png", svg: sampleSvg, width: 64, height: 64, category: "button", scale9: false, stageOnly: true },
+    })
+    assert.equal(Boolean(svgFalseRes.isError), false, `expected scale9: false to succeed: ${JSON.stringify(svgFalseRes)}`)
+    const svgFalsePayload = JSON.parse(
+      (svgFalseRes.content as Array<{ type: string; text?: string }>).find((c) => c.type === "text")?.text ?? "{}",
+    ) as { ok?: boolean; appliedScale9Grid?: unknown }
+    assert.equal(svgFalsePayload.ok, true)
+    assert.equal(svgFalsePayload.appliedScale9Grid, null)
+  } finally {
+    await client.close().catch(() => undefined)
+    await host.close()
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test("parseExternalCliLine unwraps agy-cli call_mcp_tool ToolName for labels and live canvas-sync", () => {
+  const applyEvent = parseExternalCliLine(JSON.stringify({
+    event: "step_update",
+    step_update: {
+      step_index: 12,
+      step_type: "tool",
+      tool_name: "call_mcp_tool",
+      state: "DONE",
+      tool_info: {
+        name: "call_mcp_tool",
+        parameters: {
+          ServerName: "fairygui-maker",
+          ToolName: "openfairygui_backend_apply_transaction",
+          Arguments: { sessionId: "s1", expectedRevision: 0, operations: [] },
+        },
+        output: "{\"ok\":true}",
+      },
+    },
+  }))
+  assert.equal(applyEvent.step?.toolName, "openfairygui_backend_apply_transaction")
+  assert.equal(applyEvent.step?.label, "修改工程草稿")
+  assert.equal(applyEvent.canvasSyncKind, "session-updated")
+  assert.equal(applyEvent.mutatedSession, true)
+
+  const capEvent = parseExternalCliLine(JSON.stringify({
+    event: "step_update",
+    step_update: {
+      step_index: 10,
+      step_type: "tool",
+      tool_name: "call_mcp_tool",
+      state: "DONE",
+      tool_info: {
+        name: "call_mcp_tool",
+        parameters: "{\"ServerName\":\"fairygui-maker\",\"ToolName\":\"openfairygui_backend_get_capabilities\",\"Arguments\":{}}",
+        output: "{\"ok\":true}",
+      },
+    },
+  }))
+  assert.equal(capEvent.step?.toolName, "openfairygui_backend_get_capabilities")
+  assert.equal(capEvent.step?.label, "读取后端能力清单")
+})
+
+test("summarizeToolStepOutput extracts actionable diagnostics, field paths, revisions, and counts", () => {
+  // 1. Multi-line MCP -32602 validation error puts exact field path first and drops redundant prefix/schema URI
+  const mcp32602 = [
+    "MCP error -32602: Input validation error: Invalid arguments for tool openfairygui_backend_preflight_transaction: Invalid input: expected string, received undefined (schema: openfairygui://contracts/operations/addComponent) at operations[24].component.component.displayList[1].group",
+    "Invalid input: expected string, received undefined (schema: openfairygui://contracts/operations/addComponent) at operations[25].component.component.displayList[1].group",
+    "Invalid input: expected string, received undefined (schema: openfairygui://contracts/operations/addComponent) at operations[26].component.component.displayList[1].group",
+  ].join("\n")
+  assert.equal(
+    summarizeToolStepOutput(mcp32602, { isError: true }),
+    "参数校验失败 · operations[24].component.component.displayList[1].group: expected string, received undefined (+2 处)",
+  )
+
+  // 2. Antigravity client-side invalid arguments deduplicates repeated path errors
+  const clientInvalid = [
+    "invalid arguments:",
+    "- at '/scale9': got boolean, want string",
+    "- at '/scale9': got boolean, want string",
+    "- at '/scale9': got boolean, want array",
+  ].join("\n")
+  assert.equal(
+    summarizeToolStepOutput(clientInvalid, { isError: true }),
+    "参数校验失败 · /scale9: got boolean, want string / array",
+  )
+
+  // 3. Backend diagnostic failure extracts code, path, and message instead of meta boilerplate
+  const batchErr = JSON.stringify({
+    ok: false,
+    meta: {
+      requestId: "mxy64idn-mbbj3gxp",
+      revision: 3,
+      diagnostics: [
+        {
+          code: "unsupported_operation_batch",
+          path: "operations[0].kind",
+          severity: "error",
+          message: "\"setResourceExported\" must be committed separately.",
+        },
+      ],
+    },
+    error: { code: "transaction_unsupported", message: "Phase A failed" },
+  })
+  assert.equal(
+    summarizeToolStepOutput(batchErr, { toolName: "openfairygui_backend_apply_transaction", isError: true }),
+    "unsupported_operation_batch (operations[0].kind): \"setResourceExported\" must be committed separately.",
+  )
+
+  // 4. Backend success envelopes extract concise revision, counts, and entity details
+  assert.equal(
+    summarizeToolStepOutput(JSON.stringify({
+      ok: true,
+      meta: { stage: "authoring", revision: 4 },
+      data: { sessionId: "s1", revision: 4, dirty: true },
+    }), { toolName: "openfairygui_backend_apply_transaction" }),
+    "草稿已更新 · r4 · 未保存",
+  )
+
+  assert.equal(
+    summarizeToolStepOutput(JSON.stringify({
+      ok: true,
+      meta: { stage: "authoring", warnings: [], diagnostics: [] },
+      data: {
+        mode: "execute-and-discard",
+        baseRevision: 0,
+        projectedRevision: 1,
+        impact: { entities: [{}, {}, {}], files: [{}, {}] },
+      },
+    }), { toolName: "openfairygui_backend_preflight_transaction" }),
+    "预检通过 · r0 → r1 · 影响 3 实体 / 2 文件",
+  )
+
+  assert.equal(
+    summarizeToolStepOutput(JSON.stringify({
+      ok: true,
+      meta: { revision: 0 },
+      data: {
+        revision: 0,
+        target: { kind: "component", selector: { packageId: "p1", componentResourceId: "lp5qdqpu" } },
+        entity: { kind: "component", properties: { size: { width: 1920, height: 1080 } } },
+      },
+    }), { toolName: "openfairygui_backend_query_entity" }),
+    "r0 · component lp5qdqpu (1920×1080)",
+  )
+
+  // 5. Maker asset tools extract filename, dimensions, scale9, and import counts
+  assert.equal(
+    summarizeToolStepOutput(JSON.stringify({
+      ok: true,
+      assetId: "gen_123456789abc",
+      name: "btn_play.png",
+      width: 240,
+      height: 88,
+      appliedScale9Grid: [16, 16, 208, 56],
+      revision: 2,
+      action: "added",
+    }), { toolName: "generate_svg_asset" }),
+    "btn_play.png (240×88) · 9宫格 [16,16,208,56] · r2 · added",
+  )
+
+  assert.equal(
+    summarizeToolStepOutput(JSON.stringify({
+      ok: true,
+      revision: 3,
+      summary: { added: 2, replaced: 1, reused: 1, skipped: 0 },
+    }), { toolName: "import_image_assets" }),
+    "已导入 4 项（新增 2 / 替换 1 / 复用 1） · r3",
+  )
+
+  // 6. Legacy truncated JSON strings in older saved threads still degrade gracefully
+  assert.equal(
+    summarizeToolStepOutput('{"ok":false,"meta":{"requestId":"abc","revision":3},"diagnostics":[{"code":"stale_write","message":"Revision mismatch"'),
+    "stale_write: Revision mismatch",
+  )
+
+  // 7. Plain text stays intact (idempotent)
+  assert.equal(summarizeToolStepOutput("rendered ok"), "rendered ok")
 })

@@ -170,14 +170,7 @@ function LazyImageThumb({
   return (
     <div
       ref={hostRef}
-      className={`grid shrink-0 place-items-center overflow-hidden rounded border border-white/10 ${sizeClass}`}
-      style={{
-        backgroundImage:
-          "linear-gradient(45deg, #252932 25%, transparent 25%), linear-gradient(-45deg, #252932 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #252932 75%), linear-gradient(-45deg, transparent 75%, #252932 75%)",
-        backgroundSize: "10px 10px",
-        backgroundPosition: "0 0, 0 5px, 5px -5px, -5px 0",
-        backgroundColor: "#171a21",
-      }}
+      className={`maker-checkerboard grid shrink-0 place-items-center overflow-hidden rounded border border-border ${sizeClass}`}
     >
       {url ? (
         <img src={url} alt={fileName} className="max-h-full max-w-full object-contain" />
@@ -464,10 +457,10 @@ export function DesktopResourcesPanel({
                             <div className="flex items-center gap-1">
                               <span className="truncate text-foreground/90">{item.resource.name}</span>
                               {item.resource.exported ? (
-                                <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-300" title="已导出">导</span>
+                                <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] text-emerald-700 dark:text-emerald-300" title="已导出">导</span>
                               ) : null}
                               {hasScale9 ? (
-                                <span className="shrink-0 rounded bg-sky-500/15 px-1 text-[9px] text-sky-300" title="启用九宫格拉伸">9</span>
+                                <span className="shrink-0 rounded bg-sky-500/15 px-1 text-[9px] text-sky-700 dark:text-sky-300" title="启用九宫格拉伸">9</span>
                               ) : null}
                             </div>
                             <div className="flex items-center gap-1.5 truncate text-[10px] text-muted-foreground/80">
@@ -563,7 +556,7 @@ export function DesktopResourcesPanel({
                 {selectedItem.fairyUrl}
               </p>
               {selectedItem.resource.kind === "image" && selectedItem.resource.image.scaleOption === 1 && selectedItem.resource.image.scale9Grid ? (
-                <p className="mt-0.5 font-mono text-[10px] text-sky-300">
+                <p className="mt-0.5 font-mono text-[10px] text-sky-700 dark:text-sky-300">
                   9-slice: [{selectedItem.resource.image.scale9Grid.join(", ")}]
                 </p>
               ) : null}

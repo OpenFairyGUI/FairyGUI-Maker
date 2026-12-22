@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 
-import type { MakerDesktopApi } from "./ipc-contract"
+import type { DesktopMenuAction, DesktopWindowState, MakerDesktopApi } from "./ipc-contract"
 import type { AgentStreamEvent } from "../server/agent-runner"
 
 const api: MakerDesktopApi = {
@@ -19,6 +19,25 @@ const api: MakerDesktopApi = {
   savePngDialog: (input) => ipcRenderer.invoke("maker:save-png-dialog", input),
   resolveResourceDiskPath: (input) => ipcRenderer.invoke("maker:resolve-resource-disk-path", input),
   setWindowGuardState: (input) => ipcRenderer.invoke("maker:set-window-guard-state", input),
+  setNativeTheme: (theme) => ipcRenderer.invoke("maker:set-native-theme", theme),
+  getWindowState: () => ipcRenderer.invoke("maker:get-window-state"),
+  minimizeWindow: () => ipcRenderer.invoke("maker:window-minimize"),
+  toggleMaximizeWindow: () => ipcRenderer.invoke("maker:window-toggle-maximize"),
+  closeWindow: () => ipcRenderer.invoke("maker:window-close"),
+  onWindowStateChange: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: DesktopWindowState) => listener(state)
+    ipcRenderer.on("maker:window-state", wrapped)
+    return () => {
+      ipcRenderer.removeListener("maker:window-state", wrapped)
+    }
+  },
+  onMenuAction: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, action: DesktopMenuAction) => listener(action)
+    ipcRenderer.on("maker:menu-action", wrapped)
+    return () => {
+      ipcRenderer.removeListener("maker:menu-action", wrapped)
+    }
+  },
   listRecentProjects: () => ipcRenderer.invoke("maker:list-recent-projects"),
   removeRecentProject: (projectPath) => ipcRenderer.invoke("maker:remove-recent-project", projectPath),
   createProject: (input) => ipcRenderer.invoke("maker:create-project", input),

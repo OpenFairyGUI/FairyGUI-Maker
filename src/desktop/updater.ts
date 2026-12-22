@@ -19,6 +19,27 @@ function parseSemver(raw: string): [number, number, number] | null {
   return [nums[0]!, nums[1]!, nums[2]!]
 }
 
+export function resolveDesktopAppVersion(input: {
+  isPackaged: boolean
+  electronAppVersion?: string | null
+  electronRuntimeVersion?: string | null
+  packageVersion?: string | null
+}): string {
+  const pkgVer = input.packageVersion?.trim()
+  const appVer = input.electronAppVersion?.trim()
+  const runtimeVer = input.electronRuntimeVersion?.trim()
+  if (input.isPackaged && appVer && appVer !== "0.0.0") {
+    return appVer
+  }
+  if (pkgVer && pkgVer !== "0.0.0") {
+    return pkgVer
+  }
+  if (appVer && appVer !== "0.0.0" && appVer !== runtimeVer) {
+    return appVer
+  }
+  return "0.0.0"
+}
+
 export function compareSemver(a: string, b: string): number {
   const pa = parseSemver(a)
   const pb = parseSemver(b)

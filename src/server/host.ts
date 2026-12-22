@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path"
 import { serve, type ServerType } from "@hono/node-server"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { createNodeBackendRuntime } from "@openfairygui/backend/node"
+import { createNodeBackendRuntime, disposeBackendRuntime } from "@openfairygui/backend/node"
 import { createOpenFairyGuiMcpServer, type OpenFairyGuiMcpToolPolicy } from "@openfairygui/mcp"
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
@@ -33,7 +33,7 @@ import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, l
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
 import { createMcpEndpoint } from "./mcp-endpoint"
-import { wrapBackendToolsForTextMirroring } from "./mcp-text-mirror"
+import { wrapBackendToolsForTextMirroring, wrapServerForClientMetadataArgs } from "./mcp-text-mirror"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
 import { formatProjectUiSpecForPrompt, ProjectSpecService } from "./project-spec"
 import { createSessionPublisher, sessionPublishInput } from "./publish"
@@ -135,9 +135,12 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     const exists = allowedProjectRoots.some((root) => (process.platform === "win32" ? root.toLowerCase() : root) === normalized)
     if (!exists) allowedProjectRoots.push(canonicalDir)
   }
-  const backend = options.runtime ?? createNodeBackendRuntime({
-    allowedProjectRoots, fileSystem: await createHostBackendFileSystem(dataDir),
-  })
+  const ownedBackend = options.runtime
+    ? null
+    : createNodeBackendRuntime({
+      allowedProjectRoots, fileSystem: await createHostBackendFileSystem(dataDir),
+    })
+  const backend = options.runtime ?? ownedBackend!
   if (options.allowSave?.length && projectSource) throw new Error("--allow-save needs the full Host; view mode never writes projects")
   const preauthorizedProjects = await Promise.all((options.allowSave ?? []).map(async (input) => {
     const target = await realpath(resolve(input)).catch(() => { throw new Error(`--allow-save project not found: ${input}`) })
@@ -328,6 +331,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         openfairygui_backend_save_session: savePolicy("saveSession"),
         openfairygui_backend_materialize_session: savePolicy("materializeSession"),
       } })
+    wrapServerForClientMetadataArgs(server)
     if (!viewOnly) wrapBackendToolsForTextMirroring(server)
     registerViewerMcpTools(
       server,
@@ -713,10 +717,24 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       await Promise.all([artifactStore.close(), importDraftStore.close()])
       renderBroker.close()
       await Promise.allSettled([...mcpSessions.values()].map((record) => record.server.close()))
+      if (ownedBackend) {
+        await disposeBackendRuntime(ownedBackend).catch(() => undefined)
+        backendSessions.clear()
+      }
+      const closePromise = new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()))
       if ("closeIdleConnections" in httpServer && typeof httpServer.closeIdleConnections === "function") {
         httpServer.closeIdleConnections()
       }
-      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()))
+      const closeAllConnections = "closeAllConnections" in httpServer && typeof httpServer.closeAllConnections === "function"
+        ? httpServer.closeAllConnections.bind(httpServer)
+        : null
+      const forceCloseTimer = closeAllConnections ? setTimeout(closeAllConnections, 250) : null
+      forceCloseTimer?.unref?.()
+      try {
+        await closePromise
+      } finally {
+        if (forceCloseTimer) clearTimeout(forceCloseTimer)
+      }
     },
   }
 }

@@ -1,7 +1,7 @@
 # FairyGUI Maker 设计源解析插件与 Design Hand-off 架构与协议规范
 
-> **文档状态：设计基线（架构与协议规范 v1，待按阶段实施）**
-> 本文定义 FairyGUI Maker 桌面端内置/可扩展的「设计源解析插件体系（Design Source Importer Plugins）」、PSD 离线合成引擎技术选型与保真边界、Figma 双模式解析规格，以及面向内置 Agent 与外部 MCP 的「Design Hand-off」消费协议。既有底座约束继续以 [产品定位与技术架构](./architecture.md)、[桌面端设计方案](./desktop.md)、[Maker Import Bundle v1](./maker-import-bundle-v1.md)、[ImportDocument v1](./import-document-v1.md) 与 [导入语义与视觉保真](./import-fidelity.md) 为准。
+> **文档状态：v1 实现基线（内置 PSD/Figma 插件与 Design Hand-off 链路已实现）**
+> 本文定义 FairyGUI Maker 桌面端内置/可扩展的「设计源解析插件体系（Design Source Importer Plugins）」、PSD 离线合成引擎技术选型与保真边界、Figma 双模式解析规格，以及面向内置 Agent 与外部 MCP 的「Design Hand-off」消费协议。既有底座约束继续以 [核心架构与协议契约](./architecture.md)、[桌面端产品与架构基线](./desktop.md) 与 [设计源导入（已冻结）](./design-import.md) 为准。
 
 ---
 
@@ -26,7 +26,7 @@
 ### 1.3 架构红线
 
 1. **核心与插件零 Electron 依赖**：插件运行于独立 Node 子进程，不依赖 Electron 隐藏渲染窗执行批处理合成；桌面端内置 Agent、外部 MCP、纯 Node CLI 与 `pnpm eval:agent` 评测共享同一套解析与消费内核。
-2. **不发明第二套设计中间模型**：插件底层产物必须严格遵循既有的 [Maker Import Bundle v1](./maker-import-bundle-v1.md) 与 [ImportDocument v1](./import-document-v1.md)；Hand-off 所需的参考图与辅助元数据作为外层侧车文件附着，不修改或破坏 Bundle v1 校验器。
+2. **不发明第二套设计中间模型**：插件底层产物必须严格遵循既有的 [Maker Import Bundle v1 与 ImportDocument v1](./design-import.md#maker-import-bundle-v1)；Hand-off 所需的参考图与辅助元数据作为外层侧车文件附着，不修改或破坏 Bundle v1 校验器。
 3. **工程零污染与按需入库**：设计稿提取后先进入 `--data-dir/design-handoffs/` 只读暂存区，**绝不自动向 `.fairy` 工程写入任何切图**；只有 Agent 调用 `import_handoff_assets`（底层复用 `slice-import.ts`）进入当前未保存 Backend 会话，且工程落盘继续受 Revision 与 Save Grant 安全门禁保护。
 4. **进程隔离与资源硬预算**：所有解析与离屏合成在独立子进程内完成，执行文件体积、解码像素、超时与路径边界校验；解析异常或 OOM 不影响桌面主进程及当前未保存草稿，提取结束后子进程退出彻底回收内存。
 5. **官方内置开箱即用 + 开放扩展一致**：内置插件与外部安装插件走同一套 `DesignSourcePlugin v1` 协议；外部插件默认隔离且需用户显式启用。
@@ -237,7 +237,7 @@ flowchart LR
 
 ## 4. 标准化输出产物：`Design Hand-off Pack v1`
 
-为了实现“**一套导出，既能给 Agent 增量拼页，也能直接走既有 `design-import` 全量编译**”，Hand-off Pack 以 [Maker Import Bundle v1](./maker-import-bundle-v1.md) 为内核，在外层附加参考图与侧车元数据：
+为了实现“**一套导出，既能给 Agent 增量拼页，也能直接走既有 `design-import` 全量编译**”，Hand-off Pack 以 [Maker Import Bundle v1](./design-import.md#maker-import-bundle-v1) 为内核，在外层附加参考图与侧车元数据：
 
 ```text
 <dataDir>/design-handoffs/<handoffId>/
