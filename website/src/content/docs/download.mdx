@@ -9,22 +9,35 @@ import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
   当前版本仅供本地实验评估、原型验证与参与开发，暂不建议用于正式商业项目生产环境；试用前请先备份 `.fairy` 工程副本。
 </Aside>
 
-## 桌面端 Studio（推荐）
+## 桌面端 Studio（推荐 · 当前预览 `v0.2.0-rc.1`）
 
-桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge。
+桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge。每个版本均附带 `SHA256SUMS.txt` 校验清单，安装前可自行核验文件哈希。
 
 <CardGrid>
   <Card title="Windows (x64)" icon="laptop">
-    提供 **NSIS 安装包**（`*-setup.exe`）与免安装 **Portable 便携版**（`*-portable.exe`）。
+    提供 **NSIS 安装包**（`FairyGUI-Maker-0.2.0-rc.1-win-x64-setup.exe`）与免安装 **Portable 便携版**（`FairyGUI-Maker-0.2.0-rc.1-win-x64-portable.exe`）。
 
-    [前往 GitHub Releases 下载 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+    [下载 v0.2.0-rc.1 预发布版 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0-rc.1)
   </Card>
   <Card title="macOS (Apple Silicon & Intel)" icon="apple">
-    提供 `arm64` / `x64` 的 **DMG** 与 **ZIP** 发行包。
+    分别提供 `arm64`（M 系列芯片）与 `x64`（Intel 芯片）的 **DMG** 与 **ZIP** 发行包（`FairyGUI-Maker-0.2.0-rc.1-mac-{arm64,x64}.{dmg,zip}`）。
 
-    [前往 GitHub Releases 下载 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+    [下载 v0.2.0-rc.1 预发布版 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0-rc.1)
   </Card>
 </CardGrid>
+
+<Aside type="note" title="macOS 首次打开提示「已损坏」或「无法验证开发者」（Gatekeeper 说明）">
+  当前早期预览版 macOS 安装包采用 **ad-hoc 本地签名**，尚未进行 Apple Developer ID 签名与公证，因此 macOS Gatekeeper 默认会拦截从浏览器下载的应用。拖入 `Applications` 文件夹后，可通过以下任一方式解除隔离属性再打开：
+
+  1. **终端命令（推荐，适用于 macOS 15 / 26）**：
+     ```bash
+     xattr -cr "/Applications/FairyGUI Maker.app"
+     open "/Applications/FairyGUI Maker.app"
+     ```
+  2. **系统设置手动放行**：首次双击弹窗点击「完成 / 好」，然后打开「**系统设置 → 隐私与安全性**」，在底部安全拦截提示中点击「**仍要打开**」。
+
+  Windows 首次运行未签名安装包时若出现 SmartScreen 拦截，点击「**更多信息 → 仍要运行**」即可；下载后请先核对 Release 附带的 `SHA256SUMS.txt`。
+</Aside>
 
 ### 从源码运行或本地打包桌面端
 
@@ -40,8 +53,9 @@ pnpm dev:desktop
 本地生成桌面安装包：
 
 ```powershell
-pnpm package:win       # Windows NSIS + Portable 便携版
-pnpm package:mac       # macOS DMG + ZIP
+pnpm package:win        # Windows x64 NSIS + Portable 便携版
+pnpm package:mac:arm64  # macOS Apple Silicon (arm64) DMG + ZIP
+pnpm package:mac:x64    # macOS Intel (x64) DMG + ZIP
 ```
 
 ---
@@ -71,6 +85,6 @@ npm uninstall --global @openfairygui/fairygui-maker
 |---|---|
 | 桌面端运行时 | 内置 Node 24 与 Chromium（无需额外安装） |
 | CLI 运行时 | Node.js `>=22.18`（CI 覆盖 Node 22 / 24） |
-| OpenFairyGUI 内核 | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.12.0` |
+| OpenFairyGUI 内核 | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1` |
 | 内嵌渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（协议 v7） |
 | 浏览器（纯 Web Workbench 模式） | 当前稳定版 Chrome / Edge（交互目录授权依赖 File System Access API） |

@@ -10,13 +10,28 @@ export type UpdateCheckResult = {
 
 const DEFAULT_UPDATE_FEED = "https://api.github.com/repos/OpenFairyGUI/FairyGUI-Maker/releases/latest"
 
-function parseSemver(raw: string): [number, number, number] | null {
-  const cleaned = raw.trim().replace(/^v/i, "").split("-", 1)[0] ?? ""
-  const parts = cleaned.split(".")
+type ParsedSemver = {
+  major: number
+  minor: number
+  patch: number
+  prerelease: string[]
+}
+
+function parseSemver(raw: string): ParsedSemver | null {
+  const trimmed = raw.trim().replace(/^v/i, "").split("+", 1)[0] ?? ""
+  const dashIndex = trimmed.indexOf("-")
+  const core = dashIndex >= 0 ? trimmed.slice(0, dashIndex) : trimmed
+  const pre = dashIndex >= 0 ? trimmed.slice(dashIndex + 1) : ""
+  const parts = core.split(".")
   if (parts.length < 3) return null
   const nums = parts.slice(0, 3).map((part) => Number.parseInt(part, 10))
   if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null
-  return [nums[0]!, nums[1]!, nums[2]!]
+  return {
+    major: nums[0]!,
+    minor: nums[1]!,
+    patch: nums[2]!,
+    prerelease: pre ? pre.split(".").filter(Boolean) : [],
+  }
 }
 
 export function resolveDesktopAppVersion(input: {
@@ -44,8 +59,27 @@ export function compareSemver(a: string, b: string): number {
   const pa = parseSemver(a)
   const pb = parseSemver(b)
   if (!pa || !pb) return a.localeCompare(b)
-  for (let i = 0; i < 3; i += 1) {
-    if (pa[i]! !== pb[i]!) return pa[i]! - pb[i]!
+  if (pa.major !== pb.major) return pa.major - pb.major
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch
+  const aPre = pa.prerelease
+  const bPre = pb.prerelease
+  if (aPre.length === 0 && bPre.length === 0) return 0
+  if (aPre.length === 0) return 1
+  if (bPre.length === 0) return -1
+  const len = Math.max(aPre.length, bPre.length)
+  for (let i = 0; i < len; i += 1) {
+    const idA = aPre[i]
+    const idB = bPre[i]
+    if (idA === undefined) return -1
+    if (idB === undefined) return 1
+    if (idA === idB) continue
+    const numA = /^\d+$/.test(idA)
+    const numB = /^\d+$/.test(idB)
+    if (numA && numB) return Number.parseInt(idA, 10) - Number.parseInt(idB, 10)
+    if (numA) return -1
+    if (numB) return 1
+    return idA.localeCompare(idB)
   }
   return 0
 }
