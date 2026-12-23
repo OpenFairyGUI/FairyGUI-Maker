@@ -218,7 +218,8 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          cat desktop-artifacts/SHA256SUMS-*.txt | sort -k2 > desktop-artifacts/SHA256SUMS.txt
+          tr -d '\r' < <(cat desktop-artifacts/SHA256SUMS-*.txt) | sed '1s/^\xEF\xBB\xBF//' | sort -k2 > desktop-artifacts/SHA256SUMS.txt
           rm -f desktop-artifacts/SHA256SUMS-*.txt
+          (cd desktop-artifacts && sha256sum -c SHA256SUMS.txt)
           ls -lh desktop-artifacts
-          gh release upload "$RELEASE_TAG" desktop-artifacts/* --clobber
+          gh release upload "$RELEASE_TAG" desktop-artifacts/* --repo "$GITHUB_REPOSITORY" --clobber

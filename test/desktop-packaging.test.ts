@@ -113,7 +113,8 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   assert.match(releaseYml, /scripts\/desktop-smoke\.ts --exe/)
   assert.match(releaseYml, /!github\.event\.release\.prerelease/)
   assert.match(releaseYml, /SHA256SUMS\.txt/)
-  assert.match(releaseYml, /gh release upload/)
+  assert.match(releaseYml, /sha256sum -c SHA256SUMS\.txt/)
+  assert.match(releaseYml, /gh release upload .*--repo "\$GITHUB_REPOSITORY"/)
 
   // package-desktop.mjs must strip blank signing secrets (e.g. GitHub Actions CSC_LINK="") before invoking electron-builder.
   const packageScript = await readFile(path.join(root, "scripts", "package-desktop.mjs"), "utf-8")
