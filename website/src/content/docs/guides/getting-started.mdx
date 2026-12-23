@@ -1,0 +1,63 @@
+---
+title: 快速开始
+description: 在 5 分钟内启动 FairyGUI Maker 桌面端 Studio，或将本地 MCP Host 接入你的 Coding Agent。
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+FairyGUI Maker 同时覆盖 **桌面端可视化工作台（设计师 / 策划 / 综合试用）** 与 **CLI / MCP 无头套件（开发者 / 自动化评测）**。
+
+## 路径一：使用桌面端 Studio
+
+<Steps>
+1. **打开本地 `.fairy` 工程**  
+   启动桌面端后，在启动页点击「打开 FairyGUI 工程文件夹」（或直接拖入工程目录），也可以通过「新建工程向导」创建测试工程。
+
+2. **配置模型或本机 CLI 引擎**  
+   点击右上角「设置」：
+   - **云端 API（BYOK）**：支持 Anthropic、OpenAI、Google Gemini、OpenRouter、DeepSeek、阿里云百炼、智谱 GLM、Moonshot/Kimi、火山方舟及自定义 OpenAI-Compatible 网关。
+   - **本地离线模型**：支持 Ollama、LM Studio、vLLM / SGLang、llama.cpp / LocalAI（免密钥，可一键探测模型列表）。
+   - **本机 CLI 引擎**：可直接复用已安装的 Claude Code、Codex、Antigravity (`agy`)、OpenCode、Cursor Agent CLI。
+
+   所有密钥均经 Electron `safeStorage`（Windows DPAPI / macOS Keychain）加密存储。
+
+3. **画布选元素 + AI 迭代 + 审批验收**  
+   - 在中央画布用 **选元素** 点击目标节点，把 `@包/组件/对象` 带入右侧对话；
+   - AI 在未保存内存会话中执行 UAM 事务并热刷新画布；
+   - 切到 **状态矩阵 / 多分辨率多画板** 检查自适应，满意后点击 **保存并发布验证**，在原生 LayaAir Player 中完成验收；
+   - 如需同步到游戏客户端，点击 **导出 `.fui`**（仅限人工触发，精准更新文件并保护 Unity `.meta`）。
+</Steps>
+
+---
+
+## 路径二：使用 CLI 与 MCP Host
+
+如果你已经在终端或 IDE 中使用 Coding Agent，可以直接启动无头 Host：
+
+```powershell
+# 进入已授权的工程父目录，切勿从磁盘根目录启动
+$env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
+npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data
+```
+
+启动后默认提供：
+- Workbench：`http://127.0.0.1:3847/`
+- Streamable HTTP MCP：`http://127.0.0.1:3847/mcp`（需携带 `Authorization: Bearer <TOKEN>`）
+
+常用启动开关：
+
+```powershell
+# 只读预览模式：仅暴露 14 个只读/预览/基线工具，不注册任何工程写工具
+npx @openfairygui/fairygui-maker@0.1.2 view E:\Projects\MyFairyGUI
+
+# 无人值守评估时，为指定工程预授权普通保存（force / targetPath 仍须单次审批）
+npx @openfairygui/fairygui-maker@0.1.2 --allow-save E:\Projects\MyFairyGUI
+
+# 指定或关闭无头浏览器（默认自动探测本机 Chrome / Edge）
+npx @openfairygui/fairygui-maker@0.1.2 --headless-browser msedge
+npx @openfairygui/fairygui-maker@0.1.2 --no-headless
+```
+
+<Aside type="tip" title="下一步">
+  查看 [三栏工作台与多画板](/guides/desktop-studio/) 了解设计师核心工具，或前往 [外部 MCP 客户端与 Skill](/guides/mcp-and-agents/) 一键接入 9 款主流 AI 编程客户端。
+</Aside>

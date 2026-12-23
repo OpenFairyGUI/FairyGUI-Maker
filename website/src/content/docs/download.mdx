@@ -1,0 +1,76 @@
+---
+title: 下载与安装
+description: 获取 FairyGUI Maker 桌面端安装包（Windows / macOS）或通过 npm 运行 CLI 与本地 MCP Host。
+---
+
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="早期实验版本">
+  当前版本仅供本地实验评估、原型验证与参与开发，暂不建议用于正式商业项目生产环境；试用前请先备份 `.fairy` 工程副本。
+</Aside>
+
+## 桌面端 Studio（推荐）
+
+桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge。
+
+<CardGrid>
+  <Card title="Windows (x64)" icon="laptop">
+    提供 **NSIS 安装包**（`*-setup.exe`）与免安装 **Portable 便携版**（`*-portable.exe`）。
+
+    [前往 GitHub Releases 下载 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+  </Card>
+  <Card title="macOS (Apple Silicon & Intel)" icon="apple">
+    提供 `arm64` / `x64` 的 **DMG** 与 **ZIP** 发行包。
+
+    [前往 GitHub Releases 下载 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+  </Card>
+</CardGrid>
+
+### 从源码运行或本地打包桌面端
+
+如果你的目标版本尚未上传预构建包，可直接从源码启动（需要 Node.js `>=22.18` 与 pnpm `10.14.0`）：
+
+```powershell
+git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
+cd FairyGUI-Maker
+pnpm install --frozen-lockfile
+pnpm dev:desktop
+```
+
+本地生成桌面安装包：
+
+```powershell
+pnpm package:win       # Windows NSIS + Portable 便携版
+pnpm package:mac       # macOS DMG + ZIP
+```
+
+---
+
+## npm CLI 与无头 MCP Host
+
+适合习惯终端与自动化评测的开发者，仅需 Node.js `>=22.18`（已发布基线包 `@openfairygui/fairygui-maker@0.1.2`）：
+
+```powershell
+$env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
+npx @openfairygui/fairygui-maker@0.1.2
+```
+
+全局安装或升级 / 卸载：
+
+```powershell
+npm install --global @openfairygui/fairygui-maker@0.1.2
+fairygui-maker --version
+npm uninstall --global @openfairygui/fairygui-maker
+```
+
+> 卸载不会删除你的私有数据目录（`--data-dir`、`.fairygui-maker` 或桌面端 `userData/maker-data`），如需彻底清理请在确认不再需要 Artifact 与视觉基线后手动删除。
+
+## 系统与兼容基线
+
+| 项目 | 基线要求 |
+|---|---|
+| 桌面端运行时 | 内置 Node 24 与 Chromium（无需额外安装） |
+| CLI 运行时 | Node.js `>=22.18`（CI 覆盖 Node 22 / 24） |
+| OpenFairyGUI 内核 | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.12.0` |
+| 内嵌渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（协议 v7） |
+| 浏览器（纯 Web Workbench 模式） | 当前稳定版 Chrome / Edge（交互目录授权依赖 File System Access API） |

@@ -1,0 +1,172 @@
+---
+title: FairyGUI Maker
+description: 面向 FairyGUI 的 AI 原生本地工作台与 Agent 工具集：桌面端 Studio、设计稿 Hand-off、AI 素材生成、本地 MCP 与原生 Player 验收。
+template: splash
+hero:
+  tagline: 面向 FairyGUI 的 AI 原生本地工作台与 Agent 工具集。设计师开箱即用桌面端 Studio，开发者一键接入 9 款 MCP 客户端，在未保存草稿中迭代、经授权落盘，并在原生 LayaAir Player 中完成发布验收。
+  actions:
+    - text: 下载桌面端
+      link: /download/
+      icon: right-arrow
+    - text: 快速开始 / 接入 MCP
+      link: /guides/getting-started/
+      icon: open-book
+      variant: secondary
+    - text: GitHub 仓库
+      link: https://github.com/OpenFairyGUI/FairyGUI-Maker
+      icon: external
+      variant: minimal
+---
+
+import StudioPreview from '../../components/StudioPreview.astro';
+import WorkflowTabs from '../../components/WorkflowTabs.astro';
+import shotHandoff from '../../assets/screenshots/studio-handoff.png';
+import shotMultiboard from '../../assets/screenshots/studio-multiboard.png';
+import shotResources from '../../assets/screenshots/studio-resources.png';
+import shotMcp from '../../assets/screenshots/studio-mcp.png';
+
+<div class="fgm-notice">
+  <strong>早期实验阶段提醒：</strong>FairyGUI Maker 处于开发初期，暂不建议直接用于生产环境；请先在测试工程或已备份副本上试用。FairyGUI Maker 基于 <a href="https://fairygui.dev/">OpenFairyGUI</a> 构建，不是 FairyGUI 官方产品；官方产品与信息请访问 <a href="https://fairygui.com/">fairygui.com</a>。
+</div>
+
+<StudioPreview lang="zh" />
+
+## 核心工作流闭环
+
+无论由桌面端内置对话驱动，还是由外部 Coding Agent 通过 MCP 驱动，修改始终先进入**未保存内存会话**、实时刷新画布预览，确认后再经授权写盘并发布到原生 Player 验收。
+
+<WorkflowTabs
+  groupId="core-loops"
+  ariaLabel="FairyGUI Maker 核心工作流"
+  items={[
+    {
+      id: 'handoff',
+      label: '设计稿增量拼页',
+      title: 'PSD / Figma 拖入即用，增量复用已有 Common 包',
+      summary: '通过独立子进程隔离的内置 PSD / Figma 解析插件生成 Design Hand-off 交付包，绝不污染大型老工程，优先复用 Common 通用组件与规范卡。',
+      bullets: [
+        '内置离线 psd-importer 与 figma-importer，支持按画板提取与组级合并',
+        '向 Agent 暴露精确坐标、文案、建议九宫格、跨包 SHA-256 查重与整页参考图',
+        '支持在桌面端画布叠加半透明参考层对比像素，并开放 DesignSourcePlugin v1 协议'
+      ],
+      badges: ['Design Hand-off', '独立子进程隔离', 'Common 复用优先'],
+      image: shotHandoff,
+      imageAlt: 'FairyGUI Maker 桌面端 Design Hand-off 抽屉实拍：展示 PSD 原生合成真图与图层保真标签',
+      imageCaption: 'Design Hand-off 预检抽屉：PS 原生合成真图 + 图层结构与保真标注',
+      code: `# CLI 或桌面端直接拖入 .psd / .fig\nfairygui-maker handoff extract StarlightEventPopup.psd\n-> inspect_design_handoff(handoffId, sessionId)\n-> import_handoff_assets(conflictPolicy: "reuse-exact")`
+    },
+    {
+      id: 'studio',
+      label: '人机协作画布',
+      title: '三栏 Studio + 多画板平铺 + 设计师高频救急工具',
+      summary: '打开 .fairy 文件夹即进入工作台，无需配置 Node 或外部浏览器。内置 BYOK 云端与本地离线模型，也能直接驱动本机 CLI 引擎。',
+      bullets: [
+        '画布支持 🖱 交互、🎯 精准选元素带入对话、📌 多点批注批量改稿',
+        '多画板一键平铺「状态矩阵（Controller Pages）」与「多分辨率自适应」',
+        '极简属性微调（方向键 1px / 10px）、伪本地化/大数值压测、单轮 Checkpoint 回退'
+      ],
+      badges: ['Electron 45 薄壳', '状态矩阵多画板', 'BYOK + 本地模型'],
+      image: shotMultiboard,
+      imageAlt: 'FairyGUI Maker 桌面端多分辨率自适应矩阵实拍：同时平铺展示 1920×1080、2340×1080 全面屏、1280×720 与 750×1334 竖屏画板',
+      imageCaption: '多分辨率自适应矩阵：单离屏上下文同时核对 16:9、全面屏、HD 与竖屏布局',
+      code: `打开工程 -> 选元素 @RewardPanel -> AI 未保存 UAM 事务\n        -> 状态矩阵 / 多分辨率多画板一次审阅\n        -> 保存并发布验证 -> 一键导出 .fui（保护 .meta）`
+    },
+    {
+      id: 'assets',
+      label: 'AI UI 素材补齐',
+      title: '双轨素材生产：矢量光栅化 + AI 位图生图',
+      summary: '遇到缺图时不再退化为单调白盒：对称控件走零 Key 矢量切图，活动氛围图与拟物图标走 AI 位图并自动洪泛去背，全部隔离落入 /ai_generated/ 便于美术后续同名无损替换。',
+      bullets: [
+        '轨道 A（generate_svg_asset）：零额外 API Key、毫秒级真透明 PNG + 自动九宫格探测',
+        '轨道 B（generate_image_asset / import_image_assets）：支持 OpenAI / Gemini / OpenAI-Compatible 与宿主生图桥接',
+        '支持「自动入包 / 先选再入（内联确认卡 + 单张重抽）」双模式与原地重生成'
+      ],
+      badges: ['自动九宫格', '双模式入包审批', '同名保留 resourceId'],
+      image: shotResources,
+      imageAlt: 'FairyGUI Maker 桌面端资源面板实拍：展示三消首页 /ai_generated/ 图标、主视觉与 Common 通用按钮切图缩略图',
+      imageCaption: '资源库面板：/ai_generated/ 精绘图标、主视觉与 Common 按钮切图一目了然',
+      code: `-> generate_svg_asset(name: "btn_primary.png", scale9: "auto")\n-> generate_image_asset(items: [{ name: "icon_chest.png", transparent: true }])\n-> import_image_assets(...)  # 桥接宿主自带生图能力`
+    },
+    {
+      id: 'verify',
+      label: '安全保存与 Player 验收',
+      title: 'Host Save Grant 门禁 + 原生 LayaAir 3.4.4 Player 验收',
+      summary: 'Viewer 只用于未保存工程态预览；真正落盘须经 revision 校验与所有者批准，随后一键发布为不可变 Artifact，在原生 UIPackage 中验证交互与视觉回归。',
+      bullets: [
+        '桌面端对话内联「批准保存 / 保存并发布验证」卡，CLI 模式支持独立审批令牌或 --allow-save',
+        'publish_artifact 仅写私有数据目录，Player 独立验证原生 Controller / Gear / Transition',
+        '支持 run_ui_scenario 连续场景断言与逐像素视觉基线回归（save / compare_visual_baseline）'
+      ],
+      badges: ['Host Save Grant', 'LayaAir 3.4.4 Player', '9 款 MCP 客户端'],
+      image: shotMcp,
+      imageAlt: 'FairyGUI Maker 外部 MCP 客户端与 Skill 一键接入弹窗实拍',
+      imageCaption: '统一 Streamable HTTP MCP（127.0.0.1:3847/mcp）一键接入 9 款客户端',
+      code: `openfairygui_backend_apply_transaction -> open_session_preview\n-> openfairygui_backend_save_session   # Revision + Save Grant\n-> publish_artifact -> render_artifact_component / compare_visual_baseline`
+    }
+  ]}
+/>
+
+## 两种角色，两条零摩擦入口
+
+<WorkflowTabs
+  groupId="role-quickstart"
+  ariaLabel="按角色选择快速开始方式"
+  items={[
+    {
+      id: 'designer',
+      label: '设计师 / 游戏策划（桌面端）',
+      title: '零终端门槛：下载安装包，三步开跑',
+      summary: '内置 Node 24 与离屏 Chromium，无需安装 Node.js、无需配置浏览器路径、无需抄写启动 Token。',
+      bullets: [
+        '从 GitHub Releases 下载 Windows 安装版/便携版或 macOS DMG',
+        '打开本地 .fairy 工程目录，在设置页填入云端 BYOK Key 或本地 Ollama / LM Studio 地址',
+        '在画布实时审阅并微调，满意后一键「保存并发布验证」或导出 .fui 到客户端工程'
+      ],
+      badges: ['Windows / macOS', 'safeStorage 加密密钥', '一键导出 .fui'],
+      code: `# 1. 下载预构建安装包（见 /download/）\n# 2. 或从源码直接启动桌面端：\npnpm install --frozen-lockfile\npnpm dev:desktop`
+    },
+    {
+      id: 'developer',
+      label: '程序 / TA / Agent 开发者（MCP & CLI）',
+      title: '一键配置 9 款 MCP 客户端，或以纯 CLI 无头运行',
+      summary: '桌面端顶栏「外部 MCP」可一键写入配置并同步 Skill；CI 与自动化评测可直接运行纯 Node CLI。',
+      bullets: [
+        '一键支持 Claude Code、Codex、Cursor、Antigravity、Windsurf、VS Code Copilot、OpenCode、Cline、Roo Code',
+        '内置唯一通用 Agent Skill（use-fairygui-maker），同包版本化防契约漂移',
+        '提供 view 只读快照模式（仅暴露 14 个只读/预览/基线工具，零写盘风险）'
+      ],
+      badges: ['Streamable HTTP /mcp', '23 个完整工具 / 14 个只读工具', 'Node >= 22.18'],
+      code: `$env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"\nnpx @openfairygui/fairygui-maker@0.1.2\n\n# 或只读预览模式：\nnpx @openfairygui/fairygui-maker@0.1.2 view E:\\Projects\\MyFairyGUI`
+    }
+  ]}
+/>
+
+## 安全边界与本地优先设计
+
+<div class="fgm-grid-cards">
+  <div class="fgm-feature-card">
+    <h3>严格本地绑定</h3>
+    <p>Host 仅监听 <code>127.0.0.1</code> 并校验 Host / Origin / Bearer Token；所有 API Key 与持久 MCP 令牌由 Electron <code>safeStorage</code> 系统级加密落盘。</p>
+  </div>
+  <div class="fgm-feature-card">
+    <h3>不透明源 iframe 沙箱</h3>
+    <p>Viewer 与 Player 均运行在 <code>sandbox="allow-scripts"</code> + <code>credentialless</code> + CSP 隔离 iframe 内，无法读取 Host Cookie、目录句柄或审批凭证。</p>
+  </div>
+  <div class="fgm-feature-card">
+    <h3>显式授权防误写</h3>
+    <p>任何磁盘保存均需 <code>expectedRevision</code> 与所有者审批；向游戏客户端目录导出 <code>.fui</code> 严禁 AI/MCP 触发，且精准写入不清空 <code>.meta</code>。</p>
+  </div>
+</div>
+
+## 在 OpenFairyGUI 生态中的位置
+
+<div class="fgm-table-wrap">
+
+| 产品 | 站点 / 入口 | 定位与职责 |
+|---|---|---|
+| **OpenFairyGUI** | [fairygui.dev](https://fairygui.dev/) | 无头 FairyGUI 工程内核：UAM 模型、事务协议、二进制读写、发布器与底层 MCP |
+| **FairyGUI Editor Online** | [editor.fairygui.dev](https://editor.fairygui.dev/) | 运行在浏览器中的 FairyGUI 工程可视化编辑器 |
+| **FairyGUI Maker（本项目）** | `maker.fairygui.dev` | AI 原生本地桌面工作台与 Agent 套件（Studio、Hand-off、AI 素材生成、Viewer/Player 验收与视觉回归） |
+| **FairyGUI 官方产品** | [fairygui.com](https://fairygui.com/) | FairyGUI 官方桌面编辑器与 Unity / LayaAir / Cocos / Unreal 官方 SDK |
+
+</div>

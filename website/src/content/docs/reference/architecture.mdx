@@ -1,0 +1,37 @@
+---
+title: 架构与安全边界
+description: FairyGUI Maker 的系统架构、Viewer 与 Player 双渲染链路、隔离模型与私有数据边界概览。
+---
+
+## 与 OpenFairyGUI 的职责划分
+
+FairyGUI Maker 构建在 [OpenFairyGUI](https://fairygui.dev/)（`@openfairygui/core` / `backend` / `functions` / `mcp` `0.12.0`）之上，不复制其 UAM、事务或发布内核：
+
+- **OpenFairyGUI** 负责无头工程读写、UAM 模型、revision 事务、二进制协议、发布与底层 Backend MCP。
+- **FairyGUI Maker** 负责桌面端 Studio、本地 Host、高层任务型 MCP、Artifact 存储、隔离渲染（Viewer / Player）、Design Hand-off、AI 素材生成、Skill 与用户保存授权流程。
+
+## Viewer 与 Player 双独立链路
+
+| 维度 | Viewer（编辑预览） | Player（发布验收） |
+|---|---|---|
+| 来源身份 | `projectId + sourceRevision` | `artifactId + digest` |
+| 渲染输入 | 所选组件的 UAM `ViewerScene` 依赖闭包 | manifest、`.fui` / `_fui.bytes`、图集与发布资源 |
+| Runtime | `viewer-runtime.ts` 直接构造 FairyGUI 对象 | `player-runtime.ts` 调用原生 `UIPackage.addPackage/createObject` |
+| 持久化 | 不生成 `.fui`、不写工程；只改 render session 内存 | Artifact 内容寻址且不可变 |
+
+两条链路共用冻结的 **LayaAir `3.4.4` + FairyGUI Web Runtime**、Render Session 协议 v7、白名单语义操作、结构化 observation 与 Canvas PNG 捕获，但底层渲染互不降级。**Viewer 不能代替 Player 作为发布结果的证明。**
+
+## 安全与隔离基线
+
+1. **本地监听与身份校验**：Host 仅绑定 `127.0.0.1`，严格校验 Host、Origin 与 Bearer / HttpOnly Cookie；不提供未鉴权的远程暴露。
+2. **不透明源 iframe 沙箱**：Viewer 与 Player 均使用 `sandbox="allow-scripts"` + `credentialless` + CSP，通过一次性 nonce 绑定的 `MessageChannel` 接收父页面校验后的字节，无法访问 Host Cookie、目录句柄或审批令牌。
+3. **私有数据隔离**：配置（`config/`）、锁（`locks/`）、Artifact、Import Draft、Hand-off、生成素材与视觉基线统一收拢在 `--data-dir`（桌面端为 Electron `userData/maker-data`），Backend 自动排除私有目录及其祖先工程。
+4. **子进程插件隔离**：PSD/Figma 设计源解析在独立 Node 子进程运行，剥离宿主全部密钥环境变量，结束后立即释放峰值像素内存。
+5. **显式写盘门禁**：磁盘保存必须过 `expectedRevision` + Host Save Grant；导出 `.fui` 至游戏工程仅限人工触发且保护 `.meta`。
+
+## 深入阅读（仓库权威技术文档）
+
+- [完整架构与协议契约（docs/architecture.md）](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/architecture.md)
+- [Agent 任务评测（docs/agent-evals.md）](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/agent-evals.md)
+- [发布检查清单（docs/release-checklist.md）](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/release-checklist.md)
+- [第三方开源与 Runtime 声明（THIRD_PARTY_NOTICES.md）](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/THIRD_PARTY_NOTICES.md)

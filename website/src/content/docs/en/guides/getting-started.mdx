@@ -1,0 +1,35 @@
+---
+title: Quick Start
+description: Launch FairyGUI Maker Desktop Studio or connect the local Streamable HTTP MCP Host in minutes.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+## Option 1: Desktop Studio
+
+<Steps>
+1. **Open or create a `.fairy` project**  
+   Pick a local FairyGUI project folder from the launcher (or drag and drop it directly).
+
+2. **Configure BYOK, local models, or CLI engines**  
+   Open **Settings** to connect Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, or local Ollama / LM Studio / vLLM servers. API keys are encrypted via Electron `safeStorage` (DPAPI / Keychain).
+
+3. **Iterate, verify, and export**  
+   Use click-to-pick elements, multi-artboard State Matrix & Multi-Resolution previews, inline Save Grants, native Player verification, and human-only `.fui` export (preserving Unity `.meta` files).
+</Steps>
+
+## Option 2: Headless CLI & External MCP Clients
+
+Desktop Studio's top-bar **External MCP** dialog configures **9 MCP clients** in one click (Claude Code, Codex, Cursor, Antigravity, Windsurf, VS Code Copilot, OpenCode, Cline, Roo Code) and installs the portable `use-fairygui-maker` Agent Skill.
+
+To start the headless CLI Host manually:
+
+```powershell
+$env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
+npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data
+```
+
+- Workbench: `http://127.0.0.1:3847/`
+- MCP endpoint: `http://127.0.0.1:3847/mcp` (23 Maker tools in full mode; 14 read-only/preview tools in `view` mode)
+
+Full architecture and technical contracts are maintained in the repository's [docs/architecture.md](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/architecture.md).

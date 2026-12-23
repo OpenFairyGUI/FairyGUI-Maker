@@ -1,0 +1,53 @@
+---
+import { Image } from 'astro:assets';
+import studioHeroDark from '../assets/screenshots/studio-hero-dark.png';
+import studioHeroLight from '../assets/screenshots/studio-hero-light.png';
+
+interface Props {
+  lang?: 'zh' | 'en';
+}
+
+const { lang = 'zh' } = Astro.props;
+const isEn = lang === 'en';
+---
+
+<figure class="fgm-hero-shot">
+  <div class="fgm-hero-frame">
+    <Image
+      src={studioHeroDark}
+      alt={
+        isEn
+          ? 'FairyGUI Maker Desktop Studio in dark mode showing a live 1920×1080 Match-3 game lobby generated from one prompt alongside the component tree and Codex CLI chat'
+          : 'FairyGUI Maker 桌面端 Studio 深色模式实拍：一句话驱动 Codex CLI 生成的 1920×1080 三消游戏首页与 LayaAir 3.4.4 实时画布'
+      }
+      widths={[960, 1440, 1680]}
+      sizes="(max-width: 960px) 100vw, 1200px"
+      loading="eager"
+      fetchpriority="high"
+      class="fgm-shot-img fgm-shot-dark"
+    />
+    <Image
+      src={studioHeroLight}
+      alt={
+        isEn
+          ? 'FairyGUI Maker Desktop Studio in light mode showing a live 1920×1080 Match-3 game lobby generated from one prompt alongside the component tree and Codex CLI chat'
+          : 'FairyGUI Maker 桌面端 Studio 浅色模式实拍：一句话驱动 Codex CLI 生成的 1920×1080 三消游戏首页与 LayaAir 3.4.4 实时画布'
+      }
+      widths={[960, 1440, 1680]}
+      sizes="(max-width: 960px) 100vw, 1200px"
+      loading="eager"
+      fetchpriority="high"
+      class="fgm-shot-img fgm-shot-light"
+    />
+  </div>
+  <figcaption class="fgm-hero-caption">
+    <span>
+      {isEn
+        ? 'Real Desktop Studio capture — one prompt to a 1920×1080 Match-3 lobby in LayaAir 3.4.4 (Common reuse + /ai_generated/ assets)'
+        : '真实桌面端 Studio 实拍：一句话从零生成 1920×1080 三消游戏首页（Common 按钮复用 + /ai_generated/ 素材 + 实时画布自检）'}
+    </span>
+    <span class="fgm-hero-caption-hint">
+      {isEn ? 'Follows page dark / light theme' : '随页面深色 / 浅色主题自动切换'}
+    </span>
+  </figcaption>
+</figure>

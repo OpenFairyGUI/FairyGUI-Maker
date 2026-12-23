@@ -1,0 +1,52 @@
+---
+title: PSD / Figma Design Hand-off
+description: 使用隔离的内置 PSD 与 Figma 解析插件，在不污染已有大型 FairyGUI 工程的前提下增量拼装新页面。
+---
+
+import ScreenshotFigure from '../../../components/ScreenshotFigure.astro';
+import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
+
+在真实游戏研发中，绝大多数需求是在**已有大型 `.fairy` 工程中增量拼装新页面**，而不是把整份设计稿机械导成一个独立新工程。FairyGUI Maker 通过 **独立子进程设计源插件 + Design Hand-off Pack v1** 打通这一链路。
+
+<ScreenshotFigure
+  src={shotHandoff}
+  alt="FairyGUI Maker 设计稿选区与预检（Design Hand-off）抽屉实拍"
+  caption="Design Hand-off 预检抽屉实拍：左侧展示 PS 原生合成真图，右侧呈现图层结构、保真等级与合并/跳过覆写控制"
+/>
+
+## 为什么采用 Design Hand-off
+
+- **无需安装 Photoshop 或拥有 Figma 编辑席位**：内置 `psd-importer`（离线可用）与 `figma-importer`（支持 `.fig` 离线文件与受控 Figma URL）。
+- **独立 Node 子进程与内存隔离**：大体积 PSD（数十至数百 MB）在独立子进程中分两阶段（`inspect` 轻扫描 → `extract` 按选区烘焙）执行，结束后子进程立即退出归还内存，且剥离主进程全部密钥环境变量。
+- **工程零污染与 `Common` 优先复用**：提取结果先落入 `<dataDir>/design-handoffs/` 只读暂存区；Agent 先对照工程已有 `Common` 通用包与跨包 SHA-256 查重线索，仅按需导入真正新增的专属切图。
+
+## 桌面端与 CLI / MCP 用法
+
+### 桌面端操作
+1. 直接将 `.psd` / `.fig` 文件拖入桌面端工作台或右侧 AI 对话区；
+2. 在预检抽屉勾选目标画板、设置需要组级合并或忽略的图层，点击提取；
+3. 画布可一键叠加该画板的整页高清 `reference.png` 作为半透明参考层，右侧 AI 自动读取精确结构骨架并拼装 `Controller`、`GList`、`Relations` 与可编辑文本。
+
+### CLI 与外部 MCP 用法
+
+```powershell
+# 1. 轻扫描画板列表与保真诊断
+fairygui-maker handoff inspect E:\Design\SignInPopup.psd --data-dir E:\MakerData
+
+# 2. 按画板提取 Hand-off Pack 至私有暂存区
+fairygui-maker handoff extract E:\Design\SignInPopup.psd --board psd:1001 --data-dir E:\MakerData
+
+# 3. 列出已有暂存交付包与插件状态
+fairygui-maker handoff list --data-dir E:\MakerData
+```
+
+随后外部 Agent 通过 MCP 调用：
+- `list_design_handoffs`：列出暂存的 Hand-off 包；
+- `inspect_design_handoff`：获取紧凑节点骨架（坐标、字号、文案、建议九宫格、`componentHint`、工程内 SHA-256 重复命中与整页参考图）；
+- `import_handoff_assets`：仅将所需切图导入当前未保存 Backend 会话（默认 `conflictPolicy: "reuse-exact"`）。
+
+## 开放扩展协议（`DesignSourcePlugin v1`）
+
+外部或企业内部插件（如 MasterGo、Pixso、Sketch 或自研格式）与官方内置插件遵循同一套 `plugin.json` + NDJSON over `stdio` 协议，放置于 `<dataDir>/plugins/` 并在「设置 → 设计源插件」显式启用后即可使用。
+
+完整协议、错误码与官方示例插件见 [docs/design-source-plugins.md](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/design-source-plugins.md)。
