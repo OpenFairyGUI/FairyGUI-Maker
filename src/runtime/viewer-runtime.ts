@@ -1,4 +1,5 @@
 import { parseJta, type UamAssetResource, type UamComponentResource, type UamDisplayNode, type UamGearBinding, type UamTextProperties, type UamTransitionItem, type UamTransitionModel } from "@openfairygui/core"
+import { playRuntimeAudio } from "./audio-budget"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
 import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
@@ -10,6 +11,7 @@ import {
   type ViewerCommand,
   type ViewerDiagnostic,
   type ViewerDispatchEventOperation,
+  type ViewerFitMode,
   type ViewerInteractionEvent,
   type ViewerObjectSnapshot,
   type ViewerObservation,
@@ -56,6 +58,8 @@ type InteractiveControl = {
   mode: number
   downEffect: number
   downEffectValue: number
+  sound: string
+  soundVolumeScale: number
   wholeNumbers: boolean
   titleType: number
   relatedController: string
@@ -109,12 +113,15 @@ const runtime = {
   records: new Map<string, ComponentRecord>(),
   recordByObject: new WeakMap<object, ComponentRecord>(),
   gearBaselines: new WeakMap<object, Map<UamGearBinding, () => void>>(),
+  gearTweeners: new WeakMap<object, Map<UamGearBinding, any>>(),
   controls: new Map<string, InteractiveControl>(),
   scrollAreas: new Map<string, ScrollState>(),
   listItemOwners: new Map<string, { listPath: string; index: number }>(),
   components: new Map<string, ViewerScene["components"][number]>(),
   assets: new Map<string, ViewerScene["assets"][number]>(),
   prepared: new Map<string, PreparedAsset>(),
+  audios: new Map<string, HTMLAudioElement>(),
+  muted: false,
   diagnostics: [] as ViewerDiagnostic[],
   blobUrls: [] as string[],
   loaderUrls: new Set<string>(),
@@ -127,6 +134,13 @@ const runtime = {
   tweeners: [] as any[],
   zoom: 1,
   background: "#202226",
+  fitMode: "contain" as ViewerFitMode,
+  locale: "",
+  stringsXml: "",
+  branch: "",
+  translations: new Map<string, Map<string, string>>(),
+  rootDesignWidth: 0,
+  rootDesignHeight: 0,
   panX: 0,
   panY: 0,
   checkerboard: false,
@@ -210,12 +224,40 @@ async function handleCommand(command: ViewerCommand) {
         return
       }
       case "set-view": {
-        const view = { zoom: runtime.zoom, background: runtime.background, width: runtime.width, height: runtime.height, ...command.view }
+        const nextFitMode: ViewerFitMode = command.view.fitMode === "fullscreen" || command.view.fitMode === "contain"
+          ? command.view.fitMode
+          : runtime.fitMode
+        const nextLocale = typeof command.view.locale === "string" ? command.view.locale : runtime.locale
+        const nextStringsXml = typeof command.view.stringsXml === "string" ? command.view.stringsXml : runtime.stringsXml
+        const nextBranch = typeof command.view.branch === "string" ? command.view.branch : runtime.branch
+        const view = {
+          zoom: runtime.zoom,
+          background: runtime.background,
+          width: runtime.width,
+          height: runtime.height,
+          ...command.view,
+          fitMode: nextFitMode,
+          locale: nextLocale,
+          stringsXml: nextStringsXml,
+          branch: nextBranch,
+        }
         if (!Number.isFinite(view.zoom) || view.zoom < 0.1 || view.zoom > 4 || !/^#[0-9a-fA-F]{6}$/.test(view.background)) throw new Error("Invalid render view")
         if (!Number.isInteger(view.width) || !Number.isInteger(view.height)) throw new Error("Invalid viewport")
         checkImageDimensions(view.width, view.height)
-        Object.assign(runtime, view)
+        const needsRebuild = Boolean(runtime.scene) && (nextStringsXml !== runtime.stringsXml || nextBranch !== runtime.branch)
+        runtime.zoom = view.zoom
+        runtime.background = view.background
+        runtime.width = view.width
+        runtime.height = view.height
+        runtime.fitMode = nextFitMode
+        runtime.locale = nextLocale
+        runtime.stringsXml = nextStringsXml
+        runtime.branch = nextBranch
+        runtime.translations = parseStringsXmlToMap(nextStringsXml)
         Laya.stage.bgColor = view.background
+        if (needsRebuild) {
+          await rebuildCurrentScene()
+        }
         resize()
         respond(command.requestId, { view, ...(runtime.current ? { observation: createObservation() } : {}) })
         return
@@ -232,9 +274,10 @@ async function handleCommand(command: ViewerCommand) {
         if (typeof command.panX === "number" && Number.isFinite(command.panX)) runtime.panX = Math.round(command.panX)
         if (typeof command.panY === "number" && Number.isFinite(command.panY)) runtime.panY = Math.round(command.panY)
         if (typeof command.checkerboard === "boolean") runtime.checkerboard = command.checkerboard
+        if (typeof command.muted === "boolean") runtime.muted = command.muted
         updateCheckerboard()
         layoutCurrent()
-        respond(command.requestId, { panX: runtime.panX, panY: runtime.panY, checkerboard: runtime.checkerboard })
+        respond(command.requestId, { panX: runtime.panX, panY: runtime.panY, checkerboard: runtime.checkerboard, muted: runtime.muted })
         return
       }
       case "sync-source-revision": {
@@ -288,7 +331,7 @@ async function renderScene(scene: ViewerScene): Promise<ViewerRendered> {
   runtime.assets = new Map(scene.assets.map((entry) => [resourceKey(entry.packageId, entry.resource.id), entry]))
   await prepareAssets()
 
-  const rootEntry = runtime.components.get(resourceKey(scene.root.packageId, scene.root.resourceId))
+  const rootEntry = runtime.components.get(resolveBranchedComponentKey(scene.root.packageId, scene.root.resourceId))
   if (!rootEntry) throw new Error(`Viewer Scene 缺少根组件 ${scene.root.packageId}/${scene.root.resourceId}。`)
   const rootPath = `/${scene.root.packageId}/${scene.root.resourceId}`
   const current = await buildComponent(scene.root.packageId, scene.root.resourceId, rootPath, new Set())
@@ -298,6 +341,8 @@ async function renderScene(scene: ViewerScene): Promise<ViewerRendered> {
     runtime.panY = 0
   }
   runtime.lastRootKey = rootKey
+  runtime.rootDesignWidth = Math.max(1, Number(rootEntry.resource.component.size.width || current.width || 1))
+  runtime.rootDesignHeight = Math.max(1, Number(rootEntry.resource.component.size.height || current.height || 1))
   runtime.current = current
   runtime.rootRecord = runtime.records.get(rootPath) ?? null
   fgui.GRoot.inst.removeChildren(0, -1, false)
@@ -318,6 +363,109 @@ async function renderScene(scene: ViewerScene): Promise<ViewerRendered> {
     diagnostics: runtime.diagnostics.map((item) => ({ ...item })),
     ...createObservation(),
   }
+}
+
+async function rebuildCurrentScene() {
+  const scene = runtime.scene
+  if (!scene) return
+  killTweeners()
+  for (const control of runtime.controls.values()) closeComboPopup(control)
+  fgui.GRoot?.inst?.removeChildren?.(0, -1, false)
+  for (const object of runtime.ownedObjects) {
+    if (!object.parent && !object.isDisposed) { try { object.dispose() } catch {} }
+  }
+  runtime.ownedObjects.clear()
+  runtime.objects.clear()
+  runtime.objectPaths = new WeakMap()
+  runtime.records.clear()
+  runtime.recordByObject = new WeakMap()
+  runtime.gearBaselines = new WeakMap()
+  runtime.gearTweeners = new WeakMap()
+  runtime.controls.clear()
+  runtime.scrollAreas.clear()
+  runtime.listItemOwners.clear()
+  runtime.budget = new ResourceBudget()
+
+  const rootEntry = runtime.components.get(resolveBranchedComponentKey(scene.root.packageId, scene.root.resourceId))
+  if (!rootEntry) return
+  const rootPath = `/${scene.root.packageId}/${scene.root.resourceId}`
+  const current = await buildComponent(scene.root.packageId, scene.root.resourceId, rootPath, new Set())
+  runtime.rootDesignWidth = Math.max(1, Number(rootEntry.resource.component.size.width || current.width || 1))
+  runtime.rootDesignHeight = Math.max(1, Number(rootEntry.resource.component.size.height || current.height || 1))
+  runtime.current = current
+  runtime.rootRecord = runtime.records.get(rootPath) ?? null
+  fgui.GRoot.inst.addChild(current)
+  layoutCurrent()
+  playAutoTransitions()
+  await nextRuntimeFrame()
+  pickOverlay?.refreshSelected()
+}
+
+function resolveBranchedComponentKey(packageId: string, resourceId: string): string {
+  const baseKey = resourceKey(packageId, resourceId)
+  if (!runtime.branch) return baseKey
+  const base = runtime.components.get(baseKey)
+  if (!base?.resource.branchItemIds?.length) return baseKey
+  for (const branchItemId of base.resource.branchItemIds) {
+    const candidateKey = resourceKey(packageId, branchItemId)
+    const candidate = runtime.components.get(candidateKey)
+    if (candidate?.resource.branch === runtime.branch) return candidateKey
+  }
+  return baseKey
+}
+
+function resolveBranchedAssetKey(packageId: string, resourceId: string): string {
+  const baseKey = resourceKey(packageId, resourceId)
+  if (!runtime.branch) return baseKey
+  const base = runtime.prepared.get(baseKey)
+  if (!base?.resource.branchItemIds?.length) return baseKey
+  for (const branchItemId of base.resource.branchItemIds) {
+    const candidateKey = resourceKey(packageId, branchItemId)
+    const candidate = runtime.prepared.get(candidateKey)
+    if (candidate?.resource.branch === runtime.branch) return candidateKey
+  }
+  return baseKey
+}
+
+function translateNodeField(record: ComponentRecord, nodeId: string, suffix?: string): string | undefined {
+  if (runtime.translations.size === 0) return undefined
+  const compMap = runtime.translations.get(`${record.packageId}${record.resource.id}`)
+  if (!compMap) return undefined
+  return compMap.get(suffix ? `${nodeId}-${suffix}` : nodeId)
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+}
+
+function parseStringsXmlToMap(xml: string): Map<string, Map<string, string>> {
+  const result = new Map<string, Map<string, string>>()
+  const trimmed = xml.trim()
+  if (!trimmed) return result
+  const tagRe = /<string\b[^>]*\bname\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/string>/gi
+  let match: RegExpExecArray | null
+  while ((match = tagRe.exec(trimmed)) !== null) {
+    const rawKey = decodeXmlEntities(match[1] ?? match[2] ?? "")
+    const sep = rawKey.indexOf("-")
+    if (sep <= 0) continue
+    const compKey = rawKey.slice(0, sep)
+    const entryKey = rawKey.slice(sep + 1)
+    let compMap = result.get(compKey)
+    if (!compMap) {
+      compMap = new Map<string, string>()
+      result.set(compKey, compMap)
+    }
+    compMap.set(entryKey, decodeXmlEntities(match[3] ?? ""))
+  }
+  return result
 }
 
 function validateScene(scene: ViewerScene) {
@@ -345,6 +493,12 @@ async function prepareAssets() {
       prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.fileName || resource.file || resource.name))
     } else {
       prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.fileName || resource.file || resource.name))
+      if (resource.kind === "sound" && prepared.url) {
+        const audio = new Audio()
+        audio.preload = "auto"
+        audio.src = prepared.url
+        runtime.audios.set(prepared.url, audio)
+      }
     }
     runtime.prepared.set(key, prepared)
   }
@@ -436,7 +590,7 @@ async function buildComponent(packageId: string, resourceId: string, path: strin
   checkBudget(path.length, RUNTIME_LIMITS.stringLength, "object_path")
   checkBudget(path.split("/").length - 2, RUNTIME_LIMITS.depth, "scene_depth")
   runtime.loading.signal.throwIfAborted()
-  const key = resourceKey(packageId, resourceId)
+  const key = resolveBranchedComponentKey(packageId, resourceId)
   const entry = runtime.components.get(key)
   if (!entry) return missingComponent(path, `找不到组件 ${key}`)
   if (ancestry.has(key)) return missingComponent(path, `循环组件引用 ${entry.packageName}/${entry.resource.name}`)
@@ -456,14 +610,22 @@ async function buildComponent(packageId: string, resourceId: string, path: strin
   }
   object.opaque = componentProps.opaque
   registerObject(path, object)
+  const initialControllerIndex = (controller: UamComponentResource["component"]["controllers"][number]) => {
+    const homeType = String(controller.homePageType ?? "").toLowerCase()
+    if (runtime.branch && (homeType === "branch" || homeType === "2")) {
+      const idx = controller.pages.findIndex((p) => p.name === runtime.branch)
+      if (idx >= 0) return idx
+    }
+    return controller.selectedIndex
+  }
   const record: ComponentRecord = {
     path,
     packageId,
     resource: entry.resource,
     object,
     nodes: new Map(),
-    controllers: new Map(entry.resource.component.controllers.map((controller) => [controller.name, controller.selectedIndex])),
-    previousControllers: new Map(entry.resource.component.controllers.map((controller) => [controller.name, controller.selectedIndex])),
+    controllers: new Map(entry.resource.component.controllers.map((controller) => [controller.name, initialControllerIndex(controller)])),
+    previousControllers: new Map(entry.resource.component.controllers.map((controller) => [controller.name, initialControllerIndex(controller)])),
   }
   runtime.records.set(path, record)
   runtime.recordByObject.set(object, record)
@@ -515,7 +677,7 @@ async function buildNode(record: ComponentRecord, node: UamDisplayNode, path: st
     naturalHeight = object.height
   } else if (node.kind === "image") {
     object = newObject(fgui.GImage)
-    const prepared = runtime.prepared.get(resourceKey(node.resource.packageId || record.packageId, node.resource.resourceId))
+    const prepared = runtime.prepared.get(resolveBranchedAssetKey(node.resource.packageId || record.packageId, node.resource.resourceId))
     const resource = prepared?.resource
     if (prepared && resource?.kind === "image") {
       object.image.texture = prepared.texture
@@ -527,7 +689,7 @@ async function buildNode(record: ComponentRecord, node: UamDisplayNode, path: st
     } else addDiagnostic("error", "image_missing", path, `图片节点 ${node.name || node.id} 缺少源资源。`)
   } else if (node.kind === "movieClip") {
     object = newObject(fgui.GMovieClip)
-    const prepared = runtime.prepared.get(resourceKey(node.resource.packageId || record.packageId, node.resource.resourceId))
+    const prepared = runtime.prepared.get(resolveBranchedAssetKey(node.resource.packageId || record.packageId, node.resource.resourceId))
     if (prepared?.resource.kind === "movieClip" && object.displayObject instanceof fgui.MovieClip) {
       naturalWidth = prepared.resource.dimensions.width
       naturalHeight = prepared.resource.dimensions.height
@@ -563,9 +725,9 @@ async function buildNode(record: ComponentRecord, node: UamDisplayNode, path: st
 
   registerObject(path, object)
   object.name = node.name || node.id
-  applyNodeBase(object, node, naturalWidth, naturalHeight)
+  applyNodeBase(record, object, node, naturalWidth, naturalHeight)
   await applyNodeSpecific(record, object, node, path)
-  if (node.kind === "component") applyComponentInstanceProperties(object, node, path)
+  if (node.kind === "component") applyComponentInstanceProperties(record, object, node, path)
   configureNodeControl(record, object, node, path)
   return object
 }
@@ -581,7 +743,7 @@ async function buildLoader(record: ComponentRecord, node: Extract<UamDisplayNode
     if (node.url) addDiagnostic("warning", "external_loader_unsupported", path, `Loader 外部 URL 不在只读工程依赖中：${node.url}`)
     return loader
   }
-  const prepared = runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId))
+  const prepared = runtime.prepared.get(resolveBranchedAssetKey(ref.packageId, ref.resourceId))
   if (prepared?.resource.kind === "image") {
     loader.content.texture = prepared.texture
     loader.sourceWidth = prepared.resource.dimensions?.width || prepared.texture?.width || 0
@@ -601,7 +763,7 @@ function hasExplicitNodePivot(node: UamDisplayNode) {
   return Boolean(node.pivot && (node.pivot.x !== 0 || node.pivot.y !== 0 || node.pivotAsAnchor === true))
 }
 
-function applyNodeBase(object: any, node: UamDisplayNode, naturalWidth: number, naturalHeight: number) {
+function applyNodeBase(record: ComponentRecord, object: any, node: UamDisplayNode, naturalWidth: number, naturalHeight: number) {
   object.minWidth = node.minSize.width
   object.minHeight = node.minSize.height
   object.maxWidth = node.maxSize.width
@@ -622,9 +784,12 @@ function applyNodeBase(object: any, node: UamDisplayNode, naturalWidth: number, 
   object.grayed = node.grayed
   object.alpha = node.alpha
   object.rotation = node.rotation
-  object.tooltips = node.tooltips || null
+  object.tooltips = translateNodeField(record, node.id, "tips") ?? (node.tooltips || null)
   if (node.blendMode !== "normal" && node.blendMode !== "none") object.blendMode = node.blendMode
-  if (node.filter) addDiagnostic("warning", "filter_runtime_partial", objectPath(object), `滤镜 ${node.filter} 未纳入 Viewer 首版渲染。`)
+  if (node.filter) {
+    const applied = applyNodeFilter(object, node.filter, node.filterData)
+    if (!applied) addDiagnostic("warning", "filter_runtime_partial", objectPath(object), `滤镜 ${node.filter} 暂未支持 Viewer 渲染。`)
+  }
   const scroll = runtime.scrollAreas.get(objectPath(object))
   if (scroll) applyScroll(scroll, 0, 0)
 }
@@ -642,9 +807,9 @@ async function applyNodeSpecific(record: ComponentRecord, object: any, node: Uam
     object.frame = node.frame
     object.playing = node.playing
   } else if (node.kind === "text" || node.kind === "richText" || node.kind === "textInput") {
-    applyTextProperties(object, node)
+    applyTextProperties(object, node, translateNodeField(record, node.id))
     if (node.kind === "textInput") {
-      object.promptText = node.promptText
+      object.promptText = translateNodeField(record, node.id, "prompt") ?? node.promptText
       object.maxLength = node.maxLength
       object.restrict = node.restrict || null
       object.password = node.password
@@ -689,7 +854,7 @@ async function applyNodeSpecific(record: ComponentRecord, object: any, node: Uam
   } else if (node.kind === "loader3D") {
     renderLoader3DPlaceholder(object, node, path)
   } else if (["button", "label", "comboBox", "progressBar", "slider"].includes(node.kind)) {
-    applyDerivedProperties(object, node)
+    applyDerivedProperties(record, object, node)
   }
 }
 
@@ -700,18 +865,19 @@ async function populateList(record: ComponentRecord, object: any, node: Extract<
     if (!ref || !runtime.components.has(resourceKey(ref.packageId, ref.resourceId))) continue
     const child = await buildComponent(ref.packageId, ref.resourceId, `${path}/item:${index}`, new Set([resourceKey(record.packageId, record.resource.id)]))
     if (item.name) child.name = item.name
-    setTextTarget(child, item.title)
+    const translatedTitle = translateNodeField(record, node.id, `item_${index}`) ?? item.title
+    setTextTarget(child, translatedTitle)
     setIconTarget(child, item.icon)
     const control = runtime.controls.get(objectPath(child))
     if (control) {
-      control.title = item.title || ""
+      control.title = translatedTitle || ""
       control.icon = item.icon || ""
     }
     object.addChild(child)
   }
 }
 
-function applyTextProperties(object: any, node: UamTextProperties) {
+function applyTextProperties(object: any, node: UamTextProperties, translatedText?: string) {
   object.font = node.font || "Arial"
   object.fontSize = node.fontSize
   object.color = node.color
@@ -727,12 +893,12 @@ function applyTextProperties(object: any, node: UamTextProperties) {
   object.bold = node.bold
   object.strokeColor = node.strokeColor || "#000000"
   object.stroke = node.strokeColor ? node.strokeSize : 0
-  object.text = node.text
+  object.text = translatedText ?? node.text
 }
 
-function applyDerivedProperties(object: any, node: UamDisplayNode) {
+function applyDerivedProperties(record: ComponentRecord, object: any, node: UamDisplayNode) {
   if (node.kind === "button" || node.kind === "label" || node.kind === "comboBox") {
-    setTextTarget(object, node.title)
+    setTextTarget(object, translateNodeField(record, node.id) ?? node.title)
     setIconTarget(object, node.icon)
     const title = findChildByName(object, "title")
     if (title) {
@@ -743,15 +909,16 @@ function applyDerivedProperties(object: any, node: UamDisplayNode) {
   if (node.kind === "progressBar" || node.kind === "slider") setValueTarget(object, node.value, node.min, node.max)
 }
 
-function applyComponentInstanceProperties(object: any, node: Extract<UamDisplayNode, { kind: "component" }>, path: string) {
+function applyComponentInstanceProperties(record: ComponentRecord, object: any, node: Extract<UamDisplayNode, { kind: "component" }>, path: string) {
   const properties = node.instanceProperties
   if (!properties) return
-  if ("title" in properties) setTextTarget(object, properties.title)
+  if ("title" in properties) setTextTarget(object, translateNodeField(record, node.id) ?? properties.title)
   if ("icon" in properties) setIconTarget(object, properties.icon)
   if (properties.extensionType === "ProgressBar" || properties.extensionType === "Slider") setValueTarget(object, properties.value, properties.min, properties.max)
   for (const override of node.propertyOverrides ?? []) {
     const target = findChildByPath(object, override.target)
-    if (target?.setProp) target.setProp(override.propertyId, override.value)
+    const translated = override.propertyId === 0 ? translateNodeField(record, node.id, `cp-${override.target}`) : undefined
+    if (target?.setProp) target.setProp(override.propertyId, translated ?? override.value)
   }
 }
 
@@ -761,15 +928,27 @@ function configureComponentControl(record: ComponentRecord) {
 }
 
 function configureNodeControl(ownerRecord: ComponentRecord, object: any, node: UamDisplayNode, path: string) {
+  const translatedTitle = translateNodeField(ownerRecord, node.id)
+  const translatedSelectedTitle = translateNodeField(ownerRecord, node.id, "selectedTitle")
   if (node.kind === "component" && node.instanceProperties) {
     const kind = extensionControlKind(node.instanceProperties.extensionType)
     const record = runtime.recordByObject.get(object) ?? ownerRecord
-    if (kind) configureControl(record, ownerRecord, object, kind, node.instanceProperties)
+    const translatedProps = {
+      ...node.instanceProperties,
+      ...(translatedTitle !== undefined && "title" in node.instanceProperties ? { title: translatedTitle } : {}),
+      ...(translatedSelectedTitle !== undefined && "selectedTitle" in node.instanceProperties ? { selectedTitle: translatedSelectedTitle } : {}),
+    }
+    if (kind) configureControl(record, ownerRecord, object, kind, translatedProps)
     return
   }
   if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(node.kind)) {
     const record = runtime.recordByObject.get(object) ?? ownerRecord
-    configureControl(record, ownerRecord, object, node.kind as ViewerControlKind, node, { preserveExistingPivot: hasExplicitNodePivot(node) })
+    const translatedNode = {
+      ...node,
+      ...(translatedTitle !== undefined && "title" in node ? { title: translatedTitle } : {}),
+      ...(translatedSelectedTitle !== undefined && "selectedTitle" in node ? { selectedTitle: translatedSelectedTitle } : {}),
+    }
+    configureControl(record, ownerRecord, object, node.kind as ViewerControlKind, translatedNode, { preserveExistingPivot: hasExplicitNodePivot(node) })
     return
   }
   if (node.kind === "textInput") {
@@ -839,6 +1018,8 @@ function configureControl(
       mode: 0,
       downEffect: 0,
       downEffectValue: 0.8,
+      sound: "",
+      soundVolumeScale: 1,
       wholeNumbers: false,
       titleType: 0,
       relatedController: "",
@@ -875,6 +1056,8 @@ function configureControl(
   else if (typeof source.buttonMode === "number") control.mode = source.buttonMode
   if (typeof source.downEffect === "number") control.downEffect = source.downEffect
   if (typeof source.downEffectValue === "number") control.downEffectValue = source.downEffectValue
+  if (typeof source.sound === "string" && source.sound) control.sound = source.sound
+  if (typeof source.soundVolumeScale === "number" && Number.isFinite(source.soundVolumeScale)) control.soundVolumeScale = source.soundVolumeScale
   if (typeof source.wholeNumbers === "boolean") control.wholeNumbers = source.wholeNumbers
   if (typeof source.titleType === "number") control.titleType = source.titleType
   if (typeof source.controller === "string") control.relatedController = source.controller
@@ -1002,10 +1185,11 @@ function updateButtonState(control: InteractiveControl) {
 
 function activateButton(control: InteractiveControl, human: boolean) {
   if (!control.enabled) return
+  if (human && control.sound) playSound(control.sound, control.soundVolumeScale)
   if (control.mode === 1) control.selected = !control.selected
   else if (control.mode === 2) control.selected = true
   applyControlVisual(control)
-  if (control.relatedController && control.relatedPage) setControllerPage(control.ownerRecord, control.relatedController, control.relatedPage, true)
+  if (control.relatedController && control.relatedPage) setControllerPage(control.ownerRecord, control.relatedController, control.relatedPage, true, 0, human)
   const listOwner = runtime.listItemOwners.get(control.path)
   if (listOwner) {
     const list = runtime.controls.get(listOwner.listPath)
@@ -1027,7 +1211,7 @@ function activateComboBox(control: InteractiveControl, requestedIndex?: number, 
   if (control.selectionController) {
     const controller = control.ownerRecord.resource.component.controllers.find(({ name }) => name === control.selectionController)
     const page = controller?.pages[control.selectedIndex]
-    if (page) setControllerPage(control.ownerRecord, controller.name, page.id, true)
+    if (page) setControllerPage(control.ownerRecord, controller.name, page.id, true, 0, human)
   }
   if (human) emitInteraction(control.path, "change", { selectedIndex: control.selectedIndex, text: control.items[control.selectedIndex] ?? "" })
 }
@@ -1278,7 +1462,7 @@ function applyComponentMask(record: ComponentRecord) {
   else addDiagnostic("warning", "mask_target_missing", record.path, `Mask target ${maskId} 不存在。`)
 }
 
-function setControllerPage(record: ComponentRecord, controllerName: string, pageIdOrName: string, runActions: boolean, depth = 0) {
+function setControllerPage(record: ComponentRecord, controllerName: string, pageIdOrName: string, runActions: boolean, depth = 0, animate = false) {
   if (depth > 32) {
     addDiagnosticOnce("error", "controller_action_cycle", `${record.path}/controller:${controllerName}`, "Controller action recursion exceeded 32 steps.")
     return false
@@ -1291,12 +1475,12 @@ function setControllerPage(record: ComponentRecord, controllerName: string, page
   if (previousIndex === nextIndex) return true
   record.previousControllers.set(controller.name, previousIndex)
   record.controllers.set(controller.name, nextIndex)
-  applyRecordGears(record)
-  if (runActions) runControllerActions(record, controller, previousIndex, nextIndex, depth)
+  applyRecordGears(record, animate)
+  if (runActions) runControllerActions(record, controller, previousIndex, nextIndex, depth, animate)
   return true
 }
 
-function runControllerActions(record: ComponentRecord, controller: ComponentRecord["resource"]["component"]["controllers"][number], previousIndex: number, nextIndex: number, depth: number) {
+function runControllerActions(record: ComponentRecord, controller: ComponentRecord["resource"]["component"]["controllers"][number], previousIndex: number, nextIndex: number, depth: number, animate = false) {
   const previousPage = controller.pages[previousIndex]
   const nextPage = controller.pages[nextIndex]
   for (const action of controller.actions) {
@@ -1323,12 +1507,12 @@ function runControllerActions(record: ComponentRecord, controller: ComponentReco
       let targetPage = action.targetPage
       if (targetPage === "~1") targetPage = targetController.pages[nextIndex]?.id ?? ""
       else if (targetPage === "~2") targetPage = nextPage?.name ?? ""
-      if (targetPage) setControllerPage(targetRecord, targetController.name, targetPage, true, depth + 1)
+      if (targetPage) setControllerPage(targetRecord, targetController.name, targetPage, true, depth + 1, animate)
     }
   }
 }
 
-function applyRecordGears(record: ComponentRecord) {
+function applyRecordGears(record: ComponentRecord, animate = false) {
   for (const node of record.resource.component.displayList) {
     const object = record.nodes.get(node.id)
     if (!object) continue
@@ -1355,8 +1539,18 @@ function applyRecordGears(record: ComponentRecord) {
         addDiagnosticOnce("warning", "percent_gear_unsupported", `${record.path}/${node.id}`, `Gear ${gear.kind} 的百分比坐标在当前 UAM 中不完整，已保留基础值。`)
         continue
       }
-      const value = gear.states.find((state) => state.pageId === pageId)?.value ?? gear.defaultValue
-      if (value) applyGearValue(object, gear, value)
+      const stateIndex = gear.states.findIndex((state) => state.pageId === pageId)
+      const matchedState = stateIndex >= 0 ? gear.states[stateIndex] : undefined
+      let value = matchedState?.value ?? gear.defaultValue
+      if (gear.kind === "text" && value) {
+        const translatedGearText = matchedState
+          ? translateNodeField(record, node.id, `texts_${stateIndex}`)
+          : translateNodeField(record, node.id, "texts_def")
+        if (translatedGearText !== undefined) {
+          value = { ...value, text: translatedGearText }
+        }
+      }
+      if (value) applyGearValue(object, gear, value, animate)
       else baselines.get(gear)?.()
     }
     object.visible = visible
@@ -1416,16 +1610,59 @@ function captureGearBaseline(object: any, gear: Exclude<UamGearBinding, { kind: 
   return () => {}
 }
 
-function applyGearValue(object: any, gear: Exclude<UamGearBinding, { kind: "display" | "display2" }>, value: any) {
+function trackGearTweener(object: any, gear: UamGearBinding, tweener: any) {
+  let map = runtime.gearTweeners.get(object)
+  if (!map) runtime.gearTweeners.set(object, map = new Map())
+  const prev = map.get(gear)
+  if (prev) { try { prev.kill?.(false) } catch {} }
+  map.set(gear, tweener)
+  runtime.tweeners.push(tweener)
+  return tweener
+}
+
+function applyGearValue(object: any, gear: Exclude<UamGearBinding, { kind: "display" | "display2" }>, value: any, animate = false) {
+  const shouldTween = Boolean(animate && gear.tween && typeof gear.tweenDuration === "number" && gear.tweenDuration > 0)
+  const duration = shouldTween ? Math.max(0.01, gear.tweenDuration) : 0
+  const delay = shouldTween ? Math.max(0, gear.tweenDelay || 0) : 0
+  const ease = gear.easeType ?? 5
+
   if (gear.kind === "look") {
-    object.alpha = value.alpha
-    object.rotation = value.rotation
     object.grayed = value.grayed
     object.touchable = value.touchable
-  } else if (gear.kind === "xy") object.setXY(value.x, value.y)
-  else if (gear.kind === "size") {
-    object.setSize(value.width, value.height)
-    object.setScale(value.scaleX, value.scaleY)
+    if (shouldTween && (object.alpha !== value.alpha || object.rotation !== value.rotation)) {
+      trackGearTweener(object, gear, fgui.GTween.to2(object.alpha, object.rotation, value.alpha, value.rotation, duration)
+        .setDelay(delay)
+        .setEase(ease)
+        .onUpdate((t: any) => {
+          object.alpha = t.value.x
+          object.rotation = t.value.y
+        }))
+    } else {
+      object.alpha = value.alpha
+      object.rotation = value.rotation
+    }
+  } else if (gear.kind === "xy") {
+    if (shouldTween && (object.x !== value.x || object.y !== value.y)) {
+      trackGearTweener(object, gear, fgui.GTween.to2(object.x, object.y, value.x, value.y, duration)
+        .setDelay(delay)
+        .setEase(ease)
+        .onUpdate((t: any) => object.setXY(t.value.x, t.value.y)))
+    } else {
+      object.setXY(value.x, value.y)
+    }
+  } else if (gear.kind === "size") {
+    if (shouldTween && (object.width !== value.width || object.height !== value.height || object.scaleX !== value.scaleX || object.scaleY !== value.scaleY)) {
+      trackGearTweener(object, gear, fgui.GTween.to4(object.width, object.height, object.scaleX, object.scaleY, value.width, value.height, value.scaleX, value.scaleY, duration)
+        .setDelay(delay)
+        .setEase(ease)
+        .onUpdate((t: any) => {
+          object.setSize(t.value.x, t.value.y)
+          object.setScale(t.value.z, t.value.w)
+        }))
+    } else {
+      object.setSize(value.width, value.height)
+      object.setScale(value.scaleX, value.scaleY)
+    }
   } else if (gear.kind === "color") {
     setObjectColor(object, value.color)
     if (value.outlineColor && "strokeColor" in object) object.strokeColor = value.outlineColor
@@ -1702,10 +1939,29 @@ function setObjectColor(object: any, value: string) {
   else if (object.setProp) object.setProp(fgui.ObjectPropID.Color, value)
 }
 
+function applyNodeFilter(object: any, filter: string, filterData: string): boolean {
+  if (filter.trim().toLowerCase() !== "color") return false
+  if (!object?.displayObject || typeof fgui?.ToolSet?.setColorFilter !== "function") return false
+  const parts = String(filterData || "0,0,0,0").split(",").map((part) => Number(part.trim()))
+  const values: [number, number, number, number] = [
+    Number.isFinite(parts[0]) ? parts[0]! : 0,
+    Number.isFinite(parts[1]) ? parts[1]! : 0,
+    Number.isFinite(parts[2]) ? parts[2]! : 0,
+    Number.isFinite(parts[3]) ? parts[3]! : 0,
+  ]
+  fgui.ToolSet.setColorFilter(object.displayObject, values)
+  return true
+}
+
 function playSound(url: string, volume: number) {
+  if (runtime.muted || !url) return
   const ref = parseFairyUrl(url)
-  const prepared = ref ? runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId)) : undefined
-  if (prepared?.url) Laya.SoundManager.playSound(prepared.url, 1, null, 0, 0, Math.max(0, volume))
+  const prepared = ref ? runtime.prepared.get(resolveBranchedAssetKey(ref.packageId, ref.resourceId)) : undefined
+  if (!prepared?.url) return
+  const played = playRuntimeAudio(runtime.audios, prepared.url, volume)
+  if (!played) {
+    try { Laya.SoundManager.playSound(prepared.url, 1, null, 0, 0, Math.max(0, volume)) } catch {}
+  }
 }
 
 function missingComponent(path: string, message: string) {
@@ -1867,11 +2123,40 @@ function layoutCurrent() {
   const current = runtime.current
   if (!current) return
   const root = fgui.GRoot.inst
+  const rootControl = runtime.rootRecord ? runtime.controls.get(runtime.rootRecord.path) : undefined
+  if (runtime.fitMode === "fullscreen") {
+    const targetW = Math.max(1, Math.round(root.width))
+    const targetH = Math.max(1, Math.round(root.height))
+    if (current.width !== targetW || current.height !== targetH) {
+      current.setSize(targetW, targetH, true)
+    }
+    const scale = Math.max(0.05, runtime.zoom)
+    const effectiveScale = rootControl?.downScaled && rootControl.downAppliedScale > 0
+      ? scale * rootControl.downAppliedScale
+      : scale
+    const pivotX = Number(current.pivotX || 0)
+    const pivotY = Number(current.pivotY || 0)
+    const anchorOffsetX = current.pivotAsAnchor ? pivotX * targetW : 0
+    const anchorOffsetY = current.pivotAsAnchor ? pivotY * targetH : 0
+    const desiredVisualX = Math.round((root.width - targetW * scale) / 2 + runtime.panX)
+    const desiredVisualY = Math.round((root.height - targetH * scale) / 2 + runtime.panY)
+    current.setScale(effectiveScale, effectiveScale)
+    current.setXY(
+      Math.round(desiredVisualX + anchorOffsetX - pivotX * targetW * (1 - scale)),
+      Math.round(desiredVisualY + anchorOffsetY - pivotY * targetH * (1 - scale)),
+    )
+    pickOverlay?.refreshSelected()
+    return
+  }
+  const designW = Math.max(1, Number(runtime.rootDesignWidth || current.sourceWidth || current.width || 1))
+  const designH = Math.max(1, Number(runtime.rootDesignHeight || current.sourceHeight || current.height || 1))
+  if (current.width !== designW || current.height !== designH) {
+    current.setSize(designW, designH, true)
+  }
   const width = Math.max(1, Number(current.width || 1))
   const height = Math.max(1, Number(current.height || 1))
   const fit = Math.min((root.width - 48) / width, (root.height - 48) / height, 1)
   const scale = Math.max(0.05, fit * runtime.zoom)
-  const rootControl = runtime.rootRecord ? runtime.controls.get(runtime.rootRecord.path) : undefined
   const effectiveScale = rootControl?.downScaled && rootControl.downAppliedScale > 0
     ? scale * rootControl.downAppliedScale
     : scale
@@ -1928,6 +2213,15 @@ function resetScene() {
   runtime.records.clear()
   runtime.recordByObject = new WeakMap()
   runtime.gearBaselines = new WeakMap()
+  runtime.gearTweeners = new WeakMap()
+  for (const audio of runtime.audios.values()) {
+    try {
+      audio.pause()
+      audio.removeAttribute("src")
+      audio.load()
+    } catch {}
+  }
+  runtime.audios.clear()
   runtime.controls.clear()
   runtime.scrollAreas.clear()
   runtime.listItemOwners.clear()

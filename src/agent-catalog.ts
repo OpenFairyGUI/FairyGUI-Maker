@@ -541,6 +541,12 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   import_movieclip_asset: "导入或打包序列帧动画",
   build_movieclip_asset: "从多帧 SVG 生成序列帧",
   import_spine_bundle: "导入 Spine 骨骼资源包",
+  lint_component_craft: "执行 UI 工艺与布局体检",
+  extract_project_strings: "提取工程多语言词条",
+  save_locale_strings: "保存多语言翻译词条",
+  list_project_locales: "查看工程语言包与分支",
+  dedupe_duplicate_assets: "合并重复资源并重写引用",
+  prune_unused_assets: "安全清理未用闲置资源",
   read_ui_authoring_guide: "查阅 FairyGUI UI 制作规范",
 }
 

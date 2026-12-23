@@ -22,7 +22,7 @@ export type RendererFrameSession = {
   setView(view: Partial<ViewerViewState>): Promise<Record<string, unknown>>
   setPickMode(enabled: boolean): Promise<Record<string, unknown>>
   setSelectedTarget?(targetId: string | null): Promise<Record<string, unknown>>
-  setStageDisplay?(display: { panX?: number; panY?: number; checkerboard?: boolean }): Promise<Record<string, unknown>>
+  setStageDisplay?(display: { panX?: number; panY?: number; checkerboard?: boolean; muted?: boolean }): Promise<Record<string, unknown>>
   syncSourceRevision?(sourceRevision: string): Promise<Record<string, unknown>>
   applyOperations(operations: ViewerOperation[], expectedRuntimeEventSeq?: number): Promise<Record<string, unknown>>
   setInteractionHandler(handler: ((event: ViewerInteractionEvent) => void) | null): void
@@ -118,7 +118,7 @@ export async function connectRendererChannel(target: Window, mode: RendererMode,
     setView: (view: Partial<ViewerViewState>) => send<Record<string, unknown>>({ kind: "set-view", view }),
     setPickMode: (enabled: boolean) => send<Record<string, unknown>>({ kind: "set-pick-mode", enabled }),
     setSelectedTarget: (targetId: string | null) => send<Record<string, unknown>>({ kind: "set-selected-target", targetId }),
-    setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean }) =>
+    setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean; muted?: boolean }) =>
       send<Record<string, unknown>>({ kind: "set-stage-display", ...display }),
     syncSourceRevision: (sourceRevision: string) => send<Record<string, unknown>>({ kind: "sync-source-revision", sourceRevision }),
     applyOperations: (operations: ViewerOperation[], expectedRuntimeEventSeq?: number) => send<Record<string, unknown>>({ kind: "apply-operations", operations, expectedRuntimeEventSeq }),

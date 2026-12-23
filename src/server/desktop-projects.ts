@@ -22,6 +22,14 @@ import { z } from "zod"
 
 import { analyzeProjectAssets, type ProjectAssetAnalysis } from "../asset-analysis"
 import { snapshotFileSystem } from "../project-snapshot"
+import {
+  dedupeDuplicateAssets,
+  pruneUnusedAssets,
+  type DedupeDuplicateAssetsResult,
+  type DedupeSupportedKind,
+  type PruneSupportedKind,
+  type PruneUnusedAssetsResult,
+} from "./asset-governance"
 import { assertNotPrivateMakerPath, canonicalPathKey } from "./backend-files"
 import {
   getMakerConfigFilePaths,
@@ -567,6 +575,13 @@ export class DesktopProjectService {
         outputDir: profile.outputDir,
         targetType: profile.targetType,
         packageNames: changedPackagesBeforeSave.length > 0 ? changedPackagesBeforeSave : undefined,
+        ...(profile.generateCode && profile.codeOutputDir ? {
+          generateCode: true,
+          codeOutputDir: profile.codeOutputDir,
+          codeNamespace: profile.codeNamespace,
+          codeIgnoreNoname: profile.codeIgnoreNoname,
+          codeGetMemberByName: profile.codeGetMemberByName,
+        } : {}),
       })
     }
 
@@ -635,6 +650,11 @@ export class DesktopProjectService {
     onlyChangedPackages?: boolean
     saveProfile?: boolean
     exportOnSave?: boolean
+    generateCode?: boolean
+    codeOutputDir?: string
+    codeNamespace?: string
+    codeIgnoreNoname?: boolean
+    codeGetMemberByName?: boolean
   }) {
     const canonicalPath = this.getCanonicalPathForSession(input.sessionId)
     if (!canonicalPath) return { ok: false as const, error: { code: "export_session_unavailable", message: "工程会话不可用。" } }
@@ -644,6 +664,11 @@ export class DesktopProjectService {
         outputDir: input.outputDir,
         targetType: input.targetType,
         exportOnSave: input.exportOnSave ?? false,
+        generateCode: input.generateCode,
+        codeOutputDir: input.codeOutputDir,
+        codeNamespace: input.codeNamespace,
+        codeIgnoreNoname: input.codeIgnoreNoname,
+        codeGetMemberByName: input.codeGetMemberByName,
       })
     }
     const summary = this.findSummaryBySession(input.sessionId)
@@ -656,6 +681,11 @@ export class DesktopProjectService {
       outputDir: input.outputDir,
       targetType: input.targetType,
       packageNames,
+      generateCode: input.generateCode,
+      codeOutputDir: input.codeOutputDir,
+      codeNamespace: input.codeNamespace,
+      codeIgnoreNoname: input.codeIgnoreNoname,
+      codeGetMemberByName: input.codeGetMemberByName,
     })
   }
 
@@ -697,6 +727,40 @@ export class DesktopProjectService {
     })
     this.deps.assetAnalyses.set(project.projectId, analysis)
     return analysis
+  }
+
+  async dedupeDuplicateAssets(input: {
+    sessionId: string
+    expectedRevision?: number
+    dryRun?: boolean
+    packageIds?: string[]
+    preferPackages?: string[]
+    kinds?: DedupeSupportedKind[]
+    allowExportedDuplicates?: boolean
+  }): Promise<DedupeDuplicateAssetsResult & { summary?: DesktopProjectSummary | null }> {
+    const result = await dedupeDuplicateAssets({ runtime: this.deps.runtime, ...input })
+    if (!result.ok || result.dryRun || result.mergedCount === 0) return result
+    const preview = this.deps.ensureSessionPreview(input.sessionId, result.revision)
+    return {
+      ...result,
+      summary: preview.ok ? this.computeSummary(preview.project, input.sessionId) : null,
+    }
+  }
+
+  async pruneUnusedAssets(input: {
+    sessionId: string
+    expectedRevision?: number
+    dryRun?: boolean
+    packageIds?: string[]
+    kinds?: PruneSupportedKind[]
+  }): Promise<PruneUnusedAssetsResult & { summary?: DesktopProjectSummary | null }> {
+    const result = await pruneUnusedAssets({ runtime: this.deps.runtime, ...input })
+    if (!result.ok || result.dryRun || result.removedCount === 0) return result
+    const preview = this.deps.ensureSessionPreview(input.sessionId, result.revision)
+    return {
+      ...result,
+      summary: preview.ok ? this.computeSummary(preview.project, input.sessionId) : null,
+    }
   }
 
   previewSlices(input: {

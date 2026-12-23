@@ -4,8 +4,10 @@ import {
   ChevronDown,
   ChevronRight,
   Cloud,
+  Code2,
   Copy,
   Cpu,
+  Download,
   ExternalLink,
   FolderOpen,
   FolderPlus,
@@ -33,6 +35,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ChatMarkdown } from "@/components/ui/chat-markdown"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { getDesktopApi } from "@/lib/desktop-bridge"
 import {
@@ -69,7 +72,11 @@ import type {
   SliceTransferFile,
 } from "../../desktop/ipc-contract"
 import type { DesignPluginPublicInfo } from "../../design-plugins/registry"
-import type { UpdateCheckResult } from "../../desktop/updater"
+import type {
+  DesktopUpdateStateSnapshot,
+  UpdateAssetInfo,
+  UpdateChannel,
+} from "../../desktop/updater"
 import type { AgentConnectionTestResult } from "../../server/agent-runner"
 import type {
   CreateProjectEngineTarget,
@@ -591,6 +598,11 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
   const [targetType, setTargetType] = useState<GameExportTarget>(summary.exportProfile?.targetType ?? "project")
   const [onlyChanged, setOnlyChanged] = useState(true)
   const [exportOnSave, setExportOnSave] = useState(summary.exportProfile?.exportOnSave ?? false)
+  const [generateCode, setGenerateCode] = useState(summary.exportProfile?.generateCode ?? false)
+  const [codeOutputDir, setCodeOutputDir] = useState(summary.exportProfile?.codeOutputDir ?? "")
+  const [codeNamespace, setCodeNamespace] = useState(summary.exportProfile?.codeNamespace ?? "")
+  const [codeGetMemberByName, setCodeGetMemberByName] = useState(summary.exportProfile?.codeGetMemberByName ?? false)
+  const [codeIgnoreNoname, setCodeIgnoreNoname] = useState(summary.exportProfile?.codeIgnoreNoname ?? false)
   const [busy, setBusy] = useState<"export" | "save-export" | null>(null)
   const [result, setResult] = useState<GameExportResult | null>(null)
 
@@ -599,13 +611,34 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
     setOutputDir(summary.exportProfile?.outputDir ?? "")
     setTargetType(summary.exportProfile?.targetType ?? "project")
     setExportOnSave(summary.exportProfile?.exportOnSave ?? false)
+    setGenerateCode(summary.exportProfile?.generateCode ?? false)
+    setCodeOutputDir(summary.exportProfile?.codeOutputDir ?? "")
+    setCodeNamespace(summary.exportProfile?.codeNamespace ?? "")
+    setCodeGetMemberByName(summary.exportProfile?.codeGetMemberByName ?? false)
+    setCodeIgnoreNoname(summary.exportProfile?.codeIgnoreNoname ?? false)
     setResult(null)
-  }, [open, summary.exportProfile?.outputDir, summary.exportProfile?.targetType, summary.exportProfile?.exportOnSave])
+  }, [
+    open,
+    summary.exportProfile?.outputDir,
+    summary.exportProfile?.targetType,
+    summary.exportProfile?.exportOnSave,
+    summary.exportProfile?.generateCode,
+    summary.exportProfile?.codeOutputDir,
+    summary.exportProfile?.codeNamespace,
+    summary.exportProfile?.codeGetMemberByName,
+    summary.exportProfile?.codeIgnoreNoname,
+  ])
 
   const pickOutputDir = async () => {
     if (!desktop) return
     const picked = await desktop.pickDirectory({ title: "选择游戏工程 UI 导出目录", defaultPath: outputDir || undefined })
     if (picked) setOutputDir(picked)
+  }
+
+  const pickCodeOutputDir = async () => {
+    if (!desktop) return
+    const picked = await desktop.pickDirectory({ title: "选择客户端 UI 绑定代码输出目录", defaultPath: codeOutputDir || outputDir || undefined })
+    if (picked) setCodeOutputDir(picked)
   }
 
   const runExportWithSummary = async (activeSummary: DesktopProjectSummary) => {
@@ -618,6 +651,11 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
       onlyChangedPackages: onlyChanged && activeSummary.changedPackages.length > 0,
       saveProfile: true,
       exportOnSave,
+      generateCode,
+      codeOutputDir: generateCode ? codeOutputDir.trim() : (codeOutputDir.trim() || undefined),
+      codeNamespace: codeNamespace.trim() || undefined,
+      codeGetMemberByName: generateCode ? codeGetMemberByName : undefined,
+      codeIgnoreNoname: generateCode ? codeIgnoreNoname : undefined,
     })
     setResult(exported)
     if (exported.ok) onExported(exported)
@@ -702,20 +740,80 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
           </div>
         </div>
 
+        <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+          <label className="flex items-center gap-2 text-xs font-medium">
+            <input type="checkbox" checked={generateCode} onChange={(event) => setGenerateCode(event.target.checked)} />
+            <Code2 className="size-3.5 text-primary" aria-hidden="true" />
+            <span>同步生成客户端强类型绑定代码（TS / C# / C++）</span>
+          </label>
+          {generateCode ? (
+            <div className="space-y-2.5 pl-5">
+              <div className="space-y-1">
+                <label className="text-[11px] text-muted-foreground" htmlFor="export-code-output-dir">客户端代码输出目录（仅原子写入生成的 UI_* / *Binder 文件，保留手写代码与 .meta）</label>
+                <div className="flex gap-2">
+                  <input
+                    id="export-code-output-dir"
+                    value={codeOutputDir}
+                    onChange={(event) => setCodeOutputDir(event.target.value)}
+                    placeholder="例如：D:\GameClient\Assets\Scripts\UI\Gen"
+                    className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <Button type="button" size="sm" variant="outline" onClick={() => void pickCodeOutputDir()}>
+                    <FolderOpen className="size-3.5" />选择目录
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground">命名空间 / 包前缀（可选，留空沿用工程设置）</span>
+                  <input
+                    value={codeNamespace}
+                    onChange={(event) => setCodeNamespace(event.target.value)}
+                    placeholder="例如：Game.UI"
+                    className="h-8 w-full rounded-md border bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </label>
+                <div className="flex flex-col justify-end gap-1.5 pb-0.5 text-[11px] text-muted-foreground">
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={codeGetMemberByName} onChange={(event) => setCodeGetMemberByName(event.target.checked)} />
+                    <span>按名称查找成员（GetChild）</span>
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={codeIgnoreNoname} onChange={(event) => setCodeIgnoreNoname(event.target.checked)} />
+                    <span>忽略默认命名节点（n0/n1...）</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
         {result ? (
           result.ok ? (
             <div role="status" className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
                   <PackageCheck className="size-4" aria-hidden="true" />
-                  导出完成：{result.exportedPackages.length} 个包，写入 {result.files.length} 个文件
+                  导出完成：{result.exportedPackages.length} 个包，写入 {result.files.length} 个资源文件
+                  {result.codeFiles ? ` + ${result.codeFiles.length} 个绑定代码文件` : ""}
                 </span>
-                <Button type="button" size="sm" variant="outline" onClick={() => void desktop?.openInFolder(result.outputDir)}>打开目录</Button>
+                <div className="flex items-center gap-1.5">
+                  <Button type="button" size="sm" variant="outline" onClick={() => void desktop?.openInFolder(result.outputDir)}>打开目录</Button>
+                  {result.codeOutputDir ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => void desktop?.openInFolder(result.codeOutputDir!)}>打开代码目录</Button>
+                  ) : null}
+                </div>
               </div>
               <ul className="max-h-32 space-y-1 overflow-y-auto text-[11px] text-muted-foreground">
                 {result.files.map((file) => (
                   <li key={file.relativePath} className="flex items-center justify-between gap-2">
                     <span className="truncate font-mono">{file.relativePath}</span>
+                    <span className="shrink-0">{file.replaced ? "已更新" : "新增"} · {(file.size / 1024).toFixed(1)} KB</span>
+                  </li>
+                ))}
+                {(result.codeFiles ?? []).map((file) => (
+                  <li key={`code:${file.relativePath}`} className="flex items-center justify-between gap-2 text-emerald-800/90 dark:text-emerald-200/90">
+                    <span className="truncate font-mono">[code] {file.relativePath}</span>
                     <span className="shrink-0">{file.replaced ? "已更新" : "新增"} · {(file.size / 1024).toFixed(1)} KB</span>
                   </li>
                 ))}
@@ -731,12 +829,12 @@ export function GameExportDialog({ open, onClose, summary, onSaveBeforeExport, o
         <div className="flex justify-end gap-2 border-t pt-3">
           <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
           {summary.session.dirty && onSaveBeforeExport ? (
-            <Button type="button" onClick={() => void runSaveAndExport()} disabled={Boolean(busy) || !outputDir.trim()}>
+            <Button type="button" onClick={() => void runSaveAndExport()} disabled={Boolean(busy) || !outputDir.trim() || (generateCode && !codeOutputDir.trim())}>
               {busy === "save-export" ? <RefreshCw className="size-4 animate-spin" /> : <Upload className="size-4" />}
               {busy === "save-export" ? "正在保存并导出…" : "保存并立即导出"}
             </Button>
           ) : (
-            <Button type="button" onClick={() => void runExport()} disabled={Boolean(busy) || !outputDir.trim() || summary.session.dirty}>
+            <Button type="button" onClick={() => void runExport()} disabled={Boolean(busy) || !outputDir.trim() || (generateCode && !codeOutputDir.trim()) || summary.session.dirty}>
               {busy === "export" ? <RefreshCw className="size-4 animate-spin" /> : <Upload className="size-4" />}
               {busy === "export" ? "正在导出…" : "立即导出到游戏目录"}
             </Button>
@@ -1141,8 +1239,11 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
   const [discoveredModels, setDiscoveredModels] = useState<Partial<Record<AgentProviderId, string[]>>>({})
   const [probeError, setProbeError] = useState("")
   const [appVersion, setAppVersion] = useState("")
-  const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
+  const [updateState, setUpdateState] = useState<DesktopUpdateStateSnapshot | null>(null)
+  const [selectedAssetName, setSelectedAssetName] = useState("")
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [updateInstallNotice, setUpdateInstallNotice] = useState<{ tone: "ok" | "error"; message: string; gatekeeperCommand?: string } | null>(null)
+  const [copiedGatekeeper, setCopiedGatekeeper] = useState(false)
   const [designPlugins, setDesignPlugins] = useState<DesignPluginPublicInfo[]>([])
   const [hasFigmaPat, setHasFigmaPat] = useState(false)
   const [figmaPatDraft, setFigmaPatDraft] = useState("")
@@ -1267,8 +1368,21 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
     void desktop.getMcpClients().then(setMcpClients).catch(() => setMcpClients([]))
     void refreshExternalClis(loaded.cliProfiles)
     void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
+    void desktop.getUpdateState().then((snapshot) => {
+      setUpdateState(snapshot)
+      setSelectedAssetName((prev) => prev || snapshot.lastCheck?.matchedAsset?.name || "")
+    }).catch(() => undefined)
+    const unsubscribeUpdate = desktop.onUpdateStateChange((snapshot) => {
+      setUpdateState(snapshot)
+      setSelectedAssetName((prev) => {
+        const list = snapshot.lastCheck?.availableAssets ?? []
+        if (prev && list.some((item) => item.name === prev)) return prev
+        return snapshot.lastCheck?.matchedAsset?.name ?? list[0]?.name ?? ""
+      })
+    })
     return () => {
       window.removeEventListener(THEME_PREFS_EVENT, syncTheme)
+      unsubscribeUpdate()
     }
   }, [open, initialTab, desktop])
 
@@ -1498,15 +1612,68 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
     }
   }
 
-  const checkUpdates = async () => {
+  const checkUpdates = async (channelOverride?: UpdateChannel) => {
     if (!desktop) return
-    setCheckingUpdate(true)
+    setUpdateInstallNotice(null)
+    await desktop.checkForUpdates({ channel: channelOverride ?? updateState?.preferences.channel, ignoreSkip: true })
+  }
+
+  const updateChannelPref = async (channel: UpdateChannel) => {
+    if (!desktop) return
+    setUpdateInstallNotice(null)
+    const next = await desktop.setUpdatePreferences({ channel })
+    setUpdateState(next)
+    await desktop.checkForUpdates({ channel, ignoreSkip: true })
+  }
+
+  const toggleAutoCheckPref = async (enabled: boolean) => {
+    if (!desktop) return
+    const next = await desktop.setUpdatePreferences({ autoCheckOnStartup: enabled })
+    setUpdateState(next)
+  }
+
+  const toggleSkipVersion = async (version: string | null) => {
+    if (!desktop) return
+    const next = await desktop.setUpdatePreferences({ skippedVersion: version })
+    setUpdateState(next)
+  }
+
+  const startDownloadUpdate = async () => {
+    if (!desktop) return
+    setUpdateInstallNotice(null)
+    await desktop.downloadUpdate(selectedAssetName ? { assetName: selectedAssetName } : undefined)
+  }
+
+  const cancelDownloadUpdate = async () => {
+    if (!desktop) return
+    await desktop.cancelUpdateDownload()
+  }
+
+  const launchDownloadedUpdate = async () => {
+    if (!desktop) return
+    setInstallingUpdate(true)
+    setUpdateInstallNotice(null)
     try {
-      const result = await desktop.checkForUpdates()
-      setUpdateResult(result)
+      const res = await desktop.installDownloadedUpdate()
+      if (res.ok) {
+        setUpdateInstallNotice({
+          tone: "ok",
+          message: res.message,
+          gatekeeperCommand: res.gatekeeperCommand,
+        })
+      } else {
+        setUpdateInstallNotice({ tone: "error", message: res.error })
+      }
     } finally {
-      setCheckingUpdate(false)
+      setInstallingUpdate(false)
     }
+  }
+
+  const copyGatekeeperCommand = (command: string) => {
+    void navigator.clipboard?.writeText(command).then(() => {
+      setCopiedGatekeeper(true)
+      window.setTimeout(() => setCopiedGatekeeper(false), 1500)
+    }).catch(() => undefined)
   }
 
   const filteredCloudProviders = useMemo(() => {
@@ -1605,7 +1772,15 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
       title: "通用偏好",
       items: [
         { id: "appearance", label: "外观主题", Icon: Palette, badge: themePreferenceLabel(themePref) },
-        { id: "about", label: "应用与更新", Icon: Info, badge: appVersion ? `v${appVersion}` : undefined },
+        {
+          id: "about",
+          label: "应用与更新",
+          Icon: Info,
+          badge: updateState?.lastCheck?.status === "update-available" && !updateState.lastCheck.skipped
+            ? `v${updateState.lastCheck.latestVersion}`
+            : (appVersion ? `v${appVersion}` : undefined),
+          activeDot: Boolean(updateState?.lastCheck?.status === "update-available" && !updateState.lastCheck.skipped),
+        },
       ],
     },
   ]
@@ -2688,46 +2863,380 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
               </div>
             ) : (
               /* Dedicated Tab: App Version & Updates */
-              <div className="space-y-5 text-xs">
-                <section className="space-y-4 rounded-xl border bg-background/50 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-semibold text-foreground">FairyGUI Maker Desktop</h3>
-                      <p className="mt-1 font-mono text-xs text-muted-foreground">当前版本：{appVersion ? `v${appVersion}` : "读取中…"}</p>
-                    </div>
-                    <Button type="button" size="sm" variant="outline" className="h-8 px-3.5 text-xs" disabled={checkingUpdate} onClick={() => void checkUpdates()}>
-                      <RefreshCw className={`size-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />检查更新
-                    </Button>
-                  </div>
-                  {updateResult ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3.5 text-xs">
-                      {updateResult.status === "update-available" ? (
-                        <>
-                          <span className="text-emerald-700 dark:text-emerald-400">发现新版本 v{updateResult.latestVersion}（当前 v{updateResult.currentVersion}）</span>
-                          {updateResult.releaseUrl ? (
-                            <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => void desktop?.openExternalUrl(updateResult.releaseUrl!)}>
-                              <ExternalLink className="size-3.5" />前往发布页下载
-                            </Button>
-                          ) : null}
-                        </>
-                      ) : updateResult.status === "up-to-date" ? (
-                        <span className="text-muted-foreground">当前已是最新版本（v{updateResult.currentVersion}）。</span>
-                      ) : (
-                        <span className="text-amber-700 dark:text-amber-300">更新检查未完成：{updateResult.error}</span>
-                      )}
-                    </div>
-                  ) : null}
-                </section>
+              (() => {
+                const check = updateState?.lastCheck ?? null
+                const dl = updateState?.download ?? null
+                const prefsUpdate = updateState?.preferences ?? {
+                  channel: "stable" as UpdateChannel,
+                  autoCheckOnStartup: true,
+                  skippedVersion: null,
+                  lastCheckedAt: null,
+                }
+                const checking = Boolean(updateState?.checking)
+                const isDownloading = dl?.status === "downloading" || dl?.status === "verifying"
+                const availableAssets = check?.availableAssets ?? []
+                const activeAsset: UpdateAssetInfo | null = (
+                  availableAssets.find((item) => item.name === selectedAssetName)
+                  ?? check?.matchedAsset
+                  ?? availableAssets[0]
+                  ?? null
+                )
+                const formatBytes = (bytes: number) => {
+                  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
+                  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+                  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+                }
+                const assetKindLabel = (asset: UpdateAssetInfo) => {
+                  switch (asset.kind) {
+                    case "win-nsis": return "Windows 安装版 (NSIS)"
+                    case "win-portable": return "Windows 便携版 (Portable)"
+                    case "mac-dmg": return `macOS 镜像 (${asset.arch === "arm64" ? "Apple Silicon" : "Intel"} DMG)`
+                    case "mac-zip": return `macOS 压缩包 (${asset.arch === "arm64" ? "Apple Silicon" : "Intel"} ZIP)`
+                  }
+                }
+                const installButtonLabel = dl?.assetKind === "win-nsis"
+                  ? "启动安装并退出应用"
+                  : dl?.assetKind === "mac-dmg"
+                    ? "打开 DMG 安装镜像"
+                    : "在文件夹中打开更新包"
+                const platformBadge = updateState
+                  ? `${updateState.platform === "darwin" ? "macOS" : updateState.platform === "win32" ? "Windows" : updateState.platform} · ${updateState.arch}${updateState.isPortable ? " · Portable" : ""}`
+                  : ""
+                const gatekeeperCmd = updateInstallNotice?.gatekeeperCommand
+                  ?? dl?.gatekeeperCommand
+                  ?? (updateState?.platform === "darwin" ? 'xattr -cr "/Applications/FairyGUI Maker.app" && open "/Applications/FairyGUI Maker.app"' : undefined)
 
-                <section className="space-y-2 rounded-xl border bg-background/50 p-5">
-                  <h3 className="text-sm font-semibold text-foreground">凭据与本地安全说明</h3>
-                  <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-muted-foreground">
-                    <li>所有 BYOK API Key、生图密钥、Figma Token 与桌面端 MCP 令牌均经操作系统安全存储（Windows DPAPI / macOS Keychain）加密保存于应用私有数据目录。</li>
-                    <li>敏感凭据绝不写入用户 FairyGUI 工程目录，也不会暴露给模型对话历史或导出产物。</li>
-                    <li>所有手动微调与 AI 修改均优先进入内存/会话草稿，落盘写入磁盘前必须由用户显式确认或授权。</li>
-                  </ul>
-                </section>
-              </div>
+                return (
+                  <div className="space-y-4 text-xs">
+                    {/* Version, Channel & Auto-Check Controls */}
+                    <section className="space-y-4 rounded-xl border bg-background/50 p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-semibold text-foreground">FairyGUI Maker Desktop</h3>
+                            {platformBadge ? (
+                              <Badge variant="secondary" className="font-mono text-[10px]">{platformBadge}</Badge>
+                            ) : null}
+                          </div>
+                          <p className="mt-1 font-mono text-xs text-muted-foreground">
+                            当前版本：{appVersion ? `v${appVersion}` : "读取中…"}
+                            {prefsUpdate.lastCheckedAt ? ` · 上次检查：${new Date(prefsUpdate.lastCheckedAt).toLocaleString()}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 px-3 text-xs"
+                            disabled={checking || isDownloading}
+                            onClick={() => void checkUpdates()}
+                          >
+                            <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
+                            {checking ? "检查中…" : "立即检查更新"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() => void desktop?.openExternalUrl(check?.releaseUrl || "https://github.com/OpenFairyGUI/FairyGUI-Maker/releases")}
+                          >
+                            <ExternalLink className="size-3.5" />GitHub Releases
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] text-muted-foreground">更新频道：</span>
+                          <div role="radiogroup" aria-label="更新频道" className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                            {([
+                              { id: "stable" as const, label: "稳定版 (Stable)" },
+                              { id: "prerelease" as const, label: "预览版 (Pre-release)" },
+                            ]).map((item) => {
+                              const active = prefsUpdate.channel === item.id
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  disabled={checking || isDownloading}
+                                  onClick={() => void updateChannelPref(item.id)}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                    active
+                                      ? "bg-background text-foreground shadow-xs"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  {item.label}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={prefsUpdate.autoCheckOnStartup}
+                            onChange={(event) => void toggleAutoCheckPref(event.target.checked)}
+                          />
+                          <span>启动时后台静默检查更新</span>
+                        </label>
+                      </div>
+
+                      {/* Check Outcome */}
+                      {check ? (
+                        <div className="space-y-3 border-t pt-3.5">
+                          {check.status === "update-available" ? (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                                    <Sparkles className="size-3.5" aria-hidden="true" />
+                                    发现新版本 v{check.latestVersion}
+                                  </span>
+                                  {check.isPrerelease ? (
+                                    <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300">
+                                      Pre-release
+                                    </Badge>
+                                  ) : null}
+                                  {check.publishedAt ? (
+                                    <span className="text-[11px] text-muted-foreground">
+                                      发布于 {new Date(check.publishedAt).toLocaleDateString()}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {check.latestVersion ? (
+                                  check.skipped ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 px-2 text-[11px]"
+                                      onClick={() => void toggleSkipVersion(null)}
+                                    >
+                                      取消跳过此版本
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 px-2 text-[11px] text-muted-foreground"
+                                      onClick={() => void toggleSkipVersion(check.latestVersion!)}
+                                    >
+                                      跳过 v{check.latestVersion}
+                                    </Button>
+                                  )
+                                ) : null}
+                              </div>
+
+                              {/* Asset selector + Download / Verify / Install controls */}
+                              {availableAssets.length > 0 ? (
+                                <div className="space-y-3 rounded-lg border bg-card/80 p-3.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="flex min-w-0 flex-1 flex-col gap-1">
+                                      <span className="text-[11px] text-muted-foreground">选择匹配的安装包（下载后自动校验 SHA-256）：</span>
+                                      <select
+                                        aria-label="选择更新安装包"
+                                        disabled={isDownloading}
+                                        value={activeAsset?.name ?? ""}
+                                        onChange={(event) => setSelectedAssetName(event.target.value)}
+                                        className="h-8 rounded-md border bg-background px-2.5 font-mono text-[11px]"
+                                      >
+                                        {availableAssets.map((asset) => (
+                                          <option key={asset.name} value={asset.name}>
+                                            {asset.recommended ? "★ 推荐 · " : ""}
+                                            {assetKindLabel(asset)} — {asset.name} ({formatBytes(asset.size)})
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                    <div className="flex shrink-0 items-center gap-2 self-end">
+                                      {isDownloading ? (
+                                        <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs" onClick={() => void cancelDownloadUpdate()}>
+                                          取消下载
+                                        </Button>
+                                      ) : dl?.status === "ready" && dl.assetName === activeAsset?.name ? (
+                                        <>
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            className="h-8 px-3 text-xs"
+                                            disabled={installingUpdate}
+                                            onClick={() => void launchDownloadedUpdate()}
+                                          >
+                                            <PackageCheck className="size-3.5" />
+                                            {installingUpdate ? "启动中…" : installButtonLabel}
+                                          </Button>
+                                          {dl.filePath ? (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              className="h-8 px-2.5 text-xs"
+                                              onClick={() => void desktop?.revealInFolder(dl.filePath!)}
+                                            >
+                                              <FolderOpen className="size-3.5" />定位文件
+                                            </Button>
+                                          ) : null}
+                                        </>
+                                      ) : (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          className="h-8 px-3 text-xs"
+                                          disabled={!activeAsset}
+                                          onClick={() => void startDownloadUpdate()}
+                                        >
+                                          <Download className="size-3.5" />下载并校验更新
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {activeAsset?.sha256 ? (
+                                    <p className="truncate font-mono text-[10px] text-muted-foreground" title={activeAsset.sha256}>
+                                      校验来源：{activeAsset.checksumSource === "sha256sums" ? "Release SHA256SUMS.txt" : "GitHub Asset Digest"} · SHA-256: {activeAsset.sha256}
+                                    </p>
+                                  ) : (
+                                    <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                                      该版本暂未附带 SHA-256 清单，下载后将仅验证来源域名与文件完整性。
+                                    </p>
+                                  )}
+
+                                  {/* Progress bar & Status */}
+                                  {dl && dl.status !== "idle" ? (
+                                    <div className="space-y-1.5 border-t pt-2.5">
+                                      {dl.status === "downloading" || dl.status === "verifying" ? (
+                                        <>
+                                          <div className="flex items-center justify-between text-[11px]">
+                                            <span className="text-foreground">
+                                              {dl.status === "verifying" ? "正在校验 SHA-256 哈希…" : `正在下载 ${dl.assetName}…`}
+                                            </span>
+                                            <span className="font-mono text-muted-foreground">
+                                              {formatBytes(dl.bytesDownloaded)}{dl.totalBytes > 0 ? ` / ${formatBytes(dl.totalBytes)} (${dl.percent}%)` : ""}
+                                            </span>
+                                          </div>
+                                          <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                                            <div
+                                              className="h-full rounded-full bg-primary transition-[width] duration-150"
+                                              style={{ width: `${dl.status === "verifying" ? 100 : dl.percent}%` }}
+                                            />
+                                          </div>
+                                        </>
+                                      ) : dl.status === "ready" ? (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-700 dark:text-emerald-400">
+                                          <span className="inline-flex items-center gap-1.5 font-medium">
+                                            <ShieldCheck className="size-3.5" aria-hidden="true" />
+                                            {dl.checksumVerified ? "下载完成且 SHA-256 校验通过" : "下载完成，可启动安装"}（{formatBytes(dl.bytesDownloaded)}）
+                                          </span>
+                                          {dl.actualSha256 ? (
+                                            <span className="font-mono text-[10px] text-muted-foreground">
+                                              {dl.actualSha256.slice(0, 16)}…
+                                            </span>
+                                          ) : null}
+                                        </div>
+                                      ) : dl.status === "error" || dl.status === "canceled" ? (
+                                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                          {dl.error}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+
+                                  {updateInstallNotice ? (
+                                    <div
+                                      role="status"
+                                      className={`rounded-md border px-3 py-2 text-[11px] ${
+                                        updateInstallNotice.tone === "ok"
+                                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                                          : "border-destructive/35 bg-destructive/10 text-destructive"
+                                      }`}
+                                    >
+                                      {updateInstallNotice.message}
+                                    </div>
+                                  ) : null}
+
+                                  {/* macOS Ad-hoc Gatekeeper Helper */}
+                                  {gatekeeperCmd && (activeAsset?.platform === "darwin" || dl?.assetKind === "mac-dmg" || dl?.assetKind === "mac-zip") ? (
+                                    <div className="space-y-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px]">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-medium text-amber-800 dark:text-amber-200">
+                                          macOS 首次打开提示（ad-hoc 签名 Gatekeeper 放行命令）
+                                        </span>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="ghost"
+                                          className="h-6 px-2 text-[10px]"
+                                          onClick={() => copyGatekeeperCommand(gatekeeperCmd)}
+                                        >
+                                          {copiedGatekeeper ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                                          {copiedGatekeeper ? "已复制" : "复制命令"}
+                                        </Button>
+                                      </div>
+                                      <p className="text-[10px] text-muted-foreground">
+                                        将新版本 <code className="rounded bg-muted px-1">FairyGUI Maker.app</code> 拖入「应用程序」后，若系统提示「已损坏」或「无法验证开发者」，在终端执行：
+                                      </p>
+                                      <code className="block overflow-x-auto rounded bg-background/80 px-2 py-1 font-mono text-[10px] text-foreground">
+                                        {gatekeeperCmd}
+                                      </code>
+                                    </div>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card/80 p-3 text-[11px] text-muted-foreground">
+                                  <span>该 Release 暂未附带匹配当前平台（{platformBadge || "桌面端"}）的预构建安装包。</span>
+                                  {check.releaseUrl ? (
+                                    <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => void desktop?.openExternalUrl(check.releaseUrl!)}>
+                                      <ExternalLink className="size-3.5" />前往发布页查看
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              )}
+
+                              {/* Rendered Release Notes */}
+                              {check.releaseNotes ? (
+                                <div className="space-y-2">
+                                  <p className="text-[11px] font-medium text-muted-foreground">
+                                    版本更新说明（{check.releaseName || check.tagName}）
+                                  </p>
+                                  <div className="max-h-56 overflow-y-auto rounded-lg border bg-card/60 p-3 text-xs">
+                                    <ChatMarkdown
+                                      content={check.releaseNotes}
+                                      onOpenExternalUrl={(url) => void desktop?.openExternalUrl(url)}
+                                    />
+                                  </div>
+                                </div>
+                              ) : null}
+                            </>
+                          ) : check.status === "up-to-date" ? (
+                            <span className="text-muted-foreground">
+                              当前已是 {prefsUpdate.channel === "prerelease" ? "预览版" : "稳定版"} 频道最新版本（v{check.currentVersion}）。
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 dark:text-amber-300">更新检查未完成：{check.error}</span>
+                          )}
+                        </div>
+                      ) : null}
+                    </section>
+
+                    <section className="space-y-2 rounded-xl border bg-background/50 p-5">
+                      <h3 className="text-sm font-semibold text-foreground">凭据与本地安全说明</h3>
+                      <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-muted-foreground">
+                        <li>所有 BYOK API Key、生图密钥、Figma Token 与桌面端 MCP 令牌均经操作系统安全存储（Windows DPAPI / macOS Keychain）加密保存于应用私有数据目录。</li>
+                        <li>敏感凭据绝不写入用户 FairyGUI 工程目录，也不会暴露给模型对话历史或导出产物。</li>
+                        <li>桌面端更新包仅从官方 GitHub Releases 域名流式下载至私有数据目录，并强制对照发布页 <code className="rounded bg-muted px-1 font-mono text-[11px]">SHA256SUMS.txt</code> 校验通过后才允许启动安装。</li>
+                        <li>所有手动微调与 AI 修改均优先进入内存/会话草稿，落盘写入磁盘前必须由用户显式确认或授权。</li>
+                      </ul>
+                    </section>
+                  </div>
+                )
+              })()
             )}
           </div>
 

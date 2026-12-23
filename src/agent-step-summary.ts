@@ -308,6 +308,44 @@ function formatMakerToolSuccess(obj: Record<string, unknown>): string | null {
     return `已列出 ${obj.artifacts.length} 个发布产物`
   }
 
+  if (isPlainRecord(obj.summary) && typeof obj.summary.score === "number" && Array.isArray(obj.issues)) {
+    const score = obj.summary.score
+    const errs = typeof obj.summary.errorCount === "number" ? obj.summary.errorCount : 0
+    const warns = typeof obj.summary.warningCount === "number" ? obj.summary.warningCount : 0
+    return `工艺评分 ${score} 分 · ${errs} 错误 / ${warns} 警告（共 ${obj.issues.length} 项）`
+  }
+
+  if (typeof obj.totalEntries === "number" && Array.isArray(obj.entries)) {
+    const diff = isPlainRecord(obj.localeDiff) ? obj.localeDiff : null
+    const diffTag = diff && typeof diff.locale === "string" && typeof diff.coveragePercent === "number"
+      ? ` · ${diff.locale} 覆盖 ${diff.coveragePercent}%`
+      : ""
+    return `已提取 ${obj.totalEntries} 条多语言词条${diffTag}`
+  }
+
+  if (typeof obj.locale === "string" && isPlainRecord(obj.stats) && typeof obj.stats.coveragePercent === "number") {
+    return `已保存 ${obj.locale} 译文 · 覆盖率 ${obj.stats.coveragePercent}%（${obj.stats.translatedCount ?? 0}/${obj.stats.total ?? 0}）`
+  }
+
+  if (Array.isArray(obj.locales) && typeof obj.totalTranslatableEntries === "number") {
+    const branches = Array.isArray(obj.branches) && obj.branches.length > 0 ? ` · ${obj.branches.length} 个分支` : ""
+    return `${obj.locales.length} 个语言包 · ${obj.totalTranslatableEntries} 条原文${branches}`
+  }
+
+  if (typeof obj.mergedCount === "number" && typeof obj.retargetedReferenceCount === "number" && Array.isArray(obj.groups)) {
+    const prefix = obj.dryRun === true ? "预演重复合并" : "已合并重复资源"
+    const saved = typeof obj.savedBytes === "number" && obj.savedBytes > 0 ? ` · 节省 ${(obj.savedBytes / 1024).toFixed(1)} KB` : ""
+    const rev = obj.dryRun !== true && typeof obj.revision === "number" ? ` · r${obj.revision}` : ""
+    return `${prefix} ${obj.mergedCount} 项（重定向 ${obj.retargetedReferenceCount} 引用）${saved}${rev}`
+  }
+
+  if (typeof obj.removedCount === "number" && Array.isArray(obj.removed)) {
+    const prefix = obj.dryRun === true ? "预演清理未用资源" : "已清理未用资源"
+    const saved = typeof obj.savedBytes === "number" && obj.savedBytes > 0 ? ` · 释放 ${(obj.savedBytes / 1024).toFixed(1)} KB` : ""
+    const rev = obj.dryRun !== true && typeof obj.revision === "number" ? ` · r${obj.revision}` : ""
+    return `${prefix} ${obj.removedCount} 项${saved}${rev}`
+  }
+
   if (typeof obj.message === "string" && obj.message.trim()) {
     return obj.message.trim()
   }

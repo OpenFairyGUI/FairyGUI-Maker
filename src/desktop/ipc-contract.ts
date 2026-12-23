@@ -27,6 +27,12 @@ import type {
   ChatThreadSummary,
   PendingGeneratedAssetItem,
 } from "../server/agent-runner"
+import type {
+  DedupeDuplicateAssetsResult,
+  DedupeSupportedKind,
+  PruneSupportedKind,
+  PruneUnusedAssetsResult,
+} from "../server/asset-governance"
 import type { CaptureArtboardsInput, CaptureArtboardsResult } from "../server/board-capture"
 import type { DesignHandoffSummary, DesignInspectSessionResult } from "../server/design-handoff"
 import type { TurnCheckpointMeta } from "../server/desktop-checkpoints"
@@ -47,14 +53,23 @@ import type {
   GeneratedAssetScale9Option,
 } from "../server/generated-assets"
 import type { ImageConnectionTestResult } from "../server/image-providers"
+import type { ExtractedStringsResult, LocaleSummary } from "../server/localization"
 import type { ProjectUiSpec, SaveProjectUiSpecInput } from "../server/project-spec"
+import type { CraftLintResult } from "../server/ui-craft-linter"
 import type {
   CompareVisualBaselinePngResult,
   SaveVisualBaselinePngResult,
   VisualEnvironment,
 } from "../server/visual-baselines"
 import type { SliceImportApplyResult, SliceImportPreviewResult } from "../server/slice-import"
-import type { UpdateCheckResult } from "./updater"
+import type {
+  DesktopUpdatePreferences,
+  DesktopUpdateStateSnapshot,
+  UpdateChannel,
+  UpdateCheckResult,
+  UpdateDownloadState,
+  UpdateInstallLaunchResult,
+} from "./updater"
 
 export type { AgentSkillTargetId, McpClientCategory, McpClientId }
 
@@ -335,10 +350,41 @@ export type MakerDesktopApi = {
     onlyChangedPackages?: boolean
     saveProfile?: boolean
     exportOnSave?: boolean
+    generateCode?: boolean
+    codeOutputDir?: string
+    codeNamespace?: string
+    codeIgnoreNoname?: boolean
+    codeGetMemberByName?: boolean
   }): Promise<GameExportResult>
   getExportProfile(projectPath: string): Promise<GameExportProfile | null>
-  saveExportProfile(input: { projectPath: string; outputDir: string; targetType: GameExportTarget; exportOnSave: boolean }): Promise<GameExportProfile>
+  saveExportProfile(input: {
+    projectPath: string
+    outputDir: string
+    targetType: GameExportTarget
+    exportOnSave: boolean
+    generateCode?: boolean
+    codeOutputDir?: string
+    codeNamespace?: string
+    codeIgnoreNoname?: boolean
+    codeGetMemberByName?: boolean
+  }): Promise<GameExportProfile>
   analyzeProject(projectId: string): Promise<ProjectAssetAnalysis>
+  dedupeDuplicateAssets(input: {
+    sessionId: string
+    expectedRevision?: number
+    dryRun?: boolean
+    packageIds?: string[]
+    preferPackages?: string[]
+    kinds?: DedupeSupportedKind[]
+    allowExportedDuplicates?: boolean
+  }): Promise<DedupeDuplicateAssetsResult & { summary?: DesktopProjectSummary | null }>
+  pruneUnusedAssets(input: {
+    sessionId: string
+    expectedRevision?: number
+    dryRun?: boolean
+    packageIds?: string[]
+    kinds?: PruneSupportedKind[]
+  }): Promise<PruneUnusedAssetsResult & { summary?: DesktopProjectSummary | null }>
   previewSlices(input: {
     sessionId: string
     expectedRevision: number
@@ -431,10 +477,69 @@ export type MakerDesktopApi = {
   getProjectSpec(projectPath: string): Promise<ProjectUiSpec>
   saveProjectSpec(input: SaveProjectUiSpecInput): Promise<ProjectUiSpec>
   generateProjectSpecDraft(sessionId: string, projectPath: string): Promise<ProjectUiSpec>
+  lintComponentCraft(input: { sessionId: string; packageId?: string; componentId?: string; maxIssues?: number }): Promise<CraftLintResult>
+  listProjectLocales(input: { sessionId: string }): Promise<
+    | { ok: true; totalTranslatableEntries: number; branches: string[]; locales: LocaleSummary[] }
+    | { ok: false; error: string }
+  >
+  extractProjectStrings(input: { sessionId: string; packageId?: string; componentId?: string; locale?: string; includeNumeric?: boolean }): Promise<
+    | ExtractedStringsResult
+    | { ok: false; code: string; message: string }
+  >
+  getLocaleStringsXml(input: { projectPath: string; locale: string }): Promise<{ locale: string; stringsXml: string }>
+  saveLocaleStrings(input: {
+    sessionId: string
+    projectId?: string
+    locale: string
+    label?: string
+    rtl?: boolean
+    entries?: Record<string, string>
+    stringsXml?: string
+    csvText?: string
+    merge?: boolean
+  }): Promise<
+    | {
+      ok: true
+      locale: string
+      label: string
+      rtl: boolean
+      updatedAt: string
+      filePath: string
+      stringsXml: string
+      translations: Record<string, string>
+      stats: {
+        total: number
+        translatedCount: number
+        missingCount: number
+        staleCount: number
+        coveragePercent: number
+        missingKeys: string[]
+        staleKeys: string[]
+      }
+    }
+    | { ok: false; error: string }
+  >
+  deleteLocale(input: { projectPath: string; projectId?: string; locale: string }): Promise<{ ok: true; deleted: boolean }>
+  exportLocaleFile(input: { sessionId: string; projectPath: string; locale?: string; format: "xml" | "csv" }): Promise<
+    | { ok: true; canceled?: boolean; filePath?: string }
+    | { ok: false; error: string }
+  >
+  importLocaleFile(input: { sessionId: string; projectId?: string; locale: string; merge?: boolean }): Promise<
+    | { ok: true; canceled?: boolean; locale?: string; translatedCount?: number; coveragePercent?: number }
+    | { ok: false; error: string }
+  >
   listCheckpoints(projectPath: string, threadId?: string): Promise<TurnCheckpointMeta[]>
   rollbackTurn(input: { sessionId: string; projectPath: string; checkpointId: string }): Promise<DesktopRollbackTurnResult>
   detectExternalClis(customCommands?: Partial<Record<ExternalCliEngineId, string>>): Promise<ExternalCliEngineStatus[]>
   getAppVersion(): Promise<string>
-  checkForUpdates(feedUrl?: string): Promise<UpdateCheckResult>
+  checkForUpdates(input?: string | { channel?: UpdateChannel; feedUrl?: string; ignoreSkip?: boolean }): Promise<UpdateCheckResult>
+  getUpdateState(): Promise<DesktopUpdateStateSnapshot>
+  setUpdatePreferences(
+    patch: Partial<Pick<DesktopUpdatePreferences, "channel" | "autoCheckOnStartup" | "skippedVersion">>,
+  ): Promise<DesktopUpdateStateSnapshot>
+  downloadUpdate(input?: { assetName?: string }): Promise<UpdateDownloadState>
+  cancelUpdateDownload(): Promise<DesktopUpdateStateSnapshot>
+  installDownloadedUpdate(input?: { quitAfterLaunch?: boolean }): Promise<UpdateInstallLaunchResult>
+  onUpdateStateChange(listener: (snapshot: DesktopUpdateStateSnapshot) => void): () => void
   openExternalUrl(url: string): Promise<void>
 }

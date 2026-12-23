@@ -385,6 +385,7 @@ export function buildExternalCliPrompt(
     "【UI 交互轴心与关联布局纪律（新建/改版必守）】",
     "- 按钮缩放与动效中心轴心：凡涉及点击缩放、悬停放大、弹窗弹入或旋转的对象（按钮优先 `extensionType: \"Button\"` + `downEffect: 2`、推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 目标），务必显式设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false`，确保围绕中心轴心缩放且不偏移左上角布局坐标。",
     "- 关联布局（Relations）默认配齐：先定初始 `position`/`size` 再挂 `relations`（`targetNodeId: \"\"` 指父容器，兄弟关联填节点 `id` 而非名称）；拉伸宽高必须用 `Width(14)` / `Height(15)` / `Size(24)`（切勿照搬 CSS 写成 `Left_Left(0)+Right_Right(6)`，在 FairyGUI 里只会右移不会拉伸）；全屏遮罩与九宫格底板用 `Size(24)`，居中弹窗用 `Center_Center(3)+Middle_Middle(10)`，四角 HUD 与关闭按钮锚定对应边缘（边缘固定边距 `usePercent: false`）。",
+    "- 交付前自检、多语言与资源治理工具：完成新建或大幅改版后可调用 `lint_component_craft` 自动排查轴心/关联布局/九宫格/热区缺陷，必要时用 `set_render_view({ view: { width, height, fitMode: \"fullscreen\" } })` 真拉伸验证自适应；处理多语言需求时调用 `extract_project_strings` → `save_locale_strings` → `set_render_view({ view: { locale, branch } })`（严禁覆盖原始 `.fairy` 文案，保留多语言 `strings.xml` 分离管理）；治理重复或闲置资源时先调 `dedupe_duplicate_assets` / `prune_unused_assets`（`dryRun: true` 预演后再执行草稿事务）。",
     `已打开工程上下文：sessionId=${input.sessionId}, projectId=${input.projectId}, revision=${input.revision}`,
     `工程包列表：\n${pkgList || "- （空）"}`,
     contextLine,
