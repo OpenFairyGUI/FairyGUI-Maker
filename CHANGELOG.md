@@ -4,7 +4,13 @@
 
 ## Unreleased
 
-## 0.2.0-rc.1 (Pre-release · Desktop Preview)
+## 0.2.0-rc.2 (Pre-release · Desktop Preview)
+
+> 首个完成全链路自动打包与资产上传验证的 **Windows (`x64`) / macOS (`arm64` & `x64`)** 桌面端预览候选版（GitHub Pre-release，暂不发布 npm `latest`）。修复 `v0.2.0-rc.1` 自动化上传作业缺少 `--repo` 参数与 `SHA256SUMS.txt` 跨平台换行归一化问题，并在上传前执行 `sha256sum -c` 自检。当前 macOS 包采用 ad-hoc 签名，首次打开请按 Release Notes 或官网下载页指引解除 Gatekeeper 隔离属性。
+
+- （包含自 `0.1.2` 以来的全部桌面端、Design Hand-off、AI 素材生成与运行时升级变更，详见下方 `0.2.0-rc.1` 说明）
+
+## 0.2.0-rc.1 (Pre-release · Desktop Preview · Superseded by `0.2.0-rc.2`)
 
 > 首个包含 **Windows (`x64`) 与 macOS (`arm64` / `x64`)** 桌面端预构建安装包的早期预览候选版（GitHub Pre-release，暂不发布 npm `latest`）。当前 macOS 包采用 ad-hoc 签名，首次打开请按 Release Notes 或官网下载页指引解除 Gatekeeper 隔离属性。
 
