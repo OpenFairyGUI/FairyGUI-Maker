@@ -117,7 +117,7 @@ claude mcp add --transport http --scope local fairygui-maker http://127.0.0.1:38
 | 项目 | 当前基线 |
 |---|---|
 | Node.js / pnpm | Node.js `>=22.18`（CI 覆盖 Node 22 / 24）；pnpm `10.14.0` |
-| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.12.0` |
+| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1` |
 | 桌面壳 | Electron 45（内置 Node 24 与 Chromium，打包排除 `playwright-core`） |
 | 渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（Viewer 协议 v7） |
 | 浏览器（Web Workbench 模式） | 稳定版 Chrome / Edge（目录绑定依赖 File System Access API） |

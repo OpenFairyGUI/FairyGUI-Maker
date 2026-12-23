@@ -294,13 +294,10 @@ export async function applySliceImport(input: {
         sourceBytes: Uint8Array.from(file.bytes),
       })
       if (file.scale9Grid !== undefined) {
-        const existing = targetPkg.resources.find((resource) => resource.id === item.existingResourceId && resource.kind === "image")
-        const baseProps = existing?.kind === "image" ? existing.image : createDefaultUamImageResourceProperties()
         operations.push({
           kind: "setImageResourceProps",
           selector: { packageId: input.packageId, resourceId: item.existingResourceId },
           props: {
-            ...baseProps,
             scaleOption: file.scale9Grid ? 1 : 0,
             scale9Grid: file.scale9Grid,
           },

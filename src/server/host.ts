@@ -1,10 +1,15 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import { access, readdir, realpath, stat } from "node:fs/promises"
-import { dirname, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import { serve, type ServerType } from "@hono/node-server"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { createNodeBackendRuntime, disposeBackendRuntime } from "@openfairygui/backend/node"
+import {
+  BackendRuntime,
+  createNodeBackendRuntime,
+  disposeBackendRuntime,
+  type BackendSessionEvent,
+} from "@openfairygui/backend/node"
 import { createOpenFairyGuiMcpServer, type OpenFairyGuiMcpToolPolicy } from "@openfairygui/mcp"
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
@@ -33,7 +38,7 @@ import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, l
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
 import { createMcpEndpoint } from "./mcp-endpoint"
-import { wrapBackendToolsForTextMirroring, wrapServerForClientMetadataArgs } from "./mcp-text-mirror"
+import { wrapServerForClientMetadataArgs } from "./mcp-text-mirror"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
 import { formatProjectUiSpecForPrompt, ProjectSpecService } from "./project-spec"
 import { createSessionPublisher, sessionPublishInput } from "./publish"
@@ -46,6 +51,12 @@ import { VisualBaselineStore, registerVisualBaselineTools } from "./visual-basel
 
 // A cold browser start plus LayaAir runtime boot; well under the MCP client timeout.
 const HEADLESS_RENDERER_TIMEOUT_MS = 30_000
+// In-process host read budgets sized for real game UI projects (large multi-package models and >1 MiB textures/atlases/audio).
+// MCP wire tool calls remain independently bounded by `@openfairygui/mcp`'s maxResponseBytes and textContentMaxBytes.
+const HOST_SESSION_READ_LIMITS = {
+  modelMaxBytes: 32 * 1024 * 1024,
+  resourceMaxBytes: 32 * 1024 * 1024,
+} as const
 
 const hostOptionsSchema = z.object({
   port: z.number().int().min(0).max(65_535),
@@ -135,12 +146,17 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     const exists = allowedProjectRoots.some((root) => (process.platform === "win32" ? root.toLowerCase() : root) === normalized)
     if (!exists) allowedProjectRoots.push(canonicalDir)
   }
+  let handleSessionEvent: ((event: BackendSessionEvent) => void) | null = null
   const ownedBackend = options.runtime
     ? null
     : createNodeBackendRuntime({
-      allowedProjectRoots, fileSystem: await createHostBackendFileSystem(dataDir),
+      allowedProjectRoots,
+      fileSystem: await createHostBackendFileSystem(dataDir),
+      sessionReadLimits: HOST_SESSION_READ_LIMITS,
+      onSessionEvent: (event) => handleSessionEvent?.(event),
     })
   const backend = options.runtime ?? ownedBackend!
+  const nativeBackend = backend instanceof BackendRuntime ? backend : undefined
   if (options.allowSave?.length && projectSource) throw new Error("--allow-save needs the full Host; view mode never writes projects")
   const preauthorizedProjects = await Promise.all((options.allowSave ?? []).map(async (input) => {
     const target = await realpath(resolve(input)).catch(() => { throw new Error(`--allow-save project not found: ${input}`) })
@@ -160,6 +176,52 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const checkpoints = new DesktopCheckpointService(dataDir)
   const projectSpecs = new ProjectSpecService(dataDir)
   let invalidateBoardForProject: ((projectId: string) => void) | null = null
+  handleSessionEvent = (event) => {
+    if (event.kind === "idleExpired" || event.kind === "closed") {
+      backendSessions.delete(event.sessionId)
+      saveGrants.invalidateSession(event.sessionId)
+      checkpoints.clearSession(event.sessionId)
+      for (const project of projects.values()) {
+        if (project.backendSession?.sessionId !== event.sessionId) continue
+        projects.delete(project.projectId)
+        assetAnalyses.delete(project.projectId)
+        renderBroker.invalidateProject(project.projectId)
+        invalidateBoardForProject?.(project.projectId)
+      }
+      return
+    }
+    if (event.kind === "reverted" || event.kind === "checkpointRestored") {
+      const now = new Date().toISOString()
+      const current = backendSessions.get(event.sessionId) ?? {
+        id: event.sessionId,
+        projectName: event.canonicalProjectPath ? basename(event.canonicalProjectPath) : "In-memory project",
+        createdAt: now,
+      }
+      backendSessions.set(event.sessionId, {
+        ...current,
+        projectName: event.canonicalProjectPath ? basename(event.canonicalProjectPath) : current.projectName,
+        revision: event.revision,
+        lastSavedRevision: event.lastSavedRevision,
+        dirty: event.dirty,
+        lockHeld: event.lockHeld,
+        lastActivityAt: now,
+        lastMethod: event.kind,
+        lastError: null,
+      })
+      for (const project of projects.values()) {
+        if (project.backendSession?.sessionId !== event.sessionId) continue
+        projects.set(project.projectId, advanceSessionPreview(project, {
+          sessionId: event.sessionId,
+          revision: event.revision,
+          lastSavedRevision: event.lastSavedRevision,
+          dirty: event.dirty,
+        }))
+        assetAnalyses.delete(project.projectId)
+        renderBroker.invalidateProject(project.projectId)
+        invalidateBoardForProject?.(project.projectId)
+      }
+    }
+  }
   const runtime = createTrackedRuntime(backend, backendSessions, backendActivity, saveGrants, (method, input, result) => {
     if (!result?.ok || !["openSession", "openProjectSession", "applyTransaction", "saveSession", "materializeSession", "closeSession"].includes(method)) return
     const sessionId = result.data?.sessionId ?? input?.sessionId
@@ -186,9 +248,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     }
   })
   const viewOnly = projectSource !== null
-  const publisher = createSessionPublisher({ runtime, artifactStore, workRoot: resolve(dataDir, "publishes") })
+  const publisher = createSessionPublisher({ runtime, backendRuntime: nativeBackend, artifactStore, workRoot: resolve(dataDir, "publishes") })
   await publisher.init()
-  const gameExport = new GameExportService(runtime, dataDir)
+  const gameExport = new GameExportService(runtime, dataDir, nativeBackend)
   await gameExport.init()
   const visualBaselines = new VisualBaselineStore(dataDir)
   await visualBaselines.init()
@@ -237,6 +299,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const desktopProjects = new DesktopProjectService({
     dataDir,
     runtime,
+    backendRuntime: nativeBackend,
     projects,
     assetAnalyses,
     saveGrants,
@@ -327,12 +390,18 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const createMcpServer = () => {
     const server = viewOnly
       ? new McpServer({ name: "fairygui-maker", version: PACKAGE_VERSION }, { instructions: VIEW_ONLY_INSTRUCTIONS })
-      : createOpenFairyGuiMcpServer({ runtime, name: "fairygui-maker", version: PACKAGE_VERSION, instructions: HOST_INSTRUCTIONS, toolPolicies: {
-        openfairygui_backend_save_session: savePolicy("saveSession"),
-        openfairygui_backend_materialize_session: savePolicy("materializeSession"),
-      } })
+      : createOpenFairyGuiMcpServer({
+        runtime,
+        name: "fairygui-maker",
+        version: PACKAGE_VERSION,
+        instructions: HOST_INSTRUCTIONS,
+        textContentMode: "json",
+        toolPolicies: {
+          openfairygui_backend_save_session: savePolicy("saveSession"),
+          openfairygui_backend_materialize_session: savePolicy("materializeSession"),
+        },
+      })
     wrapServerForClientMetadataArgs(server)
-    if (!viewOnly) wrapBackendToolsForTextMirroring(server)
     registerViewerMcpTools(
       server,
       renderBroker,

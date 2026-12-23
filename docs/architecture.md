@@ -36,12 +36,12 @@ CLI 或 Electron 主进程启动单个只绑定 `127.0.0.1` 的 Node 服务，�
 
 Host 校验 Host、Origin 和不少于 24 字符的 bearer token。CLI 完整模式下 Backend 只能访问启动目录及其子目录；桌面端支持用户通过系统原生目录选择器动态授权工程根目录（统一经过真实路径与 `dataDir` 隔离检查）；`view <project-path>` 模式只保存指定目录的不可变快照，完全不注册任何写工具。
 
-持久数据默认位于启动目录的 `.fairygui-maker`（桌面端默认为 Electron `userData/maker-data`），也可用 `--data-dir` 或 `FAIRYGUI_MAKER_DATA_DIR` 指定，相对路径以 Host 启动目录为基准。配置文件统一收拢在 `<dataDir>/config/`，工程会话锁与 `.coordination` 目录收拢在 `<dataDir>/locks/`，另有私有暂存区 `design-handoffs/`、`generated-assets/`、`chat-sessions/`、`visual-baselines/` 与 `artifacts/`。默认 Node Backend 在打开工程和每次写回时，以真实路径排除 data dir、其后代以及包含它的祖先工程（Node 保存会替换整个工程目录）；符号链接/Junction 别名不能绕过，相似前缀的兄弟目录不受影响。被拒绝的打开返回 `project_open_failed`，底层策略错误为 `maker_private_path_forbidden`。通过 `StartMakerHostOptions.runtime` 注入的自定义 Runtime 需自行提供等价策略。
+持久数据默认位于启动目录的 `.fairygui-maker`（桌面端默认为 Electron `userData/maker-data`），也可用 `--data-dir` 或 `FAIRYGUI_MAKER_DATA_DIR` 指定，相对路径以 Host 启动目录为基准。配置文件统一收拢在 `<dataDir>/config/`；工程会话锁默认沿用 `@openfairygui/backend` `0.13.1` 的操作系统级每用户本地锁目录（`lockStrategy: "user-local"`，支持 `OPENFAIRYGUI_LOCK_DIR` 覆盖），既不污染工程父目录，又与独立 `@openfairygui/mcp` / CLI 工具保持跨进程锁互通；另有私有暂存区 `design-handoffs/`、`generated-assets/`、`chat-sessions/`、`visual-baselines/` 与 `artifacts/`。默认 Node Backend 在打开工程和每次写回时，以真实路径排除 data dir、其后代以及包含它的祖先工程（Node 保存会替换整个工程目录）；符号链接/Junction 别名不能绕过，相似前缀的兄弟目录不受影响。被拒绝的打开返回 `project_open_failed`，底层策略错误为 `maker_private_path_forbidden`。通过 `StartMakerHostOptions.runtime` 注入的自定义 Runtime 需自行提供等价策略。
 
 会话上限：
 
 - **MCP 会话**：最多 32 个，空闲 30 分钟后由每分钟清理或下一次请求回收；正在处理的调用不会被关闭，只保持 SSE GET 不算活跃。过期 ID 返回 HTTP 404 / `mcp_session_not_found`，客户端应重新 initialize，不能自动重放可能已执行的写操作；容量满返回 503 / `mcp_session_limit`。回收 MCP 连接不关闭 Backend 工程会话，也不丢弃未保存的编辑。客户端应发送 MCP `DELETE` 关闭不再使用的会话。
-- **Backend 工程会话**：最多 32 个；Backend 会在内部关闭空闲 30 分钟且没有未保存修改的会话，之后调用得到 `session_not_found`，需要重新打开。Host 在会话下一次被调用时把它从活跃列表移除。
+- **Backend 工程会话**：最多 32 个；Backend 会在内部关闭空闲 30 分钟且没有未保存修改的会话，通过 `onSessionEvent("idleExpired")` 通知 Host 立即清理活跃列表、预览绑定与保存审批；之后调用得到 `session_not_found`，需要重新打开。
 - `GET /api/sessions` 返回 MCP `activeRequests`、工程 `lastError` 和最近 100 次 Backend `activity`（方法、时间、session ID、稳定错误码，不含参数、异常详情或凭据）。未知异常为 `backend_unhandled_error`；不存在的 session ID 不会创建占位会话。
 
 ### 桌面壳（Electron Studio）
@@ -199,7 +199,7 @@ Backend 会话可通过桌面端画布、Dashboard 活跃会话行的“预览�
 3. Backend 修改、保存或关闭会话会让旧 renderer 失效；桌面端通过 `sourceRevision` 热同步自动刷新画布，人工浏览器页点击“刷新工程”读取新版本。
 4. 保存走[保存授权](#保存授权)；需要验收持久化时关闭并重开同一工程，读回保存的字段和 revision。重开不继承旧会话的保存权限。
 
-预览不保存、不请求保存授权，也不把临时 Viewer 操作写回 Backend。Host 只保留会话 ID、revision、dirty/save 元数据和 Viewer 绑定，不缓存另一份权威 UAM。`GET /api/projects/:id/session-state?sourceRevision=...` 使用公开 `readSessionState`；资源端点使用 `readResourceBytes({sessionId, expectedRevision, selector:{packageId,resourceId}})`，只读内存中的主文件字节。浏览器从完整模型构建依赖闭包，按需读取跨包图片、字体和字体声明的 glyph；所有请求固定在同一预览版本，中途版本变化立即失败。模型遵守上游 4 MiB JSON、深度 64、500,000 节点的限额，单个资源最多 1 MiB；Maker 另限 5,000 个组件/依赖资源、256 MiB scene 和 15 秒读取。缺字节、模型不完整或保真不支持时显式失败。
+预览不保存、不请求保存授权，也不把临时 Viewer 操作写回 Backend。Host 只保留会话 ID、revision、dirty/save 元数据和 Viewer 绑定，不缓存另一份权威 UAM。`GET /api/projects/:id/session-state?sourceRevision=...` 使用公开 `readSessionState`；资源端点使用 `readResourceBytes({sessionId, expectedRevision, selector:{packageId,resourceId}})`，只读内存中的主文件字节。浏览器从完整模型构建依赖闭包，按需读取跨包图片、字体和字体声明的 glyph；所有请求固定在同一预览版本，中途版本变化立即失败。Host 侧将上游可配置的 `sessionReadLimits` 设为 32 MiB 模型 / 32 MiB 单资源（MCP 工具仍受上游 16 MiB 响应预算与 256 KiB 文本镜像限制）；Maker 另限 5,000 个组件/依赖资源、256 MiB scene 和 15 秒读取。缺字节、模型不完整或保真不支持时显式失败。
 
 此处的 `sourceRevision` 是绑定 ID、预览代次和 Backend 元数据的身份摘要，**不是文件内容 hash**：保存可能不增加 Backend edit revision，但仍会递增预览代次并使旧 renderer 失效。Asset Manager 需要完整资源扫描，不接受会话预览。
 

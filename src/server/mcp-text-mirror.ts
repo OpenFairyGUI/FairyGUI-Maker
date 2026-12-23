@@ -72,10 +72,9 @@ function shouldMirrorBackendText(result: McpToolCallResultLike): boolean {
 }
 
 /**
- * Mirrors `@openfairygui/mcp`'s `structuredContent.backendResult` into `content[].text`
- * so MCP clients that only pass `content[].text` to the model (such as Antigravity CLI,
- * Cursor, Windsurf, Cline, and built-in BYOK agents) receive the actual JSON payload and
- * full error diagnostics while `structuredContent` stays intact for schema validation.
+ * @deprecated `@openfairygui/mcp` >= 0.13.1 natively mirrors bounded JSON into `content[].text`
+ * via `textContentMode: "json"` (default). Kept as a compatibility helper for legacy unit tests
+ * and custom tool result adapters.
  */
 export function mirrorBackendToolResult<T>(rawResult: T): T {
   if (!isPlainRecord(rawResult)) return rawResult
@@ -97,8 +96,8 @@ type InternalRegisteredTool = {
 const WRAPPED_HANDLER = Symbol("fairyguiMakerTextMirroredHandler")
 
 /**
- * Wraps every `openfairygui_backend_*` tool handler registered on `server` so its JSON
- * payload is mirrored into `content[].text` alongside `structuredContent.backendResult`.
+ * @deprecated `@openfairygui/mcp` >= 0.13.1 natively supports `textContentMode: "json"`.
+ * Maker Host now relies on the upstream option rather than monkey-patching `_registeredTools`.
  */
 export function wrapBackendToolsForTextMirroring(server: McpServer): number {
   const registry = (server as unknown as { _registeredTools?: Record<string, InternalRegisteredTool> })._registeredTools
