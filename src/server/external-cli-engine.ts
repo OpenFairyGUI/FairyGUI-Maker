@@ -279,6 +279,13 @@ function classifyCanvasSyncFromTool(canonicalToolName: string): AgentCanvasSyncE
     || canonicalToolName === "import_generated_assets"
     || canonicalToolName === "import_image_assets"
     || canonicalToolName === "generate_image_asset"
+    || canonicalToolName === "import_sound_assets"
+    || canonicalToolName === "generate_sfx_asset"
+    || canonicalToolName === "import_bitmap_font"
+    || canonicalToolName === "build_bitmap_font"
+    || canonicalToolName === "import_movieclip_asset"
+    || canonicalToolName === "build_movieclip_asset"
+    || canonicalToolName === "import_spine_bundle"
   ) {
     return "session-updated"
   }
@@ -373,6 +380,7 @@ export function buildExternalCliPrompt(
     "- 场景/首页氛围背景图、主视觉立绘、活动 Banner、拟物/手绘道具与主界面核心入口图标：**不要用 SVG 硬画**；若当前宿主自带图像生成能力（例如 Antigravity 的 `image-generator` / Nano Banana），**允许且优先调用宿主生图能力**生成本地 PNG（图标类请在提示词要求居中主体 + 纯白均匀无投影背景），随后立即调用 `fairygui-maker` 的 `import_image_assets` 导入草稿（自动完成缩放、洪泛去背、九宫格探测与 `/ai_generated/` 归档）。",
     makerImageGenHint,
     "- 仅弹窗底框、按钮多态底板、卡片容器、进度条槽、分割线、角标及极简线性功能小图标（关闭/返回/齿轮）使用 `generate_svg_asset`。",
+    "- 扩展媒体资源工具（全部走草稿会话事务，切勿手写二进制文件）：按钮/弹窗/领奖音效调用 `generate_sfx_asset` 或 `import_sound_assets`；战力/倒计时/价格艺术数字调用 `build_bitmap_font`（支持多字符 SVG、散图或字符网格图自动打图集 `.fnt`）或 `import_bitmap_font`；扫光/星芒/金币序列帧调用 `build_movieclip_asset` 或 `import_movieclip_asset`；美术 Spine 资产包调用 `import_spine_bundle`（自动校验 `.atlas` + 纹理并提取 `animations`/`skins` 后再绑 `GLoader3D`）。",
     "- 游戏首页/复杂界面推荐出图节奏：先规划约 1 张全屏氛围背景 + 1–2 张主视觉/活动 Banner + 3–5 个核心入口或货币拟物图标，其余框架与按钮用 `generate_svg_asset` + 可编辑文本组件拼装，避免一次乱生十几张导致耗时过长和风格散乱。",
     "【UI 交互轴心与关联布局纪律（新建/改版必守）】",
     "- 按钮缩放与动效中心轴心：凡涉及点击缩放、悬停放大、弹窗弹入或旋转的对象（按钮优先 `extensionType: \"Button\"` + `downEffect: 2`、推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 目标），务必显式设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false`，确保围绕中心轴心缩放且不偏移左上角布局坐标。",

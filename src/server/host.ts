@@ -34,6 +34,7 @@ import { DesktopProjectService } from "./desktop-projects"
 import { detectExternalCliEngines, ExternalCliAgentEngine, type ExternalCliEngineId } from "./external-cli-engine"
 import { GameExportService } from "./export-game"
 import { GeneratedAssetStore, registerGeneratedAssetTools } from "./generated-assets"
+import { registerExternalMediaTools } from "./external-media-tools"
 import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, logger } from "./host-config"
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
@@ -419,6 +420,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       getImageGenConfig: () => hostImageGenConfig,
       generateImage: options.generateImage,
     })
+    registerExternalMediaTools(server, runtime, viewOnly, { dataDir })
     if (!viewOnly) server.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
       description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
@@ -680,6 +682,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       analyzeProject: (projectId: string) => desktopProjects.analyzeProject(projectId),
       previewSlices: (input: Parameters<DesktopProjectService["previewSlices"]>[0]) => desktopProjects.previewSlices(input),
       applySlices: (input: Parameters<DesktopProjectService["applySlices"]>[0]) => desktopProjects.applySlices(input),
+      importMediaFiles: (input: Parameters<DesktopProjectService["importMediaFiles"]>[0]) => desktopProjects.importMediaFiles(input),
       listDesignPlugins: () => designHandoffs.listPlugins(),
       setDesignPluginEnabled: (pluginId: string, enabled: boolean) => designHandoffs.setExternalPluginEnabled(pluginId, enabled),
       installExternalDesignPlugin: (sourceDir: string) => designHandoffs.installExternalPlugin(sourceDir),

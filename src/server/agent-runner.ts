@@ -470,6 +470,7 @@ export function buildDesktopSystemPrompt(input: Pick<ChatTurnInput, "projectPath
     "   - 交互轴心与关联布局铁律：凡涉及点击缩放/弹入缩放/旋转的对象（按钮优先 `extensionType: \"Button\"` + `downEffect: 2`、推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 缩放目标），统一显式设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false` 以中心缩放且不偏移布局坐标；新建页面、弹窗与复用组件必须先摆好初始坐标尺寸再补齐 FairyGUI `relations`（`targetNodeId: \"\"` 指父容器；拉伸宽高用 `Width(14)` / `Height(15)` / `Size(24)`，严禁误用 `[Left_Left(0), Right_Right(6)]`；遮罩与九宫格底板用 `Size(24)`，弹窗居中用 `Center_Center(3) + Middle_Middle(10)`，四角 HUD 与关闭按钮按对应边缘锚定）。",
     "3. 优先复用工程已有通用包（如 Common）组件与图片资源；若从零起新界面或确缺弹窗底板、按钮底框、卡片、进度条、分割线、角标或简洁矢量图标，可调用 generate_svg_asset 生成真透明且带自动九宫格的 PNG 切图（默认落入 /ai_generated/，不覆盖既有正式美术资源，便于美术后续同名无损替换），避免整页只用单调 GGraph 白盒充当成稿。",
     ...(aiImageRule ? [aiImageRule] : []),
+    "   - 音效、位图字体、序列帧与 Spine 媒体资源：按钮/领奖交互音效可用 generate_sfx_asset（click/confirm/cancel/toggle/popup/reward/error）或 import_sound_assets；战力/伤害/倒计时艺术数字可用 build_bitmap_font（SVG 字符、散图或字符网格图自动打包）或 import_bitmap_font；扫光/星芒/金币特效可用 build_movieclip_asset（多帧 SVG）或 import_movieclip_asset（.jta/序列图/SpriteSheet）；美术提供的 Spine 包用 import_spine_bundle 导入后再按返回的真实 animations/skins 绑定到 GLoader3D（Viewer 显示结构化包围盒占位，导出后目标引擎正常播放）。",
     "4. 用最小、清晰的 UAM 事务批量执行 openfairygui_backend_apply_transaction；修改后必须调用 query_entity 回读关键字段，并调用 open_session_preview + render_component_preview（带唯一 UUID requestId 与 capture: true）刷新画布供自己和设计师检查。",
     "5. 默认把改动保持在未保存草稿中供设计师实时预览。只有当用户明确要求「保存」「落盘」或「发布验证」时才调用 openfairygui_backend_save_session；桌面端会自动向用户弹出保存确认卡，禁止向用户索要终端密钥或要求去 Dashboard 页面操作。",
     "6. 仅在保存成功后才可调用 publish_artifact 和 Player 渲染验收；Viewer 预览结果不能冒充原生 .fui 发布验收。",
@@ -1132,7 +1133,14 @@ export class DesktopAgentService implements AgentEngine {
             || toolName === "generate_svg_asset"
             || toolName === "import_generated_assets"
             || toolName === "import_image_assets"
-            || toolName === "generate_image_asset")
+            || toolName === "generate_image_asset"
+            || toolName === "import_sound_assets"
+            || toolName === "generate_sfx_asset"
+            || toolName === "import_bitmap_font"
+            || toolName === "build_bitmap_font"
+            || toolName === "import_movieclip_asset"
+            || toolName === "build_movieclip_asset"
+            || toolName === "import_spine_bundle")
           && structured.ok
           && typeof structured.revision === "number"
         ) {

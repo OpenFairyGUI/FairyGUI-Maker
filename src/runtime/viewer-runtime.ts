@@ -80,11 +80,23 @@ type ScrollState = {
   maxY: number
 }
 
+type PreparedSkeletonInfo = {
+  kind: "spine" | "dragonBones"
+  spineVersion: string | null
+  width: number
+  height: number
+  anchorX: number
+  anchorY: number
+  animations: string[]
+  skins: string[]
+}
+
 type PreparedAsset = {
   resource: UamAssetResource
   url?: string
   texture?: any
   frames?: Array<{ addDelay: number; texture?: any }>
+  skeleton?: PreparedSkeletonInfo
 }
 
 const runtime = {
@@ -328,6 +340,9 @@ async function prepareAssets() {
       prepared.texture = await loadTexture(entry.data, resource.sourcePath || resource.fileName || resource.name)
     } else if (resource.kind === "movieClip") {
       prepared.frames = await loadMovieClip(entry.data, resource)
+    } else if (resource.kind === "spine" || resource.kind === "dragonBones") {
+      prepared.skeleton = parseRuntimeSkeletonMetadata(resource, entry.data)
+      prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.fileName || resource.file || resource.name))
     } else {
       prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.fileName || resource.file || resource.name))
     }
@@ -529,6 +544,18 @@ async function buildNode(record: ComponentRecord, node: UamDisplayNode, path: st
   else if (node.kind === "list") object = newObject(fgui.GList)
   else if (node.kind === "tree") object = newObject(fgui.GTree)
   else if (node.kind === "loader") object = await buildLoader(record, node, path, ancestry)
+  else if (node.kind === "loader3D") {
+    object = newObject(fgui.GComponent)
+    const ref = parseFairyUrl(node.url)
+    const prepared = ref ? runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId)) : undefined
+    if (prepared?.skeleton) {
+      naturalWidth = prepared.skeleton.width
+      naturalHeight = prepared.skeleton.height
+    } else if (prepared?.resource && "dimensions" in prepared.resource && prepared.resource.dimensions) {
+      naturalWidth = prepared.resource.dimensions.width || 0
+      naturalHeight = prepared.resource.dimensions.height || 0
+    }
+  }
   else {
     object = newObject(fgui.GComponent)
     addDiagnostic("warning", "node_runtime_partial", path, `节点类型 ${node.kind} 暂无对应的 Laya 运行时内容。`)
@@ -659,6 +686,8 @@ async function applyNodeSpecific(record: ComponentRecord, object: any, node: Uam
     object.fillClockwise = node.fillClockwise
     object.fillAmount = normalizeFillAmount(node.fillAmount)
     object.updateLayout?.()
+  } else if (node.kind === "loader3D") {
+    renderLoader3DPlaceholder(object, node, path)
   } else if (["button", "label", "comboBox", "progressBar", "slider"].includes(node.kind)) {
     applyDerivedProperties(object, node)
   }
@@ -2037,6 +2066,171 @@ function parseFnt(text: string) {
     }
   }
   return { fontSize, lineHeight, resizable, glyphs }
+}
+
+function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuffer): PreparedSkeletonInfo {
+  const kind: "spine" | "dragonBones" = resource.kind === "dragonBones" ? "dragonBones" : "spine"
+  const metadata = "metadata" in resource && resource.metadata ? resource.metadata : {}
+  const declaredW = "dimensions" in resource && resource.dimensions?.width ? resource.dimensions.width : 0
+  const declaredH = "dimensions" in resource && resource.dimensions?.height ? resource.dimensions.height : 0
+  let spineVersion: string | null = null
+  let width = declaredW
+  let height = declaredH
+  let anchorX = typeof metadata.anchorX === "number" && Number.isFinite(metadata.anchorX) ? metadata.anchorX : Math.round(width / 2)
+  let anchorY = typeof metadata.anchorY === "number" && Number.isFinite(metadata.anchorY) ? metadata.anchorY : height
+  let animations: string[] = []
+  let skins: string[] = []
+
+  const fileHint = (resource.fileName || ("file" in resource ? resource.file : "") || resource.name || "").toLowerCase()
+  const bytes = new Uint8Array(data)
+  if (kind === "spine" && (fileHint.endsWith(".json") || (bytes[0] === 0x7b))) {
+    try {
+      const parsed = JSON.parse(new TextDecoder("utf-8").decode(bytes)) as Record<string, unknown>
+      const skeleton = parsed.skeleton && typeof parsed.skeleton === "object" && !Array.isArray(parsed.skeleton)
+        ? parsed.skeleton as Record<string, unknown>
+        : null
+      if (typeof skeleton?.spine === "string") spineVersion = skeleton.spine
+      if (!width && typeof skeleton?.width === "number" && skeleton.width > 0) width = Math.round(skeleton.width)
+      if (!height && typeof skeleton?.height === "number" && skeleton.height > 0) height = Math.round(skeleton.height)
+      if (parsed.animations && typeof parsed.animations === "object" && !Array.isArray(parsed.animations)) {
+        animations = Object.keys(parsed.animations as Record<string, unknown>)
+      }
+      if (Array.isArray(parsed.skins)) {
+        skins = parsed.skins
+          .map((item) => (item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string" ? (item as { name: string }).name : ""))
+          .filter(Boolean)
+      } else if (parsed.skins && typeof parsed.skins === "object") {
+        skins = Object.keys(parsed.skins as Record<string, unknown>)
+      }
+    } catch {
+      // Fall back to declared resource dimensions/metadata.
+    }
+  } else if (kind === "spine" && bytes.byteLength >= 8) {
+    const header = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
+    const match = /\b([34]\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)\b/.exec(header)
+    if (match) spineVersion = match[1]!
+  }
+
+  if (typeof metadata.anchorX !== "number") anchorX = Math.round(width / 2)
+  if (typeof metadata.anchorY !== "number") anchorY = height
+  return { kind, spineVersion, width: width || 120, height: height || 120, anchorX, anchorY, animations, skins }
+}
+
+function renderLoader3DPlaceholder(object: any, node: Extract<UamDisplayNode, { kind: "loader3D" }>, path: string) {
+  const ref = parseFairyUrl(node.url)
+  const prepared = ref ? runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId)) : undefined
+  const skeleton = prepared?.skeleton
+  const boxW = Math.max(24, Math.round(object.width || skeleton?.width || 120))
+  const boxH = Math.max(24, Math.round(object.height || skeleton?.height || 120))
+  if (!object.width || !object.height) object.setSize(boxW, boxH)
+
+  let statusColor = skeleton?.kind === "dragonBones" ? "#a78bfa" : "#38bdf8"
+  let statusNote = ""
+  if (!node.url) {
+    statusColor = "#94a3b8"
+    statusNote = "未绑定骨骼 URL"
+  } else if (!ref) {
+    statusColor = "#f59e0b"
+    statusNote = "外部 3D URL"
+    addDiagnostic("warning", "loader3d_external_unsupported", path, `Loader3D 外部 URL 不在只读工程依赖中：${node.url}`)
+  } else if (!prepared || !skeleton) {
+    statusColor = "#ef4444"
+    statusNote = "骨骼资源缺失"
+    addDiagnostic("error", "loader3d_resource_missing", path, `Loader3D 骨骼资源缺失：${node.url}`)
+  } else {
+    if (node.animationName && skeleton.animations.length > 0 && !skeleton.animations.includes(node.animationName)) {
+      statusColor = "#f59e0b"
+      statusNote = `未知动画: ${node.animationName}`
+      addDiagnostic("warning", "loader3d_animation_missing", path, `Spine 动画 "${node.animationName}" 不在可用列表 [${skeleton.animations.join(", ")}] 中。`)
+    } else if (node.skinName && skeleton.skins.length > 0 && !skeleton.skins.includes(node.skinName)) {
+      statusColor = "#f59e0b"
+      statusNote = `未知皮肤: ${node.skinName}`
+      addDiagnostic("warning", "loader3d_skin_missing", path, `Spine 皮肤 "${node.skinName}" 不在可用列表 [${skeleton.skins.join(", ")}] 中。`)
+    }
+  }
+
+  // Background bounding box + dashed inner guide + anchor crosshair drawn via native Laya graphics.
+  const bg = newObject(fgui.GGraph)
+  bg.name = "__loader3d_box"
+  bg.setSize(boxW, boxH)
+  bg.drawRect(2, statusColor, "rgba(15, 23, 42, 0.72)", [6, 6, 6, 6])
+  bg.touchable = false
+  object.addChild(bg)
+
+  const guideSprite = new Laya.Sprite()
+  guideSprite.mouseEnabled = false
+  const g = guideSprite.graphics
+  g.drawLine(8, 8, Math.max(8, boxW - 8), Math.max(8, boxH - 8), "rgba(148, 163, 184, 0.18)", 1)
+  g.drawLine(Math.max(8, boxW - 8), 8, 8, Math.max(8, boxH - 8), "rgba(148, 163, 184, 0.18)", 1)
+  // Draw skeleton anchor marker inside bounds.
+  const srcW = Math.max(1, skeleton?.width || boxW)
+  const srcH = Math.max(1, skeleton?.height || boxH)
+  const ax = Math.max(6, Math.min(boxW - 6, Math.round(((skeleton?.anchorX ?? srcW / 2) / srcW) * boxW)))
+  const ay = Math.max(6, Math.min(boxH - 6, Math.round(((skeleton?.anchorY ?? srcH) / srcH) * boxH)))
+  g.drawLine(ax - 7, ay, ax + 7, ay, statusColor, 1.5)
+  g.drawLine(ax, ay - 7, ax, ay + 7, statusColor, 1.5)
+  g.drawCircle(ax, ay, 3, statusColor)
+  object.displayObject.addChild(guideSprite)
+
+  // Compact top-left kind/version badge.
+  const badgeLabel = skeleton
+    ? `${skeleton.kind === "dragonBones" ? "DB" : "SPINE"}${skeleton.spineVersion ? ` ${skeleton.spineVersion}` : ""}`
+    : "LOADER3D"
+  if (boxW >= 72 && boxH >= 36) {
+    const badge = newObject(fgui.GGraph)
+    badge.name = "__loader3d_badge_bg"
+    const badgeW = Math.min(boxW - 12, Math.max(54, badgeLabel.length * 7 + 12))
+    badge.setXY(6, 6)
+    badge.setSize(badgeW, 18)
+    badge.drawRect(0, null, statusColor, [3, 3, 3, 3])
+    badge.touchable = false
+    object.addChild(badge)
+
+    const badgeText = newObject(fgui.GTextField)
+    badgeText.name = "__loader3d_badge"
+    badgeText.setXY(6, 7)
+    badgeText.setSize(badgeW, 16)
+    badgeText.font = "Arial"
+    badgeText.fontSize = 10
+    badgeText.bold = true
+    badgeText.color = "#0f172a"
+    badgeText.align = "center"
+    badgeText.valign = "middle"
+    badgeText.autoSize = 0
+    badgeText.text = badgeLabel
+    badgeText.touchable = false
+    object.addChild(badgeText)
+  }
+
+  // Center metadata summary (resource name, animation, skin, dimensions).
+  if (boxW >= 64 && boxH >= 48) {
+    const metaLines: string[] = [
+      prepared?.resource.name || node.name || "Spine",
+    ]
+    if (node.animationName) {
+      metaLines.push(`anim: ${node.animationName}${node.loop ? " (loop)" : ""}`)
+    } else if (skeleton && skeleton.animations.length > 0) {
+      metaLines.push(`anims: ${skeleton.animations.slice(0, 3).join(", ")}${skeleton.animations.length > 3 ? "…" : ""}`)
+    }
+    if (node.skinName) metaLines.push(`skin: ${node.skinName}`)
+    if (statusNote) metaLines.push(statusNote)
+    metaLines.push(`${boxW}×${boxH}`)
+
+    const label = newObject(fgui.GTextField)
+    label.name = "__loader3d_meta"
+    label.setXY(8, Math.min(28, Math.max(6, Math.round(boxH * 0.2))))
+    label.setSize(Math.max(20, boxW - 16), Math.max(20, boxH - 32))
+    label.font = "Arial"
+    label.fontSize = boxH >= 120 ? 12 : 10
+    label.color = statusNote ? "#fde68a" : "#e2e8f0"
+    label.align = "center"
+    label.valign = "middle"
+    label.autoSize = 0
+    label.singleLine = false
+    label.text = metaLines.join("\n")
+    label.touchable = false
+    object.addChild(label)
+  }
 }
 
 function respond(requestId: string, value?: unknown, error?: string) {
