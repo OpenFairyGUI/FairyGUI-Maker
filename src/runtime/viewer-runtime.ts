@@ -62,9 +62,10 @@ type InteractiveControl = {
   relatedPage: string
   over: boolean
   down: boolean
-  baseAlpha: number
-  baseScaleX: number
-  baseScaleY: number
+  downScaled: boolean
+  downAppliedScale: number
+  downDarkened: boolean
+  downDarkenedColors: Map<any, string | null>
   visual: { barH?: any; barV?: any; grip?: any; barWidth?: number; barHeight?: number; barY?: number; gripX?: number; gripY?: number } | null
   popup: any | null
 }
@@ -426,9 +427,19 @@ async function buildComponent(packageId: string, resourceId: string, path: strin
   if (ancestry.has(key)) return missingComponent(path, `循环组件引用 ${entry.packageName}/${entry.resource.name}`)
   const nextAncestry = new Set(ancestry).add(key)
   const object = newObject(fgui.GComponent)
+  const componentProps = entry.resource.component.properties
+  const compWidth = entry.resource.component.size.width
+  const compHeight = entry.resource.component.size.height
   object.name = entry.resource.name
-  object.setSize(entry.resource.component.size.width, entry.resource.component.size.height)
-  object.opaque = entry.resource.component.properties.opaque
+  object.sourceWidth = compWidth
+  object.sourceHeight = compHeight
+  object.initWidth = compWidth
+  object.initHeight = compHeight
+  object.setSize(compWidth, compHeight)
+  if (componentProps.pivot && (componentProps.pivot.x !== 0 || componentProps.pivot.y !== 0 || componentProps.pivotAsAnchor === true)) {
+    object.setPivot(componentProps.pivot.x, componentProps.pivot.y, componentProps.pivotAsAnchor === true)
+  }
+  object.opaque = componentProps.opaque
   registerObject(path, object)
   const record: ComponentRecord = {
     path,
@@ -559,14 +570,24 @@ async function buildLoader(record: ComponentRecord, node: Extract<UamDisplayNode
   return loader
 }
 
+function hasExplicitNodePivot(node: UamDisplayNode) {
+  return Boolean(node.pivot && (node.pivot.x !== 0 || node.pivot.y !== 0 || node.pivotAsAnchor === true))
+}
+
 function applyNodeBase(object: any, node: UamDisplayNode, naturalWidth: number, naturalHeight: number) {
   object.minWidth = node.minSize.width
   object.minHeight = node.minSize.height
   object.maxWidth = node.maxSize.width
   object.maxHeight = node.maxSize.height
-  object.setSize(node.size.width || naturalWidth, node.size.height || naturalHeight)
+  const width = node.size.width || naturalWidth
+  const height = node.size.height || naturalHeight
+  object.initWidth = width
+  object.initHeight = height
   object.setXY(node.position.x, node.position.y)
-  if (node.pivot) object.setPivot(node.pivot.x, node.pivot.y, node.pivotAsAnchor === true)
+  object.setSize(width, height, true)
+  if (hasExplicitNodePivot(node) && node.pivot) {
+    object.setPivot(node.pivot.x, node.pivot.y, node.pivotAsAnchor === true)
+  }
   object.setScale(node.scale.x, node.scale.y)
   object.setSkew(node.skew.x, node.skew.y)
   object.visible = node.visible
@@ -719,7 +740,7 @@ function configureNodeControl(ownerRecord: ComponentRecord, object: any, node: U
   }
   if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(node.kind)) {
     const record = runtime.recordByObject.get(object) ?? ownerRecord
-    configureControl(record, ownerRecord, object, node.kind as ViewerControlKind, node)
+    configureControl(record, ownerRecord, object, node.kind as ViewerControlKind, node, { preserveExistingPivot: hasExplicitNodePivot(node) })
     return
   }
   if (node.kind === "textInput") {
@@ -752,7 +773,14 @@ function extensionControlKind(extensionType: string): ViewerControlKind | null {
   return null
 }
 
-function configureControl(record: ComponentRecord, ownerRecord: ComponentRecord, object: any, kind: ViewerControlKind, source: any) {
+function configureControl(
+  record: ComponentRecord,
+  ownerRecord: ComponentRecord,
+  object: any,
+  kind: ViewerControlKind,
+  source: any,
+  options: { preserveExistingPivot?: boolean } = {},
+) {
   const path = objectPath(object)
   if ("opaque" in object) object.opaque = true
   else if (object.displayObject) object.displayObject.hitArea = new Laya.Rectangle(0, 0, object.width, object.height)
@@ -788,9 +816,10 @@ function configureControl(record: ComponentRecord, ownerRecord: ComponentRecord,
       relatedPage: "",
       over: false,
       down: false,
-      baseAlpha: object.alpha,
-      baseScaleX: object.scaleX,
-      baseScaleY: object.scaleY,
+      downScaled: false,
+      downAppliedScale: 1,
+      downDarkened: false,
+      downDarkenedColors: new Map(),
       visual: null,
       popup: null,
     }
@@ -823,9 +852,9 @@ function configureControl(record: ComponentRecord, ownerRecord: ComponentRecord,
   if (typeof source.page === "string") control.relatedPage = source.page
   control.enabled = typeof source.enabled === "boolean" ? source.enabled : object.grayed !== true
   control.touchable = object.touchable !== false
-  control.baseAlpha = object.alpha
-  control.baseScaleX = object.scaleX
-  control.baseScaleY = object.scaleY
+  if (kind === "button" && typeof source.downEffect === "number" && source.downEffect === 2 && !options.preserveExistingPivot) {
+    object.setPivot(0.5, 0.5, object.pivotAsAnchor === true)
+  }
   if (kind === "slider" || kind === "progressBar" || kind === "scrollBar") control.visual = null
   applyControlVisual(control)
   return control
@@ -879,6 +908,13 @@ function applyControlVisual(control: InteractiveControl) {
   }
 }
 
+function darkenHexColor(factor: number) {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0.8))
+  const channel = Math.round(clamped * 255)
+  const hex = channel.toString(16).padStart(2, "0")
+  return `#${hex}${hex}${hex}`
+}
+
 function updateButtonState(control: InteractiveControl) {
   let state = "up"
   if (!control.enabled) state = control.selected ? "selectedDisabled" : "disabled"
@@ -887,9 +923,52 @@ function updateButtonState(control: InteractiveControl) {
   else if (control.selected) state = "down"
   setControllerPage(control.record, "button", state, true)
   const pressed = control.down && control.enabled
-  control.object.alpha = control.downEffect === 1 && pressed ? control.baseAlpha * control.downEffectValue : control.baseAlpha
-  const scale = control.downEffect === 2 && pressed ? control.downEffectValue : 1
-  control.object.setScale(control.baseScaleX * scale, control.baseScaleY * scale)
+  if (control.downEffect === 1) {
+    if (pressed && !control.downDarkened) {
+      const darkColor = darkenHexColor(control.downEffectValue)
+      const count = Number(control.object.numChildren ?? 0)
+      for (let index = 0; index < count; index += 1) {
+        const child = control.object.getChildAt(index)
+        if (!child || child instanceof fgui.GTextField) continue
+        const originalColor = "color" in child && typeof child.color === "string"
+          ? child.color
+          : (typeof child.getProp === "function" ? child.getProp(fgui.ObjectPropID.Color) : null)
+        control.downDarkenedColors.set(child, typeof originalColor === "string" ? originalColor : null)
+        setObjectColor(child, darkColor)
+      }
+      control.downDarkened = true
+    } else if (!pressed && control.downDarkened) {
+      for (const [child, originalColor] of control.downDarkenedColors) {
+        setObjectColor(child, originalColor || "#FFFFFF")
+      }
+      control.downDarkenedColors.clear()
+      control.downDarkened = false
+    }
+  } else if (control.downDarkened) {
+    for (const [child, originalColor] of control.downDarkenedColors) {
+      setObjectColor(child, originalColor || "#FFFFFF")
+    }
+    control.downDarkenedColors.clear()
+    control.downDarkened = false
+  }
+  if (control.downEffect === 2) {
+    const factor = Number.isFinite(control.downEffectValue) && control.downEffectValue > 0 ? control.downEffectValue : 0.8
+    if (pressed && !control.downScaled) {
+      control.object.setScale(control.object.scaleX * factor, control.object.scaleY * factor)
+      control.downScaled = true
+      control.downAppliedScale = factor
+    } else if (!pressed && control.downScaled) {
+      const applied = control.downAppliedScale > 0 ? control.downAppliedScale : factor
+      control.object.setScale(control.object.scaleX / applied, control.object.scaleY / applied)
+      control.downScaled = false
+      control.downAppliedScale = 1
+    }
+  } else if (control.downScaled) {
+    const applied = control.downAppliedScale > 0 ? control.downAppliedScale : 1
+    control.object.setScale(control.object.scaleX / applied, control.object.scaleY / applied)
+    control.downScaled = false
+    control.downAppliedScale = 1
+  }
 }
 
 function activateButton(control: InteractiveControl, human: boolean) {
@@ -1140,6 +1219,13 @@ function emitInteraction(targetId: string, event: ViewerInteractionEvent["event"
 }
 
 function linkGroupsAndRelations(record: ComponentRecord) {
+  for (const relation of record.resource.component.relations ?? []) {
+    const target = relation.targetNodeId ? record.nodes.get(relation.targetNodeId) : null
+    if (target) record.object.addRelation(target, relation.type, relation.usePercent)
+    else if (relation.targetNodeId) {
+      addDiagnostic("warning", "relation_target_missing", record.path, `组件 Relation target ${relation.targetNodeId} 不存在。`)
+    }
+  }
   for (const node of record.resource.component.displayList) {
     const object = record.nodes.get(node.id)
     if (!object) continue
@@ -1756,10 +1842,20 @@ function layoutCurrent() {
   const height = Math.max(1, Number(current.height || 1))
   const fit = Math.min((root.width - 48) / width, (root.height - 48) / height, 1)
   const scale = Math.max(0.05, fit * runtime.zoom)
-  current.setScale(scale, scale)
+  const rootControl = runtime.rootRecord ? runtime.controls.get(runtime.rootRecord.path) : undefined
+  const effectiveScale = rootControl?.downScaled && rootControl.downAppliedScale > 0
+    ? scale * rootControl.downAppliedScale
+    : scale
+  const pivotX = Number(current.pivotX || 0)
+  const pivotY = Number(current.pivotY || 0)
+  const anchorOffsetX = current.pivotAsAnchor ? pivotX * width : 0
+  const anchorOffsetY = current.pivotAsAnchor ? pivotY * height : 0
+  const desiredVisualX = Math.round((root.width - width * scale) / 2 + runtime.panX)
+  const desiredVisualY = Math.round((root.height - height * scale) / 2 + runtime.panY)
+  current.setScale(effectiveScale, effectiveScale)
   current.setXY(
-    Math.round((root.width - width * scale) / 2 + runtime.panX),
-    Math.round((root.height - height * scale) / 2 + runtime.panY),
+    Math.round(desiredVisualX + anchorOffsetX - pivotX * width * (1 - scale)),
+    Math.round(desiredVisualY + anchorOffsetY - pivotY * height * (1 - scale)),
   )
   pickOverlay?.refreshSelected()
 }

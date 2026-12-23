@@ -29,8 +29,10 @@ export function expectedDiagnostic(d: BrowserDiagnostic): string | undefined {
   if (/^(delivery-|lifecycle-|project-revision$|import-iteration$|session-preview$|save-grants$)/.test(d.phase)
     && (d.kind === "http" && d.status === 404 || d.kind === "console.error" && /404/.test(d.message))
     && /\/api\/render-sessions\/[^/]+\/commands$/.test(url)) return "closed or invalidated session poll"
-  if (d.phase === "import-iteration" && d.kind === "console.warning" && /\/viewer-runtime\.html$/.test(url)
-    && /^\[\.WebGL-0x[\da-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels$/.test(d.message)) return "synchronous PNG capture GPU readback performance notice"
+  if (d.kind === "console.warning" && /\/(?:viewer|player)-runtime\.html$/.test(url)
+    && /^\[\.WebGL-0x[\da-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/.test(d.message)) return "synchronous PNG capture GPU readback performance notice"
+  if (d.kind === "console.warning" && /\/(?:viewer|player)-runtime\.html$/.test(url)
+    && /^\[\.WebGL-0x[\da-f]+\] GL_INVALID_OPERATION: glBlitFramebuffer: Blit feedback loop: the read and draw framebuffers are the same\.$/.test(d.message)) return "LayaAir 3.4.4 WebGL2 offscreen capture blit notice"
   if (d.phase.startsWith("broker-state-") && /\/commands$/.test(url)
     && (d.kind === "http" && d.status === 409 || d.kind === "console.error" && /409/.test(d.message))) return "injected view CAS conflict"
   if (d.phase.startsWith("delivery-") && /\/api\/render-sessions\/[^/]+\/(results|interactions)$/.test(url)

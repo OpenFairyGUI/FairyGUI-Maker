@@ -26,11 +26,13 @@ import {
 } from "../src/desktop/mcp-installer"
 import { mirrorBackendToolResult } from "../src/server/mcp-text-mirror"
 import {
+  buildDesktopSystemPrompt,
   createLanguageModelFromConfig,
   listAgentProviderModels,
   type AgentStreamEvent,
 } from "../src/server/agent-runner"
 import {
+  buildExternalCliPrompt,
   detectExternalCliEngines,
   parseExternalCliLine,
   type ExternalCliEngineId,
@@ -1138,4 +1140,51 @@ test("summarizeToolStepOutput extracts actionable diagnostics, field paths, revi
 
   // 7. Plain text stays intact (idempotent)
   assert.equal(summarizeToolStepOutput("rendered ok"), "rendered ok")
+})
+
+test("use-fairygui-maker skills stay synced across .agents and .claude and encode center-pivot & Relations craft rules", async () => {
+  const root = process.cwd()
+  const [agentsSkill, claudeSkill, agentsAuthoring, claudeAuthoring] = await Promise.all([
+    readFile(join(root, ".agents", "skills", "use-fairygui-maker", "SKILL.md"), "utf-8"),
+    readFile(join(root, ".claude", "skills", "use-fairygui-maker", "SKILL.md"), "utf-8"),
+    readFile(join(root, ".agents", "skills", "use-fairygui-maker", "references", "ui-authoring.md"), "utf-8"),
+    readFile(join(root, ".claude", "skills", "use-fairygui-maker", "references", "ui-authoring.md"), "utf-8"),
+  ])
+
+  assert.equal(agentsSkill, claudeSkill, "SKILL.md must remain identical between .agents and .claude")
+  assert.equal(agentsAuthoring, claudeAuthoring, "references/ui-authoring.md must remain identical between .agents and .claude")
+
+  for (const doc of [agentsSkill, agentsAuthoring]) {
+    assert.match(doc, /pivot:\s*\{\s*x:\s*0\.5,\s*y:\s*0\.5\s*\}/)
+    assert.match(doc, /pivotAsAnchor:\s*false/)
+    assert.match(doc, /downEffect:\s*2/)
+    assert.match(doc, /Size\(24\)/)
+    assert.match(doc, /Left_Left\(0\),\s*Right_Right\(6\)/)
+  }
+
+  const desktopPrompt = buildDesktopSystemPrompt({
+    projectPath: "/tmp/Demo.fairy",
+    projectId: "proj-1",
+    sessionId: "sess-1",
+    revision: 0,
+    packages: [{ id: "pkg1", name: "Main", componentCount: 1 }],
+    modelConfig: { provider: "openai", apiKey: "", model: "gpt-5", visionEnabled: true },
+  })
+  assert.match(desktopPrompt, /pivot:\s*\{\s*x:\s*0\.5,\s*y:\s*0\.5\s*\}/)
+  assert.match(desktopPrompt, /Size\(24\)/)
+
+  const cliPrompt = buildExternalCliPrompt(
+    {
+      projectPath: "/tmp/Demo.fairy",
+      projectId: "proj-1",
+      sessionId: "sess-1",
+      revision: 0,
+      packages: [{ id: "pkg1", name: "Main", componentCount: 1 }],
+      modelConfig: { provider: "openai", apiKey: "", model: "gpt-5", visionEnabled: true },
+      prompt: "创建一个弹窗和主按钮",
+    },
+    { priorMessages: [], hasNativeResume: false, attachmentPaths: [] },
+  )
+  assert.match(cliPrompt, /pivot:\s*\{\s*x:\s*0\.5,\s*y:\s*0\.5\s*\}/)
+  assert.match(cliPrompt, /Size\(24\)/)
 })

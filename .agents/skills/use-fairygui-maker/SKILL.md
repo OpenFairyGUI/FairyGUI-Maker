@@ -61,6 +61,10 @@ For building components or panels, reusing templates, configuring visual states,
 
 Inspect existing resources and the requested behavior before choosing a representation. Use only the mechanisms the task needs, preserve the user's design intent, and check current capabilities and installed schemas before applying a choice.
 
+Apply baseline FairyGUI craft rules proactively on new or refined UI (details and enum table in [references/ui-authoring.md](references/ui-authoring.md#ui-craft-checklist-pivots-button-feedback-and-relations)):
+- **Center pivot for scaling/rotation**: Set `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false` on any component or node that scales/rotates (`GButton` with `downEffect: 2`, recommended `downEffectValue: 0.94`–`0.96`; hover cards; bounce-in popups; `GearSize`/`Transition` targets) so motion anchors to the center without shifting top-left layout coordinates.
+- **Responsive Relations by default**: Set initial geometry first, then attach `relations` (`targetNodeId: ""` for parent; use `Width(14)` / `Height(15)` / `Size(24)` to stretch — never `[Left_Left(0), Right_Right(6)]` which shifts right without stretching). Anchor full-screen dimmers and 9-slice button/dialog skins with `Size(24)`, modal bodies with `Center_Center(3) + Middle_Middle(10)`, and edge HUDs/close buttons to their corners.
+
 When creating a screen from scratch (or filling missing artwork), follow this strict **visual asset hierarchy** so game screens do not devolve into flat vector wireframes:
 
 1. **Reuse first**: Always inventory existing `Common` components and image resources via `openfairygui_backend_get_project_outline` before generating new assets.

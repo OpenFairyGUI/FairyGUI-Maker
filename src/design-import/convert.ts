@@ -51,14 +51,14 @@ function constraintRelations(node: ImportNode) {
     min: [relation(RelationType.Left_Left)],
     center: [relation(RelationType.Center_Center)],
     max: [relation(RelationType.Right_Right)],
-    stretch: [relation(RelationType.Left_Left), relation(RelationType.Right_Right)],
+    stretch: [relation(RelationType.Width)],
     scale: [relation(RelationType.Left_Left, true), relation(RelationType.Width, true)],
   }[node.constraints.horizontal];
   const vertical = {
     min: [relation(RelationType.Top_Top)],
     center: [relation(RelationType.Middle_Middle)],
     max: [relation(RelationType.Bottom_Bottom)],
-    stretch: [relation(RelationType.Top_Top), relation(RelationType.Bottom_Bottom)],
+    stretch: [relation(RelationType.Height)],
     scale: [relation(RelationType.Top_Top, true), relation(RelationType.Height, true)],
   }[node.constraints.vertical];
   return [...horizontal, ...vertical];
