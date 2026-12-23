@@ -1,0 +1,55 @@
+---
+title: 三栏工作台与多画板
+description: 了解 FairyGUI Maker 桌面端 Studio 的三栏布局、多画板平铺、设计师高频辅助工具与快捷导出 .fui。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import StudioPreview from '../../../components/StudioPreview.astro';
+import ScreenshotFigure from '../../../components/ScreenshotFigure.astro';
+import shotMultiboard from '../../../assets/screenshots/studio-multiboard.png';
+
+桌面端 Studio 将底层 Backend 会话、Viewer 预览、Player 发布验收与视觉比对收拢为以**当前工程与核心画布**为中心的三栏工作台。
+
+<StudioPreview lang="zh" />
+
+## 三栏职责
+
+- **顶栏（全局状态与安全锚点）**：工程切换、变更状态胶囊（`已同步磁盘` / `有未保存修改`）、一键「丢弃草稿」「保存并发布验证」「导出 `.fui`」，以及外部 MCP 与设置入口。
+- **左栏（组件 / 图层 / 资源体检）**：展示全部包与组件并标记未保存改动（`●`）；支持直接拖入本地切图文件/目录；图层树与画布选中双向联动；资源体检可一键把断链/重复/未使用项交给右侧 AI 排查。
+- **中央画布（Stage）**：
+  - **三视图切换**：`编辑预览`（未保存工程态 Viewer）、`发布态`（原生 LayaAir `3.4.4` Player）、`前后对比`（滑块 / 并排 / 差异热图）。
+  - **三操作模式**：`交互`（真实控件测试）、`选元素`（悬停高亮并带入 `@包/组件/对象` 上下文）、`多点批注`（标定多个修改点批量发给 AI）。
+- **右栏（AI 协作对话）**：工具步骤折叠为人类可读中文摘要；内联预览缩略图与保存审批卡；支持贴入参考图与单轮 Checkpoint 回退。
+
+## 多画板平铺（Board View）
+
+面向游戏 UI 高频审阅场景，提供三种平铺模式：
+
+1. **状态矩阵平铺**：一键将选定 Controller 的所有 Page 横向平铺（如未达成 / 可领取 / 已领取），一次扫完所有视觉状态。
+2. **多分辨率自适应平铺**：同时对比 `1920×1080 (16:9)`、`2340×1080 (全面屏)`、`1024×768 (4:3)` 等视口，快速抓出 Relations 错位与刘海屏安全区裁切。
+3. **自由拼板**：将主界面、弹窗、角标、Toast 等关联组件排布在同一画板核对全局视觉一致性。
+
+> 底层采用「1 个活跃实时 LayaAir iframe + N 个离屏高清快照画板」混合架构，规避 WebGL 上下文上限并保持数十画板流畅缩放。
+
+<ScreenshotFigure
+  src={shotMultiboard}
+  alt="FairyGUI Maker 多分辨率自适应矩阵实拍：同时展示 1920×1080、2340×1080、1280×720 与 750×1334 四种分辨率画板"
+  caption="多分辨率自适应矩阵实拍：单一离屏 LayaAir 渲染器同步生成 16:9、全面屏、HD 与竖屏画板，快速发现 Relations 错位与裁切"
+/>
+
+## 设计师高频增效工具
+
+- **批量拖入切图**：自动检测同名替换（默认保留原 `resourceId` 与引用，分辨率变化给出预警）及跨包 SHA-256 查重（提示复用 `Common` 已有资源）。
+- **极简属性急救微调**：选中元素浮出 `X/Y/W/H`（支持方向键 `1px` / `Shift+10px`）、文本、颜色/透明度、显隐与九宫格微调，毫秒级写入同一未保存会话。
+- **多语言与极端数值压测**：在临时渲染态一键切换 `1.5× 伪本地化长文本` / `999,999,999 大数值` / `空文本`，不污染工程并自动标红溢出文本框。
+- **工程 UI 规范卡（`ProjectUiSpec`）**：按工程沉淀通用包、按钮/弹窗模板清单、字号色板与禁用规则，内置 Agent 每轮自动遵循。
+
+## 快捷导出 `.fui` 到游戏项目目录
+
+<Aside type="note" title="导出安全底线">
+  导出 `.fui` 至外部游戏项目目录**仅限人工点击触发**，严禁 AI/MCP 自动调用；先在私有暂存目录发布校验，再按实际产出精准写入目标目录，**绝不清空目标目录或误删 Unity `.meta` 文件**。
+</Aside>
+
+支持按工程保存导出配置（Export Profile），默认读取 `.fairy` 自身发布设置（支持 Unity / LayaBox / Cocos Creator 等目标引擎）并默认「仅导出本次改动的包」实现秒级同步。
+
+完整桌面端规格见仓库 [docs/desktop.md](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/desktop.md)。

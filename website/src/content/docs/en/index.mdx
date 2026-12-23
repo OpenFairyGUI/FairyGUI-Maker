@@ -1,0 +1,120 @@
+---
+title: FairyGUI Maker
+description: An AI-native local studio and Agent toolkit for FairyGUI — Desktop Studio, PSD/Figma Design Hand-off, AI UI asset generation, local MCP, and native Player verification.
+template: splash
+hero:
+  tagline: An AI-native local studio and Agent toolkit for FairyGUI. Open any .fairy project in a zero-CLI Desktop Studio or connect 9 MCP clients, iterate safely in unsaved drafts, approve disk writes, and verify in the native LayaAir Player.
+  actions:
+    - text: Download Desktop
+      link: /en/download/
+      icon: right-arrow
+    - text: Quick Start / MCP
+      link: /en/guides/getting-started/
+      icon: open-book
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/OpenFairyGUI/FairyGUI-Maker
+      icon: external
+      variant: minimal
+---
+
+import StudioPreview from '../../../components/StudioPreview.astro';
+import WorkflowTabs from '../../../components/WorkflowTabs.astro';
+import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
+import shotMultiboard from '../../../assets/screenshots/studio-multiboard.png';
+import shotResources from '../../../assets/screenshots/studio-resources.png';
+import shotMcp from '../../../assets/screenshots/studio-mcp.png';
+
+<div class="fgm-notice">
+  <strong>Early Preview Notice:</strong> FairyGUI Maker is early-stage experimental software and not yet recommended for production projects. Test only on backed-up copies. Built on <a href="https://fairygui.dev/en/">OpenFairyGUI</a>; not an official FairyGUI product (<a href="https://fairygui.com/">fairygui.com</a>).
+</div>
+
+<StudioPreview lang="en" />
+
+## Core Workflows
+
+Both the built-in Desktop Studio Agent and external MCP clients share the exact same stable IDs, revisions, unsaved draft sessions, and approval gates.
+
+<WorkflowTabs
+  groupId="core-loops-en"
+  ariaLabel="FairyGUI Maker core workflows"
+  items={[
+    {
+      id: 'handoff',
+      label: 'Design Hand-off',
+      title: 'Incremental PSD / Figma Assembly with Common Reuse',
+      summary: 'Isolated child-process plugins extract artboards into Design Hand-off Packs so Agents reuse existing Common components instead of polluting mature projects.',
+      bullets: [
+        'Built-in offline psd-importer and figma-importer with board selection and group baking',
+        'Exposes compact coordinates, text styles, suggested 9-slice grids, SHA-256 project dedup, and reference PNG',
+        'Supports canvas onion-skin overlay and open DesignSourcePlugin v1 extension protocol'
+      ],
+      badges: ['Design Hand-off', 'Process Isolation', 'Common Reuse First'],
+      image: shotHandoff,
+      imageAlt: 'FairyGUI Maker Design Hand-off drawer inspecting a multi-layer PSD with composite preview and fidelity badges',
+      imageCaption: 'Design Hand-off drawer: native PSD composite preview with layer fidelity annotations',
+      code: `fairygui-maker handoff extract StarlightEventPopup.psd\n-> inspect_design_handoff(handoffId, sessionId)\n-> import_handoff_assets(conflictPolicy: "reuse-exact")`
+    },
+    {
+      id: 'studio',
+      label: 'Desktop Studio',
+      title: 'Three-Pane Canvas + Multi-Artboard + Built-in BYOK Agent',
+      summary: 'Open a .fairy folder directly with zero Node or browser setup. Drive edits with cloud BYOK keys, local models, or local CLI agents.',
+      bullets: [
+        'Interactive Viewer, click-to-pick element context, and multi-pin canvas annotations',
+        'Multi-artboard State Matrix (Controller pages) and Multi-Resolution layout verification',
+        'Micro-inspector nudges (1px/10px), pseudo-localization/overflow stress testing, and turn checkpoints'
+      ],
+      badges: ['Electron 45 Shell', 'Multi-Artboard', 'BYOK + Local LLMs'],
+      image: shotMultiboard,
+      imageAlt: 'FairyGUI Maker Multi-Resolution Artboard Matrix showing 1920×1080, 2340×1080 ultrawide, 1280×720 HD, and 750×1334 portrait boards simultaneously',
+      imageCaption: 'Multi-Resolution Matrix: verify 16:9, ultrawide, HD, and portrait adaptation in one offscreen context',
+      code: `Open .fairy -> Pick @RewardPanel -> UAM transaction in unsaved draft\n            -> Inspect State Matrix & Multi-Resolution boards\n            -> Approve Save & Publish Verify -> Export .fui`
+    },
+    {
+      id: 'assets',
+      label: 'AI UI Assets',
+      title: 'Dual-Track Asset Pipeline: Vector SVG + AI Raster',
+      summary: 'Generate clean 9-slice geometric panels with zero extra API keys, and stylized banners/icons via AI raster providers into /ai_generated/ for lossless artist replacement later.',
+      bullets: [
+        'Track A (generate_svg_asset): zero extra key, crisp transparent PNG + auto 9-slice detection',
+        'Track B (generate_image_asset / import_image_assets): OpenAI, Gemini, OpenAI-Compatible, or host image bridge',
+        'Auto-import or interactive Confirm Card with per-item regeneration and in-place resourceId replacement'
+      ],
+      badges: ['Auto 9-Slice', 'Auto / Confirm Modes', 'Lossless Replacement'],
+      image: shotResources,
+      imageAlt: 'FairyGUI Maker Resources panel displaying /ai_generated/ game icons, splash artwork, and reusable Common button assets alongside the live canvas',
+      imageCaption: 'Resources panel: /ai_generated/ splash art and stylized game icons alongside shared Common assets',
+      code: `-> generate_svg_asset(name: "btn_primary.png", scale9: "auto")\n-> generate_image_asset(items: [{ name: "icon_chest.png", transparent: true }])\n-> import_image_assets(...)`
+    },
+    {
+      id: 'verify',
+      label: 'Save & Player Verify',
+      title: 'Host Save Grants + Native LayaAir 3.4.4 Player Verification',
+      summary: 'Viewer previews unpublished edits; disk writes require revision checks and owner approval, followed by immutable Artifact publishing and Player acceptance.',
+      bullets: [
+        'Inline approval cards in Desktop Studio; separate owner approval token or --allow-save in CLI mode',
+        'publish_artifact writes only Maker private storage and verifies native UIPackage behavior in Player',
+        'Includes run_ui_scenario assertions and pixel-exact visual baselines (save / compare_visual_baseline)'
+      ],
+      badges: ['Host Save Grant', 'LayaAir 3.4.4 Player', '9 MCP Clients'],
+      image: shotMcp,
+      imageAlt: 'FairyGUI Maker External MCP Clients and Agent Skills one-click setup dialog',
+      imageCaption: 'Unified Streamable HTTP MCP (127.0.0.1:3847/mcp) with one-click setup for 9 clients',
+      code: `openfairygui_backend_apply_transaction -> open_session_preview\n-> openfairygui_backend_save_session   # Revision + Host Save Grant\n-> publish_artifact -> render_artifact_component / compare_visual_baseline`
+    }
+  ]}
+/>
+
+## Ecosystem Overview
+
+<div class="fgm-table-wrap">
+
+| Project | Website | Role |
+|---|---|---|
+| **OpenFairyGUI** | [fairygui.dev](https://fairygui.dev/en/) | Headless FairyGUI SDK, UAM, transactions, publisher, and core MCP |
+| **FairyGUI Editor Online** | [editor.fairygui.dev](https://editor.fairygui.dev/) | Browser-based visual FairyGUI project editor |
+| **FairyGUI Maker** | `maker.fairygui.dev` | AI-native local Desktop Studio, Design Hand-off, AI asset pipeline, and Agent verification toolkit |
+| **Official FairyGUI** | [fairygui.com](https://fairygui.com/) | Official FairyGUI desktop editor and game engine SDKs |
+
+</div>

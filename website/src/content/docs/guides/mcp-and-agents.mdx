@@ -1,0 +1,74 @@
+---
+title: 外部 MCP 客户端与 Agent Skill
+description: 将 FairyGUI Maker 的 Streamable HTTP MCP 与通用 Agent Skill 接入 Claude Code、Codex、Cursor、Antigravity 等 9 款客户端。
+---
+
+import ScreenshotFigure from '../../../components/ScreenshotFigure.astro';
+import shotMcp from '../../../assets/screenshots/studio-mcp.png';
+
+FairyGUI Maker 对外只提供一个 Streamable HTTP MCP 端点 `http://127.0.0.1:3847/mcp`（鉴权头 `Authorization: Bearer <TOKEN>`），内部组合 OpenFairyGUI Backend 工具与 **23 个** Maker 高层工具（`view` 只读模式仅暴露 **14 个**只读/预览/基线工具）。
+
+<ScreenshotFigure
+  src={shotMcp}
+  alt="FairyGUI Maker 连接外部 AI Agent（MCP & Skills）弹窗实拍"
+  caption="桌面端「外部 MCP」弹窗实拍：自动检测本机 9 款客户端，一键写入加密持久令牌与同步 use-fairygui-maker Skill"
+/>
+
+## 一键接入 9 款客户端（桌面端推荐）
+
+在桌面端 Studio 点击顶栏 **「外部 MCP」**，即可一键探测、写入、校验并安全移除以下 9 款客户端的配置，同时自动维护经 `safeStorage` 加密的持久化本地令牌（重启无需重配）：
+
+- **Claude Code**
+- **Codex**（Desktop / CLI / IDE 扩展）
+- **Cursor**
+- **Antigravity**（App / IDE / `agy` CLI）
+- **Windsurf**
+- **VS Code (Copilot)**
+- **OpenCode**
+- **Cline**
+- **Roo Code**
+
+## 手动配置示例（CLI 模式）
+
+**Codex**（`~/.codex/config.toml` 或已信任项目的 `.codex/config.toml`）：
+
+```toml
+[mcp_servers.fairygui_maker]
+url = "http://127.0.0.1:3847/mcp"
+bearer_token_env_var = "FAIRYGUI_MAKER_TOKEN"
+required = true
+tool_timeout_sec = 60
+```
+
+**Claude Code**（推荐使用 `--scope local` 避免令牌落入仓库级 `.mcp.json`）：
+
+```powershell
+claude mcp add --transport http --scope local fairygui-maker http://127.0.0.1:3847/mcp --header "Authorization: Bearer $env:FAIRYGUI_MAKER_TOKEN"
+claude mcp get fairygui-maker
+```
+
+## 23 个 Maker MCP 工具总览
+
+| 分组 | 工具 | 说明 |
+|---|---|---|
+| 会话预览与发布 | `open_session_preview`、`publish_artifact` | 未保存会话预览；发布已保存会话为不可变 Player Artifact（仅完整模式） |
+| Viewer 与资源分析 | `list_viewer_components`、`render_component_preview`、`inspect_project_assets` | 发现稳定 ID、渲染工程组件并截图、查询资源健康与引用 |
+| Player 与发布包 | `list_artifact_components`、`open_artifact_player`、`render_artifact_component` | 分页查看 Artifact 目录并在原生 `UIPackage` 中渲染验证 |
+| Render Session 与场景 | `update_render_session`、`set_render_view`、`get_render_observation`、`capture_render_screenshot`、`run_ui_scenario` | 白名单语义操作、视口/背景调整、结构化观察、Canvas PNG 与连续场景断言 |
+| 视觉基线回归 | `save_visual_baseline`、`compare_visual_baseline`、`list_visual_baselines` | 建立 `suite/key` 视觉基线并逐像素比对环境与差异图 |
+| Design Hand-off | `list_design_handoffs`、`inspect_design_handoff`、`import_handoff_assets` | 消费 PSD/Figma Hand-off 交付包（仅完整模式） |
+| AI UI 素材生成 | `generate_svg_asset`、`import_generated_assets`、`import_image_assets`、`generate_image_asset` | 双轨生成或后处理导入 UI 素材至 `/ai_generated/`（仅完整模式） |
+
+## 安装与同步 `use-fairygui-maker` Skill
+
+仓库同包版本化维护唯一通用 Skill（`.agents/skills/use-fairygui-maker/`），涵盖复用决策、Controller/Gear/Relations/Transition 编写指南、场景验收与错误恢复策略：
+
+- **桌面端**：在「外部 MCP」弹窗点击「一键安装 / 更新全局 Skill」。
+- **手动复制**：将安装包内 `@openfairygui/fairygui-maker/.agents/skills/use-fairygui-maker` 完整目录（保留 `references/` 与 `agents/`）复制到目标工程的 `.agents/skills/use-fairygui-maker` 或 `.claude/skills/use-fairygui-maker`。
+
+## 保存授权（Host Save Grant）
+
+Agent 调用 `save_session` / `materialize_session` 必须提交 `expectedRevision`。无权限时 Host 返回 `save_approval_required` 而不写盘：
+
+- **桌面端**：在右侧对话流或顶栏直接点击「批准保存」或「保存并发布验证」放行；
+- **CLI 模式**：所有者在 Dashboard 用独立审批令牌（`FAIRYGUI_MAKER_APPROVAL_TOKEN`）验证后批准单次或本次会话普通保存，或在启动时以 `--allow-save <工程目录>` 预授权普通保存（`force: true`、显式 `targetPath` 与 `materialize` 始终单次确认）。

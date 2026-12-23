@@ -1,0 +1,42 @@
+---
+title: AI UI 素材生成
+description: 双轨素材生产（SVG 矢量切图 + AI 位图生图）、双模式入包审批与美术同名无损替换闭环。
+---
+
+import ScreenshotFigure from '../../../components/ScreenshotFigure.astro';
+import shotResources from '../../../assets/screenshots/studio-resources.png';
+import shotImageGen from '../../../assets/screenshots/studio-image-gen.png';
+
+当空工程或新活动原型缺少局部底板、角标、Banner 或图标时，FairyGUI Maker 提供**双轨素材生产管线**，所有生成素材统一隔离写入未保存草稿的 `/ai_generated/` 目录，绝不覆盖正式美术资产，后续美术交付精稿时只需拖入同名替换即可保留原 `resourceId` 与全部引用。
+
+<ScreenshotFigure
+  src={shotResources}
+  alt="FairyGUI Maker 左侧资源面板实拍：展示三消游戏 /ai_generated/ 生成的图标、按钮底板与主视觉缩略图"
+  caption="资源面板实拍：AI 生成的图标、按钮底板与主视觉隔离归档于 /ai_generated/，右侧画布实时呈现拼装效果"
+/>
+
+## 双轨生产策略
+
+| 轨道 | 工具 | 适用素材 | 特点 |
+|---|---|---|---|
+| **轨道 A：矢量光栅化** | `generate_svg_asset`、`import_generated_assets` | 弹窗底板、按钮三态底框、卡片容器、进度条、分割线、简洁线性图标 | **零额外 API Key**、毫秒级出图、天然真透明通道、自动探测九宫格（`scale9: "auto"`）、SVG 安全清洗防 XSS/SSRF |
+| **轨道 B：AI 位图生图** | `generate_image_asset`、`import_image_assets` | 活动 Banner、氛围头图、主界面背景、拟物/手绘道具与功能图标 | 支持 OpenAI Images、Google Gemini Image、OpenAI-Compatible 网关，或桥接宿主 Agent 原生生图；透明图标自动边缘洪泛去背与裁边 |
+
+> **复用优先纪律**：Agent 必须先用 `openfairygui_backend_get_project_outline` 盘点已有 `Common` 通用包组件与图片，仅在确缺素材或用户明确要求时生成新图。
+
+## 双模式入包（全自动 / 先选再入）
+
+右栏对话输入框工具条提供轻量切换胶囊：
+
+- **全自动入包（`auto`）**：生成并后处理完成后直接写入未保存草稿 `/ai_generated/`，Agent 拿到稳定 `resourceId` 立即拼装并热刷新画布。
+- **先选再入（`confirm`）**：批次生成后先落入私有暂存区 `GeneratedAssetStore`，并在对话流中渲染**内联素材确认卡**——支持透明棋盘格预览、单张勾选、修改提示词单张重抽，确认后再唤醒回合入包。
+
+对于已生成入包的图片节点，选中后在微检视器中可直接点击**「重生成此图」**，按 `replace` 策略原地更新像素并保留原 `resourceId`。
+
+<ScreenshotFigure
+  src={shotImageGen}
+  alt="FairyGUI Maker 设置页 AI 图像生成配置实拍"
+  caption="桌面端「设置 → 图像生成」：独立配置 OpenAI Images / Google Gemini Image / OpenAI 兼容网关及自动/先选再入策略"
+/>
+
+完整设计与安全护栏见 [docs/agent-asset-generation.md](https://github.com/OpenFairyGUI/FairyGUI-Maker/blob/main/docs/agent-asset-generation.md)。

@@ -1,0 +1,47 @@
+---
+title: Download & Install
+description: Download FairyGUI Maker Desktop builds for Windows and macOS or run the CLI / MCP Host via npm.
+---
+
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Early-Stage Preview">
+  FairyGUI Maker is currently intended for local evaluation, prototyping, and development. Always test on backed-up `.fairy` project copies.
+</Aside>
+
+## Desktop Studio (Recommended)
+
+Bundles Maker Host and an offscreen Chromium renderer inside Electron 45—no separate Node.js or external browser installation needed.
+
+<CardGrid>
+  <Card title="Windows (x64)" icon="laptop">
+    Available as **NSIS installer** (`*-setup.exe`) and **Portable** executable (`*-portable.exe`).
+
+    [Download from GitHub Releases →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+  </Card>
+  <Card title="macOS (Apple Silicon & Intel)" icon="apple">
+    Available as `arm64` and `x64` **DMG** and **ZIP** bundles.
+
+    [Download from GitHub Releases →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+  </Card>
+</CardGrid>
+
+### Run From Source
+
+Requires Node.js `>=22.18` and pnpm `10.14.0`:
+
+```powershell
+git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
+cd FairyGUI-Maker
+pnpm install --frozen-lockfile
+pnpm dev:desktop
+```
+
+## npm CLI & Headless MCP Host
+
+Requires Node.js `>=22.18`:
+
+```powershell
+$env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
+npx @openfairygui/fairygui-maker@0.1.2
+```

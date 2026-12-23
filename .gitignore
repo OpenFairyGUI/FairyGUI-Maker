@@ -7,6 +7,7 @@ coverage/
 test-results/
 .maker-path-test-*/
 .vite/
+website/.astro/
 .fairygui-maker/
 .env
 .env.*

@@ -1,0 +1,146 @@
+---
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+
+export interface TabItem {
+  id: string;
+  label: string;
+  title: string;
+  summary: string;
+  bullets: string[];
+  code: string;
+  badges?: string[];
+  image?: ImageMetadata;
+  imageAlt?: string;
+  imageCaption?: string;
+}
+
+interface Props {
+  groupId: string;
+  ariaLabel: string;
+  items: TabItem[];
+}
+
+const { groupId, ariaLabel, items } = Astro.props;
+---
+
+<div class="fgm-tabs" data-fgm-tabs={groupId}>
+  <div class="fgm-tablist" role="tablist" aria-label={ariaLabel}>
+    {items.map((item, idx) => (
+      <button
+        type="button"
+        role="tab"
+        class="fgm-tab"
+        id={`${groupId}-tab-${item.id}`}
+        aria-selected={idx === 0 ? 'true' : 'false'}
+        tabindex={idx === 0 ? 0 : -1}
+        data-tab-target={`${groupId}-panel-${item.id}`}
+      >
+        {item.label}
+      </button>
+    ))}
+  </div>
+
+  <div class="fgm-tabpanels">
+    {items.map((item, idx) => (
+      <div
+        role="tabpanel"
+        class="fgm-tabpanel"
+        id={`${groupId}-panel-${item.id}`}
+        aria-labelledby={`${groupId}-tab-${item.id}`}
+        tabindex={idx === 0 ? 0 : undefined}
+        hidden={idx === 0 ? undefined : ('until-found' as unknown as boolean)}
+      >
+        <div class={`fgm-tabpanel-inner ${item.image ? 'fgm-tabpanel-inner--visual' : ''}`}>
+          <div class="fgm-tabpanel-copy">
+            <h3>{item.title}</h3>
+            <p>{item.summary}</p>
+            <ul class="fgm-tabpanel-bullets">
+              {item.bullets.map((bullet) => <li>{bullet}</li>)}
+            </ul>
+            {item.badges && item.badges.length > 0 && (
+              <div class="fgm-badge-row">
+                {item.badges.map((badge) => <span class="fgm-pill">{badge}</span>)}
+              </div>
+            )}
+            {item.image && <pre class="fgm-codebox fgm-codebox--compact"><code>{item.code}</code></pre>}
+          </div>
+          {item.image ? (
+            <figure class="fgm-tab-shot">
+              <div class="fgm-tab-shot-frame">
+                <Image
+                  src={item.image}
+                  alt={item.imageAlt ?? item.title}
+                  widths={[720, 1200, 1680]}
+                  sizes="(max-width: 960px) 100vw, 680px"
+                  loading="lazy"
+                  class="fgm-shot-img"
+                />
+              </div>
+              {item.imageCaption && <figcaption class="fgm-tab-shot-caption">{item.imageCaption}</figcaption>}
+            </figure>
+          ) : (
+            <pre class="fgm-codebox"><code>{item.code}</code></pre>
+          )}
+        </div>
+      </div>
+    ))}
+  </div>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-fgm-tabs]')) {
+    if (root.dataset.fgmBound === '1') continue;
+    root.dataset.fgmBound = '1';
+
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
+
+    const activate = (nextTab: HTMLButtonElement, moveFocus: boolean) => {
+      const targetId = nextTab.dataset.tabTarget;
+      for (const tab of tabs) {
+        const selected = tab === nextTab;
+        tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+        tab.tabIndex = selected ? 0 : -1;
+      }
+      for (const panel of panels) {
+        const visible = panel.id === targetId;
+        if (visible) {
+          panel.removeAttribute('hidden');
+          panel.tabIndex = 0;
+        } else {
+          panel.setAttribute('hidden', 'until-found');
+          panel.removeAttribute('tabindex');
+        }
+      }
+      nextTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (moveFocus) nextTab.focus();
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activate(tab, false));
+      tab.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          activate(tabs[(index + 1) % tabs.length], true);
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          activate(tabs[(index - 1 + tabs.length) % tabs.length], true);
+        } else if (event.key === 'Home') {
+          event.preventDefault();
+          activate(tabs[0], true);
+        } else if (event.key === 'End') {
+          event.preventDefault();
+          activate(tabs[tabs.length - 1], true);
+        }
+      });
+    });
+
+    for (const panel of panels) {
+      panel.addEventListener('beforematch', () => {
+        const owner = tabs.find((tab) => tab.dataset.tabTarget === panel.id);
+        if (owner) activate(owner, false);
+      });
+    }
+  }
+</script>

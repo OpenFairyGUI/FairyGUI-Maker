@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="FairyGUI Maker">
+  <defs>
+    <linearGradient id="fgm-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141c2f" />
+      <stop offset="100%" stop-color="#0b101d" />
+    </linearGradient>
+    <linearGradient id="fgm-accent" x1="16" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="55%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#fgm-bg)" stroke="#334155" stroke-width="2" />
+  <rect x="14" y="15" width="22" height="16" rx="4" stroke="url(#fgm-accent)" stroke-width="2.75" />
+  <rect x="14" y="36" width="14" height="13" rx="3.5" fill="#1e293b" stroke="#64748b" stroke-width="2.25" />
+  <rect x="33" y="36" width="17" height="13" rx="3.5" stroke="url(#fgm-accent)" stroke-width="2.75" />
+  <path d="M45 14l2.1 5.4L52.5 21.5l-5.4 2.1L45 29l-2.1-5.4-5.4-2.1 5.4-2.1L45 14z" fill="#34d399" />
+</svg>
