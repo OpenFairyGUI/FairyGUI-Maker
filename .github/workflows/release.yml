@@ -97,7 +97,7 @@ jobs:
             os: windows-latest
             package_script: package:win
           - id: mac-arm64
-            os: macos-15
+            os: macos-26
             package_script: package:mac:arm64
           - id: mac-x64
             os: macos-15-intel

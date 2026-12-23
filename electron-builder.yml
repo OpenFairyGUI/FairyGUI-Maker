@@ -47,6 +47,8 @@ mac:
   target:
     - dmg
     - zip
+dmg:
+  filesystem: APFS
 publish:
   provider: github
   owner: OpenFairyGUI

@@ -91,11 +91,12 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   assert.ok(pkg.scripts["package:mac:arm64"])
   assert.ok(pkg.scripts["package:mac:x64"])
 
-  // electron-builder.yml checks: icons, entitlements, URL-safe artifact names (no spaces), CLI-controlled arch.
+  // electron-builder.yml checks: icons, entitlements, APFS DMG, URL-safe artifact names (no spaces), CLI-controlled arch.
   assert.match(builderYml, /buildResources:\s*build/)
   assert.match(builderYml, /icon:\s*build\/icon\.ico/)
   assert.match(builderYml, /icon:\s*build\/icon\.icns/)
   assert.match(builderYml, /entitlements:\s*build\/entitlements\.mac\.plist/)
+  assert.match(builderYml, /filesystem:\s*APFS/)
   assert.doesNotMatch(builderYml, /artifactName:\s*"[^"]*\$\{productName\}/, "artifactName must not embed spaces via ${productName}")
   assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-setup\.\$\{ext\}/)
   assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-portable\.\$\{ext\}/)
@@ -104,7 +105,7 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   // release.yml checks: Win x64 + macOS arm64 + macOS x64 + packaged smoke + prerelease npm guard + SHA256SUMS.
   assert.match(releaseYml, /workflow_dispatch:/)
   assert.match(releaseYml, /windows-latest/)
-  assert.match(releaseYml, /macos-15\b/)
+  assert.match(releaseYml, /macos-26\b/)
   assert.match(releaseYml, /macos-15-intel/)
   assert.match(releaseYml, /package:win/)
   assert.match(releaseYml, /package:mac:arm64/)
