@@ -152,7 +152,11 @@ jobs:
             exit 1
           fi
           APP_BIN="$APP_BUNDLE/Contents/MacOS/FairyGUI Maker"
-          node --import tsx scripts/desktop-smoke.ts --exe "$APP_BIN"
+          if [ "${{ matrix.id }}" = "mac-x64" ]; then
+            node --import tsx scripts/desktop-smoke.ts --exe "$APP_BIN" --software-gl
+          else
+            node --import tsx scripts/desktop-smoke.ts --exe "$APP_BIN"
+          fi
       - name: Collect distributables and SHA-256 checksums (Windows)
         if: matrix.id == 'win-x64'
         shell: pwsh
