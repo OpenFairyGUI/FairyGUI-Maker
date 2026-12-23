@@ -55,15 +55,19 @@ export async function startRendererDelivery<T extends { renderSessionId: string 
     if (draining) return draining
     if (!renderSessionId || signal.aborted) return Promise.resolve()
     draining = (async () => {
+      let latestSession: RenderSessionState | undefined
       while (outbox.length && !signal.aborted) {
         const event = outbox[0]
         const ack = await retry(() => submitViewerInteraction(renderSessionId, event.body, signal), signal)
         signal.throwIfAborted()
         if (ack.accepted !== true || ack.runtimeEventSeq !== event.runtimeEventSeq) throw new Error("interaction_ack_mismatch")
-        if (ack.session) onState?.(ack.session)
+        if (ack.session) latestSession = ack.session
         outbox.shift()
         outboxBytes -= event.bytes
       }
+      // Emit session state only after the queued interaction burst has drained so Workbench auto-observe
+      // never races ahead of in-flight interactions from the same batch.
+      if (latestSession && !signal.aborted) onState?.(latestSession)
     })().finally(() => { draining = undefined })
     return draining
   }
