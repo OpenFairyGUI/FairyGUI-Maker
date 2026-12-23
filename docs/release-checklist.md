@@ -27,7 +27,7 @@ pnpm verify:release
 2. 本地 `pnpm verify:release` 全程退出 0，包括本仓库生产依赖审计、安装后依赖审计和全新 tarball 消费测试。
 3. 同一 SHA 的 CI 单元测试矩阵（`ubuntu-latest` Node 22.18 / 24.x 含 `verify:runtime`、`build:desktop` 与 `test:memory`，以及 `windows-latest` Node 24.x）与 Linux `release-smoke` 全部通过。超时、进行中、旧 SHA 和部分绿灯均不能算通过。CI 不运行依赖审计，审计以第 2 条和发布工作流为准。
 4. 浏览器证据保留 reference/actual/diff、运行环境与诊断报告。合成图形使用固定 SwiftShader；含文字的语义截图分别使用 Windows/Linux 基线，Viewer/Player 的像素阈值仍为 0。更新 Golden 必须人工检查图片，并在关闭更新开关后重跑完整门禁。
-5. 若本次发布包含桌面端安装包：同一提交须通过 `pnpm build:desktop`、`pnpm smoke:desktop` 及目标平台打包（`pnpm package:win` / `pnpm package:mac`），确认安装包在无全局 Node.js 与无外部 Chrome/Edge 环境下能正常启动渲染；同步更新 [CHANGELOG.md](../CHANGELOG.md) 与官网下载版本信息。
+5. 若本次发布包含桌面端安装包：同一提交须通过 `pnpm build:desktop`、`pnpm smoke:desktop` 及目标平台分架构打包（`pnpm package:win`、`pnpm package:mac:arm64`、`pnpm package:mac:x64`），并确认解包后的可执行文件在无全局 Node.js 与无外部 Chrome/Edge 环境下通过 `scripts/desktop-smoke.ts --exe ...`；同步更新 [CHANGELOG.md](../CHANGELOG.md) 与官网下载版本信息。若暂未配置 Apple Developer ID 签名/公证凭据，工作流自动降级为 ad-hoc 签名并在 Release Notes 中写明 macOS 首次打开的 Gatekeeper 解除提示。
 6. 所有变更审查完成；实际发布前再核对 npm 包状态与发布权限。任意文件改变都需要以新 SHA 重新验收。
 
 CI 单元测试 job 限时 20 分钟，完整发布门禁限时 30 分钟；时间限制只用于暴露挂起，不代表挂起原因已经解决。GitHub 浏览器证据默认保留 14 天，需要长期归档时由发布者另行保留。
@@ -44,4 +44,4 @@ CI 单元测试 job 限时 20 分钟，完整发布门禁限时 30 分钟；时�
 4. 删除 GitHub 的 bootstrap secret 并撤销 npm token。下一次经授权的版本发布必须在没有该 token 的情况下成功，才能证明 OIDC 路径闭环；仅存在 `id-token: write` 不算验证成功。
 5. 实际发布后，核对 `npm view @openfairygui/fairygui-maker@<package-version> version dist.integrity`、registry tarball 和 provenance；包名、版本、tag、Release、CI 和产物必须一致。
 
-现有 `release.yml` 使用 GitHub-hosted Ubuntu、Node 24 和 npm 11.18.0；npm 优先尝试 OIDC，并支持 token fallback。认证与配置要求以 [npm Trusted Publishing 官方文档](https://docs.npmjs.com/trusted-publishers/)为准。不要为验证流程直接发布一个无人批准的版本。
+现有 `release.yml` 使用 GitHub-hosted Ubuntu、Node 24 和 npm 11.18.0 执行 npm 门禁与发布（优先尝试 OIDC，并支持 token fallback），并并行在 `windows-latest`（`win-x64`）、`macos-15`（`mac-arm64`）与 `macos-15-intel`（`mac-x64`）执行桌面端安装包构建、真包冒烟测试与 `SHA256SUMS.txt` 汇总上传。支持通过 `workflow_dispatch` 演练打包，以及使用 `v*-rc.*` GitHub Pre-release 验证全链路桌面端上传而不触发 npm `latest` 发布。认证与配置要求以 [npm Trusted Publishing 官方文档](https://docs.npmjs.com/trusted-publishers/)为准。不要为验证流程直接发布一个无人批准的 npm 正式版本。

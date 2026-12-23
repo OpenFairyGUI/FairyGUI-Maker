@@ -2,6 +2,7 @@ appId: ai.openfairygui.fairygui-maker
 productName: FairyGUI Maker
 copyright: Copyright © OpenFairyGUI Contributors
 directories:
+  buildResources: build
   output: release
 asar: true
 asarUnpack:
@@ -24,36 +25,28 @@ files:
   - "!node_modules/playwright-core/**"
   - "!node_modules/.cache/**"
 win:
+  icon: build/icon.ico
   target:
-    - target: portable
-      arch:
-        - x64
-    - target: nsis
-      arch:
-        - x64
+    - portable
+    - nsis
 portable:
-  artifactName: "${productName}-${version}-${arch}-portable.${ext}"
+  artifactName: "FairyGUI-Maker-${version}-win-${arch}-portable.${ext}"
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: "${productName}-${version}-${arch}-setup.${ext}"
+  artifactName: "FairyGUI-Maker-${version}-win-${arch}-setup.${ext}"
 mac:
+  icon: build/icon.icns
   category: public.app-category.developer-tools
+  artifactName: "FairyGUI-Maker-${version}-mac-${arch}.${ext}"
   hardenedRuntime: true
   gatekeeperAssess: false
+  notarize: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   target:
-    - target: dmg
-      arch:
-        - arm64
-        - x64
-    - target: zip
-      arch:
-        - arm64
-        - x64
-dmg:
-  artifactName: "${productName}-${version}-${arch}.${ext}"
+    - dmg
+    - zip
 publish:
   provider: github
   owner: OpenFairyGUI

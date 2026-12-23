@@ -1,31 +1,86 @@
 import { spawnSync } from "node:child_process"
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const stagingDir = path.join(root, ".desktop-staging")
 const args = process.argv.slice(2)
+
 const dirOnly = args.includes("--dir")
 const skipBuild = args.includes("--skip-build")
-const isMacTarget = args.includes("--mac")
-const notarizeEnabled = Boolean(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)
+const hasMacFlag = args.includes("--mac")
+const hasWinFlag = args.includes("--win")
+if (hasMacFlag && hasWinFlag) {
+  throw new Error("Cannot pass both --win and --mac in a single packaging invocation.")
+}
+const isMacTarget = hasMacFlag || (!hasWinFlag && process.platform === "darwin")
+const targetOs = isMacTarget ? "darwin" : "win32"
 
-function run(command, commandArgs, cwd = root) {
+function resolveTargetArch() {
+  const archFlagIndex = args.indexOf("--arch")
+  const explicitArch = archFlagIndex !== -1 ? args[archFlagIndex + 1] : undefined
+  const archEquals = args.find((arg) => arg.startsWith("--arch="))?.slice("--arch=".length)
+  const raw = explicitArch ?? archEquals ?? (args.includes("--arm64") ? "arm64" : args.includes("--x64") ? "x64" : undefined)
+  if (raw) {
+    if (raw !== "x64" && raw !== "arm64") {
+      throw new Error(`Unsupported target architecture "${raw}". Expected "x64" or "arm64".`)
+    }
+    return raw
+  }
+  if (isMacTarget) {
+    return process.arch === "arm64" ? "arm64" : "x64"
+  }
+  return "x64"
+}
+
+function resolvePublishMode() {
+  const idx = args.indexOf("--publish")
+  const explicit = idx !== -1 ? args[idx + 1] : args.find((arg) => arg.startsWith("--publish="))?.slice("--publish=".length)
+  return explicit || "never"
+}
+
+const targetArch = resolveTargetArch()
+const publishMode = resolvePublishMode()
+const macSigningEnabled = Boolean(process.env.CSC_LINK || process.env.CSC_NAME)
+const notarizeEnabled = macSigningEnabled && Boolean(
+  (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)
+  || (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
+)
+
+function run(command, commandArgs, cwd = root, extraEnv = {}) {
+  const env = { ...process.env, ...extraEnv }
   const result = process.platform === "win32"
     ? spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command, ...commandArgs], {
       cwd,
+      env,
       stdio: "inherit",
       shell: false,
     })
     : spawnSync(command, commandArgs, {
       cwd,
+      env,
       stdio: "inherit",
       shell: false,
     })
   if (result.status !== 0) {
     throw new Error(`Command failed (${result.status}): ${command} ${commandArgs.join(" ")}`)
   }
+}
+
+async function assertPathExists(filePath, hint) {
+  const ok = await access(filePath).then(() => true, () => false)
+  if (!ok) {
+    throw new Error(`Missing required packaging asset: ${filePath}${hint ? ` (${hint})` : ""}`)
+  }
+}
+
+// Verify required build resources exist before building.
+if (isMacTarget) {
+  await assertPathExists(path.join(root, "build", "icon.icns"), "Run `pnpm icons:desktop` to generate icons")
+  await assertPathExists(path.join(root, "build", "entitlements.mac.plist"), "Required for macOS packaging")
+} else {
+  await assertPathExists(path.join(root, "build", "icon.ico"), "Run `pnpm icons:desktop` to generate icons")
 }
 
 if (!skipBuild) {
@@ -41,7 +96,8 @@ if (!electronVersion) throw new Error("electron version missing in package.json 
 await rm(stagingDir, { recursive: true, force: true })
 await mkdir(stagingDir, { recursive: true })
 
-// Stage a clean flat production dependency tree without pnpm symlinks and without playwright-core.
+// Stage a clean flat production dependency tree scoped to the exact target OS + CPU architecture,
+// without pnpm symlinks and without playwright-core.
 const prodDeps = { ...(pkg.dependencies ?? {}) }
 delete prodDeps["playwright-core"]
 const stagedPackageJson = {
@@ -54,16 +110,76 @@ const stagedPackageJson = {
   type: "module",
   main: "dist-desktop/main.mjs",
   dependencies: prodDeps,
-  pnpm: pkg.pnpm,
+  pnpm: {
+    ...(pkg.pnpm ?? {}),
+    supportedArchitectures: {
+      os: [targetOs],
+      cpu: [targetArch],
+    },
+  },
 }
 
 await writeFile(path.join(stagingDir, "package.json"), `${JSON.stringify(stagedPackageJson, null, 2)}\n`, "utf-8")
 await writeFile(path.join(stagingDir, ".npmrc"), "node-linker=hoisted\nshamefully-hoist=true\n", "utf-8")
 
-run("pnpm", ["install", "--prod", "--no-frozen-lockfile", "--prefer-offline"], stagingDir)
+run(
+  "pnpm",
+  ["install", "--prod", "--no-frozen-lockfile", "--prefer-offline"],
+  stagingDir,
+  { npm_config_arch: targetArch },
+)
 
-for (const item of ["dist/web", "dist/server", "dist/design-plugins", "dist-desktop", "LICENSE", "THIRD_PARTY_NOTICES.md", "vendor-runtime.lock.json", ".agents/skills"]) {
+// Guard against silent wrong-arch packaging by verifying every required native addon matches target OS + CPU.
+const msvcSuffix = targetOs === "win32" ? "-msvc" : ""
+const expectedNativePackages = [
+  path.join("@img", `sharp-${targetOs}-${targetArch}`),
+  path.join("@resvg", `resvg-js-${targetOs}-${targetArch}${msvcSuffix}`),
+  path.join("@napi-rs", `canvas-${targetOs}-${targetArch}${msvcSuffix}`),
+]
+for (const nativePkg of expectedNativePackages) {
+  await assertPathExists(
+    path.join(stagingDir, "node_modules", nativePkg),
+    `Expected native prebuild for ${targetOs}-${targetArch} in staged node_modules`,
+  )
+}
+
+for (const item of [
+  "build",
+  "dist/web",
+  "dist/server",
+  "dist/design-plugins",
+  "dist-desktop",
+  "LICENSE",
+  "THIRD_PARTY_NOTICES.md",
+  "vendor-runtime.lock.json",
+  ".agents/skills",
+]) {
   await cp(path.join(root, item), path.join(stagingDir, item), { recursive: true })
+}
+
+const builderEnv = {}
+const platformArgs = isMacTarget
+  ? [
+      "--mac",
+      `--${targetArch}`,
+      ...(macSigningEnabled
+        ? [
+            "-c.mac.hardenedRuntime=true",
+            `-c.mac.notarize=${notarizeEnabled ? "true" : "false"}`,
+          ]
+        : [
+            // Explicitly ad-hoc sign when no Developer ID cert is present so Apple Silicon .app bundles
+            // and unpacked native .node addons keep a valid bundle signature and launch cleanly.
+            "-c.mac.identity=-",
+            "-c.mac.hardenedRuntime=false",
+            "-c.mac.notarize=false",
+          ]),
+    ]
+  : ["--win", `--${targetArch}`]
+
+if (isMacTarget && !macSigningEnabled) {
+  builderEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false"
+  console.log(`[package-desktop] macOS (${targetArch}): no CSC_LINK/CSC_NAME detected; using ad-hoc signing (identity="-", notarize=false).`)
 }
 
 const builderArgs = [
@@ -72,13 +188,13 @@ const builderArgs = [
   "--config",
   path.join(root, "electron-builder.yml"),
   `--projectDir=${stagingDir}`,
+  `--publish=${publishMode}`,
   `-c.electronVersion=${electronVersion}`,
+  `-c.directories.buildResources=${path.join(stagingDir, "build")}`,
   `-c.directories.output=${path.join(root, "release")}`,
-  ...(isMacTarget
-    ? ["--mac", ...(notarizeEnabled ? ["-c.mac.notarize=true"] : ["-c.mac.notarize=false"])]
-    : ["--win", "--x64"]),
+  ...platformArgs,
   ...(dirOnly ? ["--dir"] : []),
 ]
 
-run("pnpm", builderArgs, root)
-console.log(`\nDesktop package output ready under: ${path.join(root, "release")}`)
+run("pnpm", builderArgs, root, builderEnv)
+console.log(`\nDesktop package output (${targetOs}-${targetArch}) ready under: ${path.join(root, "release")}`)
