@@ -502,7 +502,8 @@ test('preserves supported layout, constraints, rich text, shadows, and instance 
   assert.ok(mixed?.kind === 'richText');
   assert.match(mixed.text, /\[color=#ff0000\]\[b\]B\[\/b\]\[\/color\]/);
   assert.equal(mixed.shadowColor, '#80000000');
-  assert.ok(mixed.relations.some((relation) => relation.type === RelationType.Right_Right));
+  assert.ok(mixed.relations.some((relation) => relation.type === RelationType.Width));
+  assert.ok(mixed.relations.some((relation) => relation.type === RelationType.Middle_Middle));
   assert.equal(mixed.group, group.id);
   const shadow = root.component.displayList.find((node) => node.name === 'Box shadow');
   assert.ok(shadow?.kind === 'graph');

@@ -21,6 +21,44 @@ For lists, bind all variable item properties on reuse, including selection and d
 
 These are design choices, not additional Maker APIs. Look up current capabilities and the installed operation/method schemas before editing. An upstream FairyGUI feature may lack a writable UAM representation or Viewer support. Report that specific gap and continue independent supported work; do not invent an operation, use `extras` to smuggle in a formal field, flatten requested editable behavior, or inject application scripts into the renderer.
 
+## UI craft checklist: pivots, button feedback, and Relations
+
+Apply these baseline craft rules whenever authoring or refining buttons, popups, HUD screens, or animations so generated UI feels production-ready in both Viewer and target game engines.
+
+### 1. Center pivot for scale and rotation (buttons, cards, popups, FX)
+
+- **Default pivot trap**: Every FairyGUI display object defaults to `pivot: { x: 0, y: 0 }` (top-left). Any scale or rotation change without a center pivot shrinks or rotates toward the top-left corner.
+- **Standard rule**: For every component or node that scales or rotates (press-scale buttons, hover-grow cards, bounce-in popups, pulsing badges, spinning icons), explicitly set `pivot: { x: 0.5, y: 0.5 }` and keep `pivotAsAnchor: false` by default. Keeping `pivotAsAnchor: false` preserves normal top-left `(x, y)` layout coordinates without shifting the object by half its width/height; only set `pivotAsAnchor: true` when intentionally positioning by center.
+- **Buttons (`extensionType: "Button"`)**: Prefer FairyGUI's native press effect `downEffect: 2` (scale, recommended `downEffectValue: 0.94`–`0.96` instead of the harsh `0.8` default) or `downEffect: 1` (darken), and also set the button component's `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false` so editor preview, Viewer, Player, and custom Transitions all share the exact center axis.
+- **Avoid half-scaled buttons**: Do not scale only a button's background image via `GearSize` while leaving its `icon`/`title` unscaled. If you animate internal children with `GearSize` or a `Transition`, set `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false` on every scaled child.
+- **Instance nodes**: Leave a placed button instance's `pivot` at `{ x: 0, y: 0 }, pivotAsAnchor: false` unless intentionally overriding the component's center pivot.
+
+### 2. Responsive layout with Relations
+
+- **Geometry first, Relations second**: Relations only track *changes* relative to initial geometry. Place and size every node accurately first, then attach `relations`; never expect `Center_Center` to move a `(0, 0)` node to the middle.
+- **UAM Relation shape**: `{ targetNodeId, type, usePercent }`, where `targetNodeId: ""` means the **parent component**, and a non-empty `targetNodeId` must be a **sibling node `id`** (never a display name or resource ID). Never create circular dependencies (`A → B → A`).
+- **Common `RelationType` integer codes**:
+  - Horizontal position: `Left_Left = 0`, `Left_Center = 1`, `Left_Right = 2`, `Center_Center = 3`, `Right_Left = 4`, `Right_Center = 5`, `Right_Right = 6`
+  - Vertical position: `Top_Top = 7`, `Top_Middle = 8`, `Top_Bottom = 9`, `Middle_Middle = 10`, `Bottom_Top = 11`, `Bottom_Middle = 12`, `Bottom_Bottom = 13`
+  - Size / stretch: `Width = 14`, `Height = 15`, `Size = 24` (both width and height)
+  - Edge extension: `LeftExt_Left = 16`, `LeftExt_Right = 17`, `RightExt_Left = 18`, `RightExt_Right = 19`, `TopExt_Top = 20`, `TopExt_Bottom = 21`, `BottomExt_Top = 22`, `BottomExt_Bottom = 23`
+- **Critical FairyGUI trap (unlike CSS / Figma)**: Putting `[Left_Left(0), Right_Right(6)]` on a child targeting its parent does **not** stretch width — `Left_Left` is a no-op and `Right_Right` translates `x` rightwards! Likewise `[Top_Top(7), Bottom_Bottom(13)]` translates `y` without stretching height. To stretch while preserving margins, use **`Width(14)`**, **`Height(15)`**, or **`Size(24)`** (or `RightExt_Right(19)` / `BottomExt_Bottom(23)`).
+- **`usePercent` rule**: Use `usePercent: false` for fixed-margin edge HUDs, dialog inner padding, and 9-slice skins. Use `usePercent: true` only when elements must redistribute proportionally across screen width/height (such as evenly spaced columns or bottom-bar icons).
+- **Default Relation patterns for game UI**:
+
+| UI element | Target (`targetNodeId`) | Recommended Relations (`usePercent: false` unless noted) |
+|---|---|---|
+| Full-screen modal dimmer / stretchable background | `""` (parent) | `Size(24)` (and `opaque: true` on modal dimmers to block click-through) |
+| Aspect-preserving lobby / scene key-art background | `""` (parent) | `Center_Center(3)` + `Middle_Middle(10)` (prevents squashing/stretching art) |
+| Top-right HUD (close, settings, mail) / Top-center bar | `""` (parent) | Top-right: `Right_Right(6)` + `Top_Top(7)`; Top-center: `Center_Center(3)` + `Top_Top(7)` |
+| Bottom-left / Bottom-center nav / Bottom-right primary CTA | `""` (parent) | BL: `Left_Left(0)` + `Bottom_Bottom(13)`; BC: `Center_Center(3)` + `Bottom_Bottom(13)`; BR: `Right_Right(6)` + `Bottom_Bottom(13)` |
+| Centered dialog / modal body | `""` (parent) | `Center_Center(3)` + `Middle_Middle(10)` |
+| Reusable button / card / dialog internals | `""` (parent) | 9-slice skin: `Size(24)`; button `title`: `Size(24)` (with center/middle align + inner margin) or `Center_Center(3)` + `Middle_Middle(10)`; close button: `Right_Right(6)` + `Top_Top(7)`; scrollable content/list: `Size(24)` |
+| Auto-sizing tag / pill / button driven by text width | Component's own `relations` → `title` node `id` | `Width(14)` or `RightExt_Right(19)` (never also bind `title` `Width` back to parent) |
+| Proportionally spaced bar / column slots | `""` (parent) | `Center_Center(3)` with `usePercent: true` |
+
+- **Proportional craft check**: Before reporting completion on a new screen or reusable template, verify button states and check at least one resized instance or longer-text variant so 9-slice frames, titles, close buttons, and center-pivot scaling stay aligned without clipping or drift.
+
 ## Apply and verify through Maker
 
 1. Identify the authorized component(s), existing reusable resources and dependencies using the [project inspection workflow](../SKILL.md#inspect-or-edit-a-project). Record a compact task-specific state/layout expectation before editing; use a table only when multiple states or variants need comparison. Do not add features or refactor unrelated components.
@@ -77,6 +115,10 @@ When a project already provides reusable `Common` components or sliced art, alwa
 | Lobby/scene background, key-art visual, event banner, gacha header | **Raster generation** (`transparent: false`): host native image generator + `import_image_assets`, or MCP `generate_image_asset` | Plain SVG gradients or `GGraph` rectangles as final lobby background |
 | Stylized treasure chest, currency, avatar, hero entry icons | **Raster generation** (`transparent: true`): request centered single subject on flat solid pure-white (`#FFFFFF`) background with no cast shadow or checkerboard, then import via `import_image_assets` (automatic flood-fill transparency + trim) or `generate_image_asset` | Crude geometric SVG paths pretending to be painted game icons |
 | Symmetrical dialog frames, button 3-state bases, cards, progress tracks, dividers, badges, minimal linear icons (close/back/settings) | **`generate_svg_asset`** (pixel-crisp edges, true alpha, automatic 9-slice detection for `panel`/`button`) | Raster diffusion for 9-slice frames that stretch unevenly |
+| Combat power, damage popups, timers, stylized numeric counters | **`build_bitmap_font`** (SVG glyphs, loose PNGs, or sprite sheet grid) or **`import_bitmap_font`** (BMFont `.fnt` + `.png`), then set `GTextField.font = uiUrl` | Hard-coding numeric images as non-editable `GImage` stacks |
+| Button sheen, glowing aura, sparkles, spinning coins, loop FX | **`build_movieclip_asset`** (multi-frame SVG) or **`import_movieclip_asset`** (`.jta` / sequence PNGs / sprite sheet) mounted on `GMovieClip` | Faking multi-frame FX with dozens of hidden `GImage` nodes |
+| Button click, tab switch, popup open, reward chime | **`generate_sfx_asset`** (zero-API preset WAV) or **`import_sound_assets`** (`.wav`/`.mp3`/`.ogg`) bound to `GButton.sound` / `Transition` sound items | Leaving demo buttons silent or referencing raw disk audio paths |
+| Artist-supplied Spine character illustrations or skeletal FX | **`import_spine_bundle`** (validates `.json`/`.skel` + `.atlas` + `.png`, returns real `animations[]` / `skins[]`), then mount on **`GLoader3D`** | Guessing animation names or copying `.json` without `requireIds` / `.atlas` / `.png` |
 
 ### Recommended pacing for a game Lobby / Home screen
 

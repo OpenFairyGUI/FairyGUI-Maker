@@ -691,10 +691,19 @@ function resize() {
 function layoutCurrent() {
   const current = runtime.current
   if (!current) return
-  current.setScale(runtime.zoom, runtime.zoom)
+  const width = Math.max(1, Number(current.width || 1))
+  const height = Math.max(1, Number(current.height || 1))
+  const scale = runtime.zoom
+  const pivotX = Number(current.pivotX || 0)
+  const pivotY = Number(current.pivotY || 0)
+  const anchorOffsetX = current.pivotAsAnchor ? pivotX * width : 0
+  const anchorOffsetY = current.pivotAsAnchor ? pivotY * height : 0
+  const desiredVisualX = Math.round((fgui.GRoot.inst.width - width * scale) / 2 + runtime.panX)
+  const desiredVisualY = Math.round((fgui.GRoot.inst.height - height * scale) / 2 + runtime.panY)
+  current.setScale(scale, scale)
   current.setXY(
-    Math.round((fgui.GRoot.inst.width - current.width * runtime.zoom) / 2 + runtime.panX),
-    Math.round((fgui.GRoot.inst.height - current.height * runtime.zoom) / 2 + runtime.panY),
+    Math.round(desiredVisualX + anchorOffsetX - pivotX * width * (1 - scale)),
+    Math.round(desiredVisualY + anchorOffsetY - pivotY * height * (1 - scale)),
   )
   pickOverlay?.refreshSelected()
 }

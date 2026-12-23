@@ -15,6 +15,7 @@ import { rendererDeliverySmoke, rendererLifecycleSmoke } from "./renderer-delive
 import { brokerStateSmoke } from "./broker-state-smoke"
 import { projectRevisionSmoke } from "./project-revision-smoke"
 import { gearDefaultSmoke } from "./gear-default-smoke"
+import { buttonPivotRelationsSmoke } from "./button-pivot-relations-smoke"
 import { saveGrantSmoke } from "./save-grant-smoke"
 import type { HeadlessBrowserChannel } from "../src/server/headless-browser"
 import { headlessSmoke } from "./headless-smoke"
@@ -370,6 +371,8 @@ try {
   const projectRevision = await evidence.step("project-revision", () => projectRevisionSmoke(context, host!.origin, evidence.directory))
   const gearDefaults = await evidence.step("gear-null-defaults", () => gearDefaultSmoke(context, host!.origin,
     (name, args) => callTool(host!.origin, sessionId, 90, name, args)))
+  const buttonPivotRelations = await evidence.step("button-pivot-relations", () => buttonPivotRelationsSmoke(context, host!.origin,
+    (name, args) => callTool(host!.origin, sessionId, 91, name, args)))
   await evidence.step("session-preview", () => sessionPreviewSmoke(context, host!, publishDir, evidence.directory))
   const publishPlayer = await evidence.step("publish-player", () => publishSmoke(context, host!, publishDir, evidence.directory))
   // A separate Host whose own browser renders; no page from this test context is involved.
@@ -394,7 +397,7 @@ try {
   // Golden changes are explicit and happen only after all functional/diagnostic checks pass.
   if (updateGoldens) for (const golden of goldens) await writeFile(golden.golden, golden.actual)
   await evidence.finish("passed", { environment, goldenUpdate: updateGoldens, workbenchRoutes }, [])
-  process.stdout.write(JSON.stringify({ browser: browserChannel, importSource: "fig", workbench: true, deterministicPlan: true, artifactUpload: true, artifactPersistence: true, mapping: true, visualEvidence: true, viewer: true, player: true, semanticFidelity, viewerState, playerState, viewerDelivery, playerDelivery, viewerLifecycle, playerLifecycle, runtimeBudgets, projectRevision, gearDefaults, publishPlayer, headlessRenderer, saveGrants, viewerIsolation, playerIsolation, runtimeNavigation, screenshots: 4 + semanticFidelity.goldens, artifactId: artifact.artifactId }) + "\n")
+  process.stdout.write(JSON.stringify({ browser: browserChannel, importSource: "fig", workbench: true, deterministicPlan: true, artifactUpload: true, artifactPersistence: true, mapping: true, visualEvidence: true, viewer: true, player: true, semanticFidelity, viewerState, playerState, viewerDelivery, playerDelivery, viewerLifecycle, playerLifecycle, runtimeBudgets, projectRevision, gearDefaults, buttonPivotRelations, publishPlayer, headlessRenderer, saveGrants, viewerIsolation, playerIsolation, runtimeNavigation, screenshots: 4 + semanticFidelity.goldens, artifactId: artifact.artifactId }) + "\n")
 } catch (error) {
   await evidence.finish("failed", { environment }, browser?.contexts().flatMap((context) => context.pages()) ?? [], error)
   throw error
