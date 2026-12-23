@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { access, mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, shell } from "electron"
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, safeStorage, screen, shell } from "electron"
 
 import {
   getAgentProviderPreset,
@@ -52,6 +52,7 @@ import {
 } from "./mcp-installer"
 import { DesktopSecretStore } from "./secret-store"
 import { checkForDesktopUpdates, resolveDesktopAppVersion } from "./updater"
+import { canSendToWebContents, safeSendToIpcTarget, safeSendToWindow } from "./webcontents-safe"
 import { loadWindowState, saveWindowState, type PersistedWindowState } from "./window-state"
 
 const PREFERRED_PORT = Number(process.env.FAIRYGUI_MAKER_PORT ?? 3847)
@@ -151,21 +152,22 @@ async function persistThemePreference(dataDir: string | null, theme: DesktopThem
 }
 
 async function dispatchUndoOrRedoToWindow(win: BrowserWindow | null, action: DesktopMenuAction): Promise<void> {
-  if (!win || win.isDestroyed()) return
+  if (!win || win.isDestroyed() || !canSendToWebContents(win.webContents)) return
   try {
     const isTyping = await win.webContents.executeJavaScript(
       `(() => { const el = document.activeElement; return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)); })()`,
       true,
     )
+    if (win.isDestroyed() || !canSendToWebContents(win.webContents)) return
     if (isTyping) {
       if (action === "undo") win.webContents.undo()
       else win.webContents.redo()
       return
     }
   } catch {
-    // Fall through to studio edit action.
+    // Fall through to studio edit action when the render frame is still usable.
   }
-  win.webContents.send("maker:menu-action", action)
+  safeSendToWindow(win, "maker:menu-action", action)
 }
 
 function configureApplicationMenu() {
@@ -294,9 +296,10 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
     }, 250)
   }
 
+  let windowClosing = false
   const emitWindowState = () => {
-    if (win.isDestroyed() || win.webContents.isDestroyed()) return
-    win.webContents.send("maker:window-state", readWindowState(win))
+    if (windowClosing) return
+    safeSendToWindow(win, "maker:window-state", readWindowState(win))
   }
   win.on("maximize", emitWindowState)
   win.on("unmaximize", emitWindowState)
@@ -305,6 +308,12 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
   win.on("focus", emitWindowState)
   win.on("blur", emitWindowState)
   win.webContents.on("did-finish-load", emitWindowState)
+  win.webContents.on("will-prevent-unload", () => {
+    windowClosing = false
+  })
+  win.webContents.once("destroyed", () => {
+    windowClosing = true
+  })
 
   if (!SMOKE_MODE && windowStatePath) {
     win.on("resize", schedulePersistWindowState)
@@ -364,7 +373,7 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
       items.push({ type: "separator" })
       items.push({ label: "全选", role: "selectAll", enabled: params.editFlags.canSelectAll })
     }
-    if (items.length > 0) {
+    if (items.length > 0 && !win.isDestroyed()) {
       Menu.buildFromTemplate(items).popup({ window: win })
     }
   })
@@ -377,13 +386,19 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
       saveBoundsTimer = null
     }
     persistCurrentWindowState()
-    if (SMOKE_MODE || allowWindowClose) return
+    if (SMOKE_MODE || allowWindowClose) {
+      windowClosing = true
+      return
+    }
     const host = activeHost
     const guardSessionId = windowGuardState.sessionId
     const snapshot = host && guardSessionId ? host.desktop.getSessionGuardSnapshot(guardSessionId) : null
     const hasUnsaved = Boolean(snapshot?.dirty)
     const isAiStreaming = windowGuardState.isAiStreaming
-    if (!hasUnsaved && !isAiStreaming) return
+    if (!hasUnsaved && !isAiStreaming) {
+      windowClosing = true
+      return
+    }
 
     event.preventDefault()
     if (confirmingClose) return
@@ -410,7 +425,7 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
                 expectedRevision: snapshot.revision,
               })
               allowWindowClose = true
-              win.close()
+              if (!win.isDestroyed()) win.close()
             } catch (error) {
               dialog.showErrorBox(
                 "保存失败，已取消退出",
@@ -421,7 +436,7 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
           }
           if (response === 1) {
             allowWindowClose = true
-            win.close()
+            if (!win.isDestroyed()) win.close()
           }
           return
         }
@@ -438,7 +453,7 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
         })
         if (response === 0) {
           allowWindowClose = true
-          win.close()
+          if (!win.isDestroyed()) win.close()
         }
       } finally {
         confirmingClose = false
@@ -451,6 +466,11 @@ async function createMainWindow(origin: string, token: string, dataDir?: string)
     win.show()
   }
   win.on("closed", () => {
+    windowClosing = true
+    if (saveBoundsTimer) {
+      clearTimeout(saveBoundsTimer)
+      saveBoundsTimer = null
+    }
     if (mainWindow === win) {
       mainWindow = null
       windowGuardState = { sessionId: null, projectName: null, isAiStreaming: false }
@@ -608,13 +628,16 @@ function registerIpc(
 
   ipcMain.handle("maker:save-visual-baseline", (_event, input: DesktopSaveVisualBaselineInput) => {
     const win = getWindow()
+    const userAgent = win && !win.isDestroyed() && !win.webContents.isDestroyed()
+      ? win.webContents.getUserAgent()
+      : null
     return saveBaselineFromPng(host.visualBaselines, {
       suite: input.suite,
       key: input.key,
       png: Buffer.from(input.pngBytes),
       mode: input.mode,
       view: input.view,
-      userAgent: win?.webContents.getUserAgent() ?? null,
+      userAgent,
       source: input.source,
       replace: input.replace,
       reason: input.reason ?? null,
@@ -623,13 +646,16 @@ function registerIpc(
 
   ipcMain.handle("maker:compare-visual-baseline", (_event, input: DesktopCompareVisualBaselineInput) => {
     const win = getWindow()
+    const userAgent = win && !win.isDestroyed() && !win.webContents.isDestroyed()
+      ? win.webContents.getUserAgent()
+      : null
     return compareBaselineWithPng(host.visualBaselines, {
       suite: input.suite,
       key: input.key,
       png: Buffer.from(input.pngBytes),
       mode: input.mode,
       view: input.view,
-      userAgent: win?.webContents.getUserAgent() ?? null,
+      userAgent,
       tolerance: input.tolerance,
     })
   })
@@ -711,7 +737,7 @@ function registerIpc(
   ipcMain.handle("maker:set-secret", (_event, input: { key: string; value: string }) => secretStore.set(input.key, input.value))
   ipcMain.handle("maker:delete-secret", (_event, key: string) => secretStore.delete(key))
   ipcMain.handle("maker:test-agent-connection", async (_event, input: DesktopTestAgentConnectionInput) => {
-    const storedKey = secretStore.get(`byok.${input.provider}.apiKey`) ?? ""
+    const storedKey = (await secretStore.get(`byok.${input.provider}.apiKey`)) ?? ""
     const apiKey = input.apiKeyOverride?.trim() || storedKey
     return await host.desktop.agent.testConnection({
       provider: input.provider,
@@ -722,7 +748,7 @@ function registerIpc(
     })
   })
   ipcMain.handle("maker:list-provider-models", async (_event, input: DesktopListProviderModelsInput) => {
-    const storedKey = secretStore.get(`byok.${input.provider}.apiKey`) ?? ""
+    const storedKey = (await secretStore.get(`byok.${input.provider}.apiKey`)) ?? ""
     const apiKey = input.apiKeyOverride?.trim() || storedKey
     return await host.desktop.agent.listProviderModels({
       provider: input.provider,
@@ -731,11 +757,11 @@ function registerIpc(
     })
   })
 
-  const resolveImageGenRuntimeConfig = (
+  const resolveImageGenRuntimeConfig = async (
     clientConfig: DesktopImageGenClientConfig | null | undefined,
     fallbackChatProvider?: AgentProviderId,
     apiKeyOverride?: string,
-  ): ImageGenRuntimeConfig | null => {
+  ): Promise<ImageGenRuntimeConfig | null> => {
     if (!clientConfig?.enabled) return null
     const preset = getImageGenProviderPreset(clientConfig.provider)
     let resolvedKey = apiKeyOverride?.trim() || ""
@@ -744,11 +770,11 @@ function registerIpc(
         ?? fallbackChatProvider
         ?? preset.linkedChatProviders[0]
       if (chatProvider) {
-        resolvedKey = secretStore.get(`byok.${chatProvider}.apiKey`) ?? ""
+        resolvedKey = (await secretStore.get(`byok.${chatProvider}.apiKey`)) ?? ""
       }
     }
     if (!resolvedKey) {
-      resolvedKey = secretStore.get(`imageGen.${clientConfig.provider}.apiKey`) ?? ""
+      resolvedKey = (await secretStore.get(`imageGen.${clientConfig.provider}.apiKey`)) ?? ""
     }
     return {
       enabled: true,
@@ -761,7 +787,7 @@ function registerIpc(
   }
 
   ipcMain.handle("maker:test-image-gen-connection", async (_event, input: DesktopTestImageGenConnectionInput) => {
-    const runtimeCfg = resolveImageGenRuntimeConfig(
+    const runtimeCfg = await resolveImageGenRuntimeConfig(
       {
         enabled: true,
         provider: input.provider,
@@ -778,8 +804,8 @@ function registerIpc(
     }
     return await host.desktop.testImageGenConnection(runtimeCfg)
   })
-  ipcMain.handle("maker:sync-image-gen-config", (_event, config: DesktopImageGenClientConfig | null) => {
-    const runtimeCfg = resolveImageGenRuntimeConfig(config, config?.reuseFromChatProvider)
+  ipcMain.handle("maker:sync-image-gen-config", async (_event, config: DesktopImageGenClientConfig | null) => {
+    const runtimeCfg = await resolveImageGenRuntimeConfig(config, config?.reuseFromChatProvider)
     return host.desktop.setHostImageGenConfig(runtimeCfg)
   })
   ipcMain.handle("maker:chat-resolve-asset-approval", (_event, input: { approvalRequestId: string; decision: AgentAssetApprovalDecision }) =>
@@ -792,7 +818,7 @@ function registerIpc(
     host.desktop.findGeneratedAssetByResource(input.packageId, input.resourceId),
   )
   ipcMain.handle("maker:regenerate-generated-resource", async (_event, input: DesktopRegenerateResourceInput) => {
-    const runtimeCfg = resolveImageGenRuntimeConfig(input.imageGen, input.imageGen.reuseFromChatProvider)
+    const runtimeCfg = await resolveImageGenRuntimeConfig(input.imageGen, input.imageGen.reuseFromChatProvider)
     if (!runtimeCfg) {
       return {
         ok: false as const,
@@ -829,17 +855,67 @@ function registerIpc(
     host.desktop.agent.resolveApproval(input.approvalRequestId, input.decision),
   )
   ipcMain.handle("maker:chat-send-turn", async (event, input: DesktopSendChatTurnInput) => {
+    const sender = event.sender
+    const senderFrame = event.senderFrame
+    let activeThreadId = input.threadId
+    let senderGone = false
+    const abortActiveTurn = () => {
+      senderGone = true
+      if (!activeThreadId) return
+      host.desktop.agent.abortTurn(activeThreadId)
+      host.desktop.abortAllExternalCliTurns(activeThreadId)
+    }
+    sender.once("destroyed", abortActiveTurn)
+    sender.once("render-process-gone", abortActiveTurn)
+
     const emit = (streamEvent: Parameters<Parameters<typeof host.desktop.agent.runTurn>[1]>[0]) => {
-      if (!event.sender.isDestroyed()) {
-        event.sender.send("maker:agent-event", streamEvent)
+      if (streamEvent.threadId) activeThreadId = streamEvent.threadId
+      if (senderGone) {
+        abortActiveTurn()
+        return
       }
+      safeSendToIpcTarget(sender, senderFrame, "maker:agent-event", streamEvent)
     }
 
-    if (isExternalCliEngineId(input.engine)) {
-      const syncedImageGen = resolveImageGenRuntimeConfig(input.imageGen, input.provider)
-      host.desktop.setHostImageGenConfig(syncedImageGen)
-      return await host.desktop.runExternalCliTurn(
-        input.engine,
+    try {
+      if (isExternalCliEngineId(input.engine)) {
+        const syncedImageGen = await resolveImageGenRuntimeConfig(input.imageGen, input.provider)
+        host.desktop.setHostImageGenConfig(syncedImageGen)
+        return await host.desktop.runExternalCliTurn(
+          input.engine,
+          {
+            threadId: input.threadId,
+            projectPath: input.projectPath,
+            projectId: input.projectId,
+            sessionId: input.sessionId,
+            revision: input.revision,
+            packages: input.packages,
+            prompt: input.prompt,
+            contextRef: input.contextRef,
+            handoffRef: input.handoffRef,
+            attachments: input.attachments,
+            cliExecutable: input.cliExecutable,
+            cliModel: input.cliModel,
+            modelConfig: {
+              provider: input.provider,
+              model: input.model,
+              apiKey: "",
+              baseUrl: input.baseUrl,
+              visionEnabled: input.visionEnabled,
+            },
+            imageGenConfig: syncedImageGen ? { ...syncedImageGen, apiKey: "" } : null,
+          },
+          emit,
+        )
+      }
+
+      const preset = getAgentProviderPreset(input.provider)
+      const apiKey = (await secretStore.get(`byok.${input.provider}.apiKey`)) ?? ""
+      if (preset.requiresApiKey && !apiKey) {
+        throw new Error(`尚未配置 ${preset.name} 的 API Key，请先点击右上角「模型设置」填入密钥。`)
+      }
+      const imageGenConfig = await resolveImageGenRuntimeConfig(input.imageGen, input.provider)
+      return await host.desktop.agent.runTurn(
         {
           threadId: input.threadId,
           projectPath: input.projectPath,
@@ -851,51 +927,24 @@ function registerIpc(
           contextRef: input.contextRef,
           handoffRef: input.handoffRef,
           attachments: input.attachments,
-          cliExecutable: input.cliExecutable,
-          cliModel: input.cliModel,
           modelConfig: {
             provider: input.provider,
             model: input.model,
-            apiKey: "",
+            apiKey,
             baseUrl: input.baseUrl,
             visionEnabled: input.visionEnabled,
           },
-          imageGenConfig: syncedImageGen ? { ...syncedImageGen, apiKey: "" } : null,
+          imageGenConfig,
+          assetInsertMode: input.assetInsertMode,
         },
         emit,
       )
+    } finally {
+      if (!sender.isDestroyed()) {
+        sender.removeListener("destroyed", abortActiveTurn)
+        sender.removeListener("render-process-gone", abortActiveTurn)
+      }
     }
-
-    const preset = getAgentProviderPreset(input.provider)
-    const apiKey = secretStore.get(`byok.${input.provider}.apiKey`) ?? ""
-    if (preset.requiresApiKey && !apiKey) {
-      throw new Error(`尚未配置 ${preset.name} 的 API Key，请先点击右上角「模型设置」填入密钥。`)
-    }
-    const imageGenConfig = resolveImageGenRuntimeConfig(input.imageGen, input.provider)
-    return await host.desktop.agent.runTurn(
-      {
-        threadId: input.threadId,
-        projectPath: input.projectPath,
-        projectId: input.projectId,
-        sessionId: input.sessionId,
-        revision: input.revision,
-        packages: input.packages,
-        prompt: input.prompt,
-        contextRef: input.contextRef,
-        handoffRef: input.handoffRef,
-        attachments: input.attachments,
-        modelConfig: {
-          provider: input.provider,
-          model: input.model,
-          apiKey,
-          baseUrl: input.baseUrl,
-          visionEnabled: input.visionEnabled,
-        },
-        imageGenConfig,
-        assetInsertMode: input.assetInsertMode,
-      },
-      emit,
-    )
   })
 
   ipcMain.handle("maker:inspect-node", (_event, input) => host.desktop.inspectNode(input))
@@ -934,7 +983,11 @@ function registerIpc(
   })
   ipcMain.handle("maker:window-close", (event) => {
     const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
-    if (win && !win.isDestroyed()) win.close()
+    if (win && !win.isDestroyed()) {
+      setImmediate(() => {
+        if (!win.isDestroyed()) win.close()
+      })
+    }
   })
 
   ipcMain.handle("maker:get-app-version", () => getDesktopAppVersion())
@@ -1064,14 +1117,14 @@ async function bootstrap() {
 
   const dataDir = path.resolve(process.env.FAIRYGUI_MAKER_DATA_DIR ?? path.join(app.getPath("userData"), "maker-data"))
   const webDist = await resolveWebDist()
-  const secretStore = new DesktopSecretStore(dataDir)
+  const secretStore = new DesktopSecretStore(dataDir, safeStorage)
   await secretStore.init()
 
   let desktopMcpToken = process.env.FAIRYGUI_MAKER_TOKEN
   let tokenPersistent = Boolean(desktopMcpToken)
   if (!desktopMcpToken && !SMOKE_MODE) {
     try {
-      const savedToken = secretStore.get("host.mcpToken")
+      const savedToken = await secretStore.get("host.mcpToken")
       if (savedToken && savedToken.length >= 24 && savedToken !== process.env.FAIRYGUI_MAKER_APPROVAL_TOKEN) {
         desktopMcpToken = savedToken
         tokenPersistent = true
@@ -1116,12 +1169,12 @@ async function bootstrap() {
       )
       return res.ok ? { ok: true, message: res.message } : { ok: false, error: res.error }
     },
-    resolveDesignPluginSecrets: (keys) => {
+    resolveDesignPluginSecrets: async (keys) => {
       const resolved: Record<string, string> = {}
       for (const key of keys) {
         if (!key.startsWith("plugin.")) continue
         try {
-          const val = secretStore.get(key)
+          const val = await secretStore.get(key)
           if (val) resolved[key] = val
         } catch {
           // Ignore unavailable OS credential storage.

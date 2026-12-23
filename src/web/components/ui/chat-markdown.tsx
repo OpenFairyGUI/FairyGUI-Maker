@@ -171,9 +171,9 @@ const INLINE_PATTERN =
 export function parseInlineTokens(text: string): MarkdownInlineToken[] {
   const tokens: MarkdownInlineToken[] = []
   let lastIndex = 0
-  INLINE_PATTERN.lastIndex = 0
+  const pattern = new RegExp(INLINE_PATTERN.source, "g")
 
-  for (let match = INLINE_PATTERN.exec(text); match !== null; match = INLINE_PATTERN.exec(text)) {
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
     const start = match.index
     if (start > lastIndex) {
       tokens.push({ type: "text", value: text.slice(lastIndex, start) })
@@ -201,7 +201,7 @@ export function parseInlineTokens(text: string): MarkdownInlineToken[] {
       tokens.push({ type: "fui-url", value: match[11] })
     }
 
-    lastIndex = INLINE_PATTERN.lastIndex
+    lastIndex = pattern.lastIndex
   }
 
   if (lastIndex < text.length) {
