@@ -57,6 +57,16 @@ export type RegisteredProject = {
   updatedAt: string
 }
 
+export type HostHttpRequestMeta = {
+  method: string
+  url: string
+  secFetchDest?: string
+  secFetchSite?: string
+  origin?: string
+  hasCookie: boolean
+  hasAuthorization: boolean
+}
+
 export type StartMakerHostOptions = {
   port?: number
   token?: string
@@ -84,4 +94,6 @@ export type StartMakerHostOptions = {
     launchBrowser?: () => Promise<HeadlessBrowserInstance>
     now?: () => number
   }
+  /** Optional read-only hook for tests to inspect raw incoming HTTP wire metadata without exposing secret values. */
+  onHttpRequest?: (info: HostHttpRequestMeta) => void
 }
