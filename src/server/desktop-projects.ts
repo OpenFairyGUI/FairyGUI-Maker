@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto"
 import { access, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
+  discardBackendSessionCheckpoint,
   materializeSessionDocument,
+  restoreBackendSessionCheckpoint,
   revertBackendSession,
   type BackendRuntime,
 } from "@openfairygui/backend/node"
@@ -36,7 +38,7 @@ import {
   readConfigTextWithLegacyFallback,
   writeConfigFileAtomic,
 } from "./maker-paths"
-import type { DesktopCheckpointService } from "./desktop-checkpoints"
+import type { DesktopCheckpointService, RollbackRestoredMode } from "./desktop-checkpoints"
 import type { GameExportProfile, GameExportResult, GameExportService, GameExportTarget } from "./export-game"
 import type { RegisteredProject } from "./host-types"
 import { createHostProjectSnapshot } from "./project-snapshot"
@@ -1312,7 +1314,7 @@ export class DesktopProjectService {
     projectPath: string
     checkpointId: string
   }): Promise<
-    | { ok: true; summary: DesktopProjectSummary; replayedCount: number; threadId: string; turnMessageId: string }
+    | { ok: true; summary: DesktopProjectSummary; replayedCount: number; restoredMode: RollbackRestoredMode; threadId: string; turnMessageId: string }
     | { ok: false; error: string }
   > {
     if (!this.deps.checkpoints) return { ok: false, error: "当前宿主未启用单轮检查点服务。" }
@@ -1325,6 +1327,37 @@ export class DesktopProjectService {
       checkpointId: input.checkpointId,
       currentSessionId: input.sessionId,
       runtime: this.deps.runtime,
+      restoreNativeCheckpoint: backendRuntime
+        ? async ({ checkpointId: backendCheckpointId, expectedRevision }) => {
+          const restored = await restoreBackendSessionCheckpoint(backendRuntime, {
+            sessionId: input.sessionId,
+            checkpointId: backendCheckpointId,
+            expectedRevision,
+          })
+          if (!restored.ok) {
+            return {
+              ok: false as const,
+              notFound: restored.error.code === "checkpoint_not_found",
+              error: restored.error.message,
+            }
+          }
+          return {
+            ok: true as const,
+            sessionId: restored.data.sessionId,
+            revision: restored.data.revision,
+            lastSavedRevision: restored.data.lastSavedRevision,
+            dirty: restored.data.dirty,
+          }
+        }
+        : undefined,
+      discardNativeCheckpoint: backendRuntime
+        ? async (backendCheckpointId) => {
+          await discardBackendSessionCheckpoint(backendRuntime, {
+            sessionId: input.sessionId,
+            checkpointId: backendCheckpointId,
+          })
+        }
+        : undefined,
       revertInPlace: backendRuntime
         ? async (expectedRevision) => {
           const reverted = await revertBackendSession(backendRuntime, {
@@ -1379,6 +1412,7 @@ export class DesktopProjectService {
       ok: true,
       summary: this.computeSummary(preview.project, result.newSessionId),
       replayedCount: result.replayedCount,
+      restoredMode: result.restoredMode,
       threadId: result.meta.threadId,
       turnMessageId: result.meta.turnMessageId,
     }

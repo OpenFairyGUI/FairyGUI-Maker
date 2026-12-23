@@ -4,6 +4,14 @@ import type { PlayerRenderSource } from "./artifact-protocol"
 export const VIEWER_PROTOCOL_VERSION = 7
 export const MAX_RENDERER_INTERACTION_BYTES = 64 * 1024
 
+// Shared between Maker Host (`sessionReadLimits`) and browser Viewer session preview reads
+// so large multi-package models and >1 MiB textures/atlases/audio stay aligned end to end.
+// MCP wire tool calls remain independently bounded by `@openfairygui/mcp`.
+export const MAKER_SESSION_READ_LIMITS = {
+  modelMaxBytes: 32 * 1024 * 1024,
+  resourceMaxBytes: 32 * 1024 * 1024,
+} as const
+
 export type ViewerComponent = {
   id: string
   name: string

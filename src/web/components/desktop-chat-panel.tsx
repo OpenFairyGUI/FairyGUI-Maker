@@ -534,7 +534,11 @@ export function DesktopChatPanel({
       onSummaryChange?.(res.summary)
       if (res.thread) setActiveThread(res.thread)
       await refreshThreads()
-      setChatNotice(`已撤回该轮修改并还原草稿（回放 ${res.replayedCount} 次前置事务，当前 rev ${res.summary.session.revision}）。`)
+      setChatNotice(
+        res.restoredMode === "native-checkpoint"
+          ? `已撤回该轮修改并瞬时还原草稿（当前 rev ${res.summary.session.revision}）。`
+          : `已撤回该轮修改并还原草稿（回放 ${res.replayedCount} 次前置事务，当前 rev ${res.summary.session.revision}）。`,
+      )
     } catch (error) {
       setChatError(error instanceof Error ? error.message : String(error))
     } finally {

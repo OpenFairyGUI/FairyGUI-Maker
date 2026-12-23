@@ -11,7 +11,8 @@ import { createOpenFairyGuiMcpServer } from "@openfairygui/mcp"
 import { Resvg } from "@resvg/resvg-js"
 import { Document, liftDocumentToUamProject } from "@openfairygui/core"
 import { startMakerHost } from "../src/server/index"
-import { VIEWER_PROTOCOL_VERSION } from "../src/viewer-protocol"
+import { MAKER_SESSION_READ_LIMITS, VIEWER_PROTOCOL_VERSION } from "../src/viewer-protocol"
+import { readViewerProject } from "../src/web/lib/viewer"
 
 test("published factory exposes instructions, late Host tools, documentation and prompts", async () => {
   const server = createOpenFairyGuiMcpServer({ runtime: new BackendRuntime(), instructions: "Published Host guidance" })
@@ -144,6 +145,77 @@ test("public session preview reads unsaved UAM and bytes at one revision and exp
     assert.notEqual(reopened.project.sourceRevision, first.project.sourceRevision)
   } finally {
     await backend("close_session", { sessionId: "test-session" }).catch(() => undefined)
+    await transport.terminateSession().catch(() => undefined)
+    await client.close()
+    await host.close()
+  }
+})
+
+test("session preview aligns browser Viewer and Host resource budgets above 1 MiB (32 MiB)", async (t) => {
+  assert.equal(MAKER_SESSION_READ_LIMITS.modelMaxBytes, 32 * 1024 * 1024)
+  assert.equal(MAKER_SESSION_READ_LIMITS.resourceMaxBytes, 32 * 1024 * 1024)
+
+  const root = await mkdtemp(path.join(tmpdir(), "maker-session-large-asset-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const document = new Document()
+  document.getRoot().setProjectId("large-asset-preview")
+  const mainPkg = document.createPackage("Main").setId("MAIN0001")
+  const misc = document.createMiscResource("LargeAtlas").setId("MISC0001").setFile("large.bin")
+  mainPkg.addResource(misc)
+  mainPkg.addResource(document.createComponent("Root").setId("ROOT0001").setSize(100, 100))
+
+  // 1.5 MiB payload: strictly exceeds upstream default 1 MiB resourceBytes, within Maker's 32 MiB shared budget.
+  const largePayload = new Uint8Array(1_572_864)
+  for (let i = 0; i < largePayload.length; i += 4096) largePayload[i] = (i >> 12) & 0xff
+  const project = liftDocumentToUamProject(document)
+  Object.assign(project.packages[0].resources[0], { sourceBytes: largePayload })
+
+  const host = await startMakerHost({ port: 0, dataDir: root })
+  const headers = { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" }
+  const client = new Client({ name: "large-asset-preview-test", version: "1" })
+  const transport = new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), { requestInit: { headers } })
+  const originalFetch = globalThis.fetch
+  try {
+    await client.connect(transport)
+    const opened = await client.callTool({
+      name: "openfairygui_backend_open_project_session",
+      arguments: {
+        sessionId: "large-asset-session",
+        project: {
+          ...project,
+          packages: project.packages.map((pkg) => ({
+            ...pkg,
+            resources: pkg.resources.map((res) => (
+              res.kind === "misc" ? { ...res, sourceBytes: Buffer.from(largePayload).toString("base64") } : res
+            )),
+          })),
+        },
+      },
+    })
+    assert.equal((opened.structuredContent as { backendResult: { ok: boolean } }).backendResult.ok, true)
+
+    const preview = await client.callTool({
+      name: "open_session_preview",
+      arguments: { sessionId: "large-asset-session", expectedRevision: 0 },
+    })
+    const previewBody = preview.structuredContent as { ok: boolean; project: Parameters<typeof readViewerProject>[0] }
+    assert.equal(previewBody.ok, true)
+
+    globalThis.fetch = (input, init) => {
+      const url = typeof input === "string" ? (input.startsWith("/") ? `${host.origin}${input}` : input) : input
+      const mergedHeaders = new Headers(init?.headers)
+      mergedHeaders.set("Authorization", `Bearer ${host.token}`)
+      return originalFetch(url, { ...init, headers: mergedHeaders })
+    }
+    const bundle = await readViewerProject(previewBody.project)
+    assert.ok(bundle.readAssetBytes)
+    const fetched = await bundle.readAssetBytes("MAIN0001", "MISC0001", new AbortController().signal)
+    assert.equal(fetched.byteLength, largePayload.byteLength)
+    assert.equal(fetched[0], largePayload[0])
+    assert.equal(fetched[4096], largePayload[4096])
+  } finally {
+    globalThis.fetch = originalFetch
+    await client.callTool({ name: "openfairygui_backend_close_session", arguments: { sessionId: "large-asset-session" } }).catch(() => undefined)
     await transport.terminateSession().catch(() => undefined)
     await client.close()
     await host.close()

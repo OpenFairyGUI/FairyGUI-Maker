@@ -277,7 +277,15 @@ export type DesktopListProviderModelsInput = {
 }
 
 export type DesktopRollbackTurnResult =
-  | { ok: true; summary: DesktopProjectSummary; replayedCount: number; threadId: string; turnMessageId: string; thread: ChatThread | null }
+  | {
+    ok: true
+    summary: DesktopProjectSummary
+    replayedCount: number
+    restoredMode?: "native-checkpoint" | "journal-replay"
+    threadId: string
+    turnMessageId: string
+    thread: ChatThread | null
+  }
   | { ok: false; error: string }
 
 export type DesktopSaveVisualBaselineInput = {
