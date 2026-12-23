@@ -57,6 +57,7 @@ import { loadWindowState, saveWindowState, type PersistedWindowState } from "./w
 
 const PREFERRED_PORT = Number(process.env.FAIRYGUI_MAKER_PORT ?? 3847)
 const SMOKE_MODE = process.env.FAIRYGUI_MAKER_DESKTOP_SMOKE === "1" || process.argv.includes("--desktop-smoke")
+const SMOKE_SKIP_WEBGL = process.env.FAIRYGUI_MAKER_DESKTOP_SMOKE_SKIP_WEBGL === "1" || process.argv.includes("--skip-webgl")
 const SMOKE_PROJECT_ARG = (() => {
   const index = process.argv.indexOf("--smoke-project")
   if (index !== -1 && process.argv[index + 1]) return process.argv[index + 1]!
@@ -1035,11 +1036,17 @@ function registerIpc(
 async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>, win: BrowserWindow) {
   const { default: sharp } = await import("sharp")
   const { Resvg } = await import("@resvg/resvg-js")
+  const { createCanvas } = await import("@napi-rs/canvas")
 
   const png = await sharp({
     create: { width: 16, height: 16, channels: 4, background: { r: 64, g: 128, b: 255, alpha: 1 } },
   }).png().toBuffer()
   const svgPng = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#22c55e"/></svg>').render().asPng()
+  const skiaCanvas = createCanvas(16, 16)
+  const skiaCtx = skiaCanvas.getContext("2d")
+  skiaCtx.fillStyle = "#38bdf8"
+  skiaCtx.fillRect(0, 0, 16, 16)
+  const canvasPng = skiaCanvas.toBuffer("image/png")
   const bridgeCheck = await win.webContents.executeJavaScript("Boolean(window.makerDesktop && window.makerDesktop.isDesktop === true)")
   const appVersion = await win.webContents.executeJavaScript("window.makerDesktop.getAppVersion()") as string
   const windowStateCheck = await win.webContents.executeJavaScript(
@@ -1066,39 +1073,47 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
       await mcpClient.connect(new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), {
         requestInit: { headers: { Authorization: `Bearer ${host.token}` } },
       }))
-      const listed = (await mcpClient.callTool({
-        name: "list_viewer_components",
-        arguments: { projectId: opened.project.projectId },
-      })).structuredContent as { projects?: Array<{ packages?: Array<{ packageId: string; components: Array<{ id: string }> }>; headlessError?: string }>; headlessError?: string }
-      const pkg = listed.projects?.[0]?.packages?.find((candidate) => candidate.components.length > 0)
-      if (!pkg) throw new Error(`Smoke project has no renderable components (${JSON.stringify(listed)})`)
-      const rendered = await mcpClient.callTool({
-        name: "render_component_preview",
-        arguments: {
+      const outline = await mcpClient.callTool({
+        name: "openfairygui_backend_get_project_outline",
+        arguments: { sessionId: opened.session.sessionId },
+      })
+      if (outline.isError) throw new Error(`get_project_outline failed: ${JSON.stringify(outline.content)}`)
+
+      if (!SMOKE_SKIP_WEBGL) {
+        const listed = (await mcpClient.callTool({
+          name: "list_viewer_components",
+          arguments: { projectId: opened.project.projectId },
+        })).structuredContent as { projects?: Array<{ packages?: Array<{ packageId: string; components: Array<{ id: string }> }>; headlessError?: string }>; headlessError?: string }
+        const pkg = listed.projects?.[0]?.packages?.find((candidate) => candidate.components.length > 0)
+        if (!pkg) throw new Error(`Smoke project has no renderable components (${JSON.stringify(listed)})`)
+        const rendered = await mcpClient.callTool({
+          name: "render_component_preview",
+          arguments: {
+            projectId: opened.project.projectId,
+            requestId: randomUUID(),
+            packageId: pkg.packageId,
+            componentId: pkg.components[0]!.id,
+            capture: true,
+          },
+        })
+        if (rendered.isError) throw new Error(`render_component_preview failed: ${JSON.stringify(rendered.content)}`)
+        const imageContent = (rendered.content as Array<{ type: string; data?: string }>).find((part) => part.type === "image" && typeof part.data === "string")
+        headlessPngBytes = imageContent?.data ? Buffer.from(imageContent.data, "base64").byteLength : 0
+
+        // Also verify Phase 2 sequential multi-artboard capture over the single hidden Electron BrowserWindow.
+        const board = await host.desktop.captureArtboards({
           projectId: opened.project.projectId,
-          requestId: randomUUID(),
           packageId: pkg.packageId,
           componentId: pkg.components[0]!.id,
-          capture: true,
-        },
-      })
-      if (rendered.isError) throw new Error(`render_component_preview failed: ${JSON.stringify(rendered.content)}`)
-      const imageContent = (rendered.content as Array<{ type: string; data?: string }>).find((part) => part.type === "image" && typeof part.data === "string")
-      headlessPngBytes = imageContent?.data ? Buffer.from(imageContent.data, "base64").byteLength : 0
-
-      // Also verify Phase 2 sequential multi-artboard capture over the single hidden Electron BrowserWindow.
-      const board = await host.desktop.captureArtboards({
-        projectId: opened.project.projectId,
-        packageId: pkg.packageId,
-        componentId: pkg.components[0]!.id,
-        artboards: [
-          { id: "hd", label: "1280x720", width: 1280, height: 720 },
-          { id: "portrait", label: "750x1334", width: 750, height: 1334 },
-        ],
-      })
-      if (!board.ok) throw new Error(`captureArtboards failed: ${board.error.message}`)
-      if (board.artboards.every((item) => item.dataUrl.startsWith("data:image/png;base64,") && item.dataUrl.length > 100)) {
-        multiArtboardCount = board.artboards.length
+          artboards: [
+            { id: "hd", label: "1280x720", width: 1280, height: 720 },
+            { id: "portrait", label: "750x1334", width: 750, height: 1334 },
+          ],
+        })
+        if (!board.ok) throw new Error(`captureArtboards failed: ${board.error.message}`)
+        if (board.artboards.every((item) => item.dataUrl.startsWith("data:image/png;base64,") && item.dataUrl.length > 100)) {
+          multiArtboardCount = board.artboards.length
+        }
       }
     } finally {
       await mcpClient.close().catch(() => undefined)
@@ -1114,15 +1129,18 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
       && statusJson.desktop?.enabled === true
       && png.byteLength > 0
       && svgPng.byteLength > 0
-      && (!SMOKE_PROJECT_ARG || (headlessPngBytes > 0 && multiArtboardCount === 2)),
+      && canvasPng.byteLength > 0
+      && (!SMOKE_PROJECT_ARG || SMOKE_SKIP_WEBGL || (headlessPngBytes > 0 && multiArtboardCount === 2)),
     origin: host.origin,
     bridgeCheck,
     appVersion,
     windowStateCheck,
     sharpBytes: png.byteLength,
     resvgBytes: svgPng.byteLength,
+    canvasBytes: canvasPng.byteLength,
     desktopEnabled: statusJson.desktop?.enabled ?? false,
     openedProjectName,
+    webglSkipped: SMOKE_SKIP_WEBGL,
     headlessPngBytes,
     multiArtboardCount,
     specDraftPackages,
