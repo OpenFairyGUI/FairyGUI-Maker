@@ -615,6 +615,24 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     httpServer = serve({ fetch: app.fetch, hostname: host, port: parsed.port }, resolve)
     httpServer.once("error", reject)
   })
+  if (options.onHttpRequest) {
+    const notifyRequest = options.onHttpRequest
+    httpServer.on("request", (req) => {
+      const header = (name: string) => {
+        const value = req.headers[name]
+        return Array.isArray(value) ? value[0] : value
+      }
+      notifyRequest({
+        method: req.method ?? "GET",
+        url: req.url ?? "/",
+        secFetchDest: header("sec-fetch-dest"),
+        secFetchSite: header("sec-fetch-site"),
+        origin: header("origin"),
+        hasCookie: Boolean(req.headers.cookie),
+        hasAuthorization: Boolean(req.headers.authorization),
+      })
+    })
+  }
   // External MCP Agents often pause >5s between tool calls while reasoning; raise keep-alive above Node's 5s default to prevent ECONNRESET races.
   if ("keepAliveTimeout" in httpServer) httpServer.keepAliveTimeout = 65_000
   if ("headersTimeout" in httpServer) httpServer.headersTimeout = 66_000

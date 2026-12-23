@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { Document, ProjectType } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 import { createNodeBackendRuntime } from "@openfairygui/backend/node"
-import { chromium } from "playwright"
+import { chromium, type Request as PlaywrightRequest } from "playwright"
 
 import { startMakerHost } from "../src/server/index"
 import type { ArtifactManifest } from "../src/artifact-protocol"
@@ -112,7 +112,28 @@ try {
   const io = new NodeIO()
   const binaryPath = path.join(publishDir, "Smoke.fui")
   await io.writeBinary(document, binaryPath, { compressed: true })
-  host = await startMakerHost({ port: 0, token, dataDir, runtime: createNodeBackendRuntime({ allowedProjectRoots: [publishDir] }) })
+  const wireIframeCredentialLeaks: string[] = []
+  const wireVerifiedCredentialFreePaths = new Set<string>()
+  let wireIframeCount = 0
+  let wireOpaqueAssetCount = 0
+  host = await startMakerHost({
+    port: 0,
+    token,
+    dataDir,
+    runtime: createNodeBackendRuntime({ allowedProjectRoots: [publishDir] }),
+    onHttpRequest: (info) => {
+      const isIframeNav = info.secFetchDest === "iframe"
+      const isOpaqueSubresource = info.secFetchSite === "cross-site" || info.origin === "null"
+      if (!isIframeNav && !isOpaqueSubresource) return
+      if (info.hasCookie || info.hasAuthorization) {
+        wireIframeCredentialLeaks.push(`${info.method} ${info.url}`)
+        return
+      }
+      if (isIframeNav) wireIframeCount += 1
+      if (isOpaqueSubresource) wireOpaqueAssetCount += 1
+      wireVerifiedCredentialFreePaths.add(info.url)
+    },
+  })
   secrets.push(host.approvalToken)
 
   const binary = await readFile(binaryPath)
@@ -152,16 +173,39 @@ try {
   await evidence.step("evidence-gate-self-test", () => browserEvidenceSmoke(browser!))
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, locale: "en-US", timezoneId: "UTC", colorScheme: "light", reducedMotion: "reduce" })
   await evidence.attach(context)
-  const iframeCredentials: Array<Promise<boolean>> = []
-  const unsettledIframeRequests: string[] = []
+  type TrackedIframeRequest = {
+    url: string
+    pathWithQuery: string
+    request: PlaywrightRequest
+    settled: boolean
+    cdpLeak: boolean
+    pending: Promise<void>
+  }
+  const trackedIframeRequests: TrackedIframeRequest[] = []
+  const nonHostIframeRequests: string[] = []
+  const provisionalIframeCredentialLeaks: string[] = []
   context.on("request", (request) => {
     // blob:/data: never reach the Host, so they cannot carry its credentials, and may never report network headers.
     if (!request.frame().parentFrame() || !/^https?:/.test(request.url())) return
-    iframeCredentials.push(Promise.race([
-      request.allHeaders().then((headers) => !headers.cookie && !headers.authorization, () => false),
-      // A request that never reports headers must fail this gate with its URL, not hang the whole run.
-      new Promise<boolean>((resolve) => setTimeout(() => { unsettledIframeRequests.push(request.url()); resolve(false) }, 30_000).unref()),
-    ]))
+    const parsed = new URL(request.url())
+    if (parsed.origin !== host!.origin) nonHostIframeRequests.push(request.url())
+    const provisional = request.headers()
+    if (provisional.cookie || provisional.authorization) provisionalIframeCredentialLeaks.push(request.url())
+    const entry: TrackedIframeRequest = {
+      url: request.url(),
+      pathWithQuery: `${parsed.pathname}${parsed.search}`,
+      request,
+      settled: false,
+      cdpLeak: false,
+      pending: Promise.resolve(),
+    }
+    entry.pending = request.allHeaders().then((headers) => {
+      entry.settled = true
+      if (headers.cookie || headers.authorization) entry.cdpLeak = true
+    }, () => {
+      // Page/frame closed before CDP delivered extraInfo; Host wire verification still covers requests that hit the socket.
+    })
+    trackedIframeRequests.push(entry)
   })
   const page = await context.newPage()
   evidence.phase("workbench-import")
@@ -381,10 +425,33 @@ try {
   await evidence.step("import-recovery", () => importRecoverySmoke(context, host!.origin, evidence))
   await evidence.step("import-iteration", () => importIterationSmoke(context, host!.origin, evidence, (name, args) => callTool(host!.origin, sessionId, 904, name, args)))
   const saveGrants = await evidence.step("save-grants", () => saveGrantSmoke(context, host!, publishDir, evidence.directory))
-  if (!(await Promise.all(iframeCredentials)).every(Boolean)) {
-    throw new Error(unsettledIframeRequests.length
-      ? `Runtime iframe request headers never settled: ${[...new Set(unsettledIframeRequests)].slice(0, 5).join(", ")}`
-      : "Runtime iframe request carried Host credentials")
+  // Give freshly issued CDP extraInfo callbacks a brief window to settle without hanging on Chromium's OOPIF
+  // credentialless requestWillBeSentExtraInfo drop; Host wire inspection is authoritative for requests that hit the socket.
+  await Promise.race([
+    Promise.all(trackedIframeRequests.map((entry) => entry.pending)),
+    new Promise<void>((resolve) => setTimeout(resolve, 2_000).unref()),
+  ])
+  if (nonHostIframeRequests.length) {
+    throw new Error(`Runtime iframe requested unexpected origin: ${[...new Set(nonHostIframeRequests)].slice(0, 5).join(", ")}`)
+  }
+  if (provisionalIframeCredentialLeaks.length) {
+    throw new Error(`Runtime iframe request carried provisional Host credentials: ${[...new Set(provisionalIframeCredentialLeaks)].slice(0, 5).join(", ")}`)
+  }
+  if (wireIframeCredentialLeaks.length) {
+    throw new Error(`Host wire received credentials on runtime iframe request: ${[...new Set(wireIframeCredentialLeaks)].slice(0, 5).join(", ")}`)
+  }
+  if (wireIframeCount === 0 || wireOpaqueAssetCount === 0) {
+    throw new Error(`Host wire observer missed runtime iframe traffic (iframes=${wireIframeCount}, opaqueAssets=${wireOpaqueAssetCount})`)
+  }
+  const cdpCredentialLeaks = trackedIframeRequests.filter((entry) => entry.cdpLeak).map((entry) => entry.url)
+  if (cdpCredentialLeaks.length) {
+    throw new Error(`Runtime iframe request carried Host credentials: ${[...new Set(cdpCredentialLeaks)].slice(0, 5).join(", ")}`)
+  }
+  const unverifiedIframeRequests = trackedIframeRequests
+    .filter((entry) => !entry.settled && !wireVerifiedCredentialFreePaths.has(entry.pathWithQuery) && entry.request.failure() === null)
+    .map((entry) => entry.url)
+  if (unverifiedIframeRequests.length) {
+    throw new Error(`Runtime iframe request headers never settled: ${[...new Set(unverifiedIframeRequests)].slice(0, 5).join(", ")}`)
   }
   evidence.verify()
   await context.close()

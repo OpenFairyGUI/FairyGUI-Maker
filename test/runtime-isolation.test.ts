@@ -7,7 +7,7 @@ import test from "node:test"
 import { Document } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 import type { ArtifactManifest } from "../src/artifact-protocol"
-import { startMakerHost } from "../src/server/index"
+import { startMakerHost, type HostHttpRequestMeta } from "../src/server/index"
 import { readArtifactFiles } from "../src/web/lib/player"
 import { RUNTIME_LIMITS } from "../src/runtime/resource-budget"
 
@@ -96,4 +96,70 @@ test("parent Artifact transfer enforces budgets, size, digest, cancellation and 
   assert.equal(requests.length, reads, "invalid budgets/cancellation must fail before reading bytes")
   fetchMock.mock.mockImplementation(async () => new Response("denied", { status: 403 }))
   await assert.rejects(readArtifactFiles(artifact, signal), /403/)
+})
+
+test("onHttpRequest observes wire-level iframe and opaque-origin credentials without exposing secret values", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "maker-wire-meta-"))
+  const observed: HostHttpRequestMeta[] = []
+  const host = await startMakerHost({
+    port: 0,
+    dataDir,
+    onHttpRequest: (info) => observed.push(info),
+  })
+  try {
+    const iframeClean = await fetch(`${host.origin}/viewer-runtime.html?instance=wire-check`, {
+      headers: { "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin" },
+    })
+    assert.equal(iframeClean.status, 200)
+    await iframeClean.text()
+
+    const assetClean = await fetch(`${host.origin}/viewer-runtime/fairygui.js`, {
+      headers: { Origin: "null", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "script" },
+    })
+    assert.equal(assetClean.status, 200)
+    await assetClean.arrayBuffer()
+
+    const iframeLeaked = await fetch(`${host.origin}/viewer-runtime.html?instance=leak-check`, {
+      headers: {
+        "Sec-Fetch-Dest": "iframe",
+        Cookie: `fairygui_maker_token=${host.token}`,
+        Authorization: `Bearer ${host.token}`,
+      },
+    })
+    assert.equal(iframeLeaked.status, 200)
+    await iframeLeaked.text()
+
+    assert.equal(observed.length, 3)
+    assert.deepEqual(observed[0], {
+      method: "GET",
+      url: "/viewer-runtime.html?instance=wire-check",
+      secFetchDest: "iframe",
+      secFetchSite: "same-origin",
+      origin: undefined,
+      hasCookie: false,
+      hasAuthorization: false,
+    })
+    assert.deepEqual(observed[1], {
+      method: "GET",
+      url: "/viewer-runtime/fairygui.js",
+      secFetchDest: "script",
+      secFetchSite: "cross-site",
+      origin: "null",
+      hasCookie: false,
+      hasAuthorization: false,
+    })
+    assert.deepEqual(observed[2], {
+      method: "GET",
+      url: "/viewer-runtime.html?instance=leak-check",
+      secFetchDest: "iframe",
+      secFetchSite: undefined,
+      origin: undefined,
+      hasCookie: true,
+      hasAuthorization: true,
+    })
+    assert.ok(!JSON.stringify(observed).includes(host.token), "wire observer must never expose raw credential values")
+  } finally {
+    await host.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
 })
