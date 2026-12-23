@@ -1,19 +1,11 @@
 import type { Document, UamAssetResource, UamComponentResource, UamProject, UamResource } from "@openfairygui/core"
 import type { FileSystem } from "@openfairygui/core/project-io"
-import type { BACKEND_SESSION_READ_LIMITS, BackendSessionStateSnapshot } from "@openfairygui/backend"
+import type { BackendSessionStateSnapshot } from "@openfairygui/backend"
 import { collectUamResourceReferences } from "../../asset-analysis"
-
-// Mirrors @openfairygui/backend's literal read limits without bundling the backend runtime into the browser.
-const SESSION_PREVIEW_LIMITS: {
-  modelBytes: typeof BACKEND_SESSION_READ_LIMITS.model.maxBytes
-  resourceBytes: typeof BACKEND_SESSION_READ_LIMITS.resourceBytes
-} = {
-  modelBytes: 4_194_304,
-  resourceBytes: 1_048_576,
-}
 import { readBoundedResponse, RUNTIME_LIMITS } from "../../runtime/resource-budget"
 import { snapshotFileSystem, type ProjectScanOptions } from "../../project-snapshot"
 import {
+  MAKER_SESSION_READ_LIMITS,
   VIEWER_PROTOCOL_VERSION,
   type ViewerDiagnostic,
   type ViewerProjectCatalog,
@@ -21,6 +13,8 @@ import {
   type RenderSessionState,
   type ViewerScene,
 } from "../../viewer-protocol"
+
+const SESSION_STATE_ENVELOPE_HEADROOM_BYTES = 64 * 1024
 import { getProject, refreshProject, registerViewerRenderer } from "./api"
 import { startRendererDelivery } from "./renderer-delivery"
 import { connectRendererChannel, executeRendererCommand, type RendererFrameSession } from "./renderer-frame"
@@ -76,7 +70,7 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
       const resourceQuery = new URLSearchParams({ sourceRevision: current.sourceRevision, packageId, resourceId })
       const bytes = await fetch(`${base}/resource-bytes?${resourceQuery}`, { signal: readSignal })
       if (!bytes.ok) await sessionPreviewJson(bytes, readSignal)
-      return readBoundedResponse(bytes, SESSION_PREVIEW_LIMITS.resourceBytes, readSignal)
+      return readBoundedResponse(bytes, MAKER_SESSION_READ_LIMITS.resourceMaxBytes, readSignal)
     }
     return bundle
   }
@@ -102,7 +96,6 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
   }
 
   const uam = core.normalizeUamProject(core.liftDocumentToUamProject(document))
-  restoreImagePackageRefs(document, uam)
   const diagnostics = core.validateUamProject(uam).map<ViewerDiagnostic>((issue) => ({
     level: "warning",
     code: "uam_validation",
@@ -119,7 +112,7 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
 }
 
 async function sessionPreviewJson(response: Response, signal: AbortSignal) {
-  const bytes = await readBoundedResponse(response, SESSION_PREVIEW_LIMITS.modelBytes + 128, signal)
+  const bytes = await readBoundedResponse(response, MAKER_SESSION_READ_LIMITS.modelMaxBytes + SESSION_STATE_ENVELOPE_HEADROOM_BYTES, signal)
   const result = JSON.parse(new TextDecoder().decode(bytes)) as { state?: BackendSessionStateSnapshot; error?: string; backendError?: { code: string; reason?: string } }
   if (!response.ok) throw new Error(`${result.backendError?.code ?? "session_preview_failed"}${result.backendError?.reason ? `:${result.backendError.reason}` : ""}: ${result.error ?? response.status}`)
   return result
@@ -249,26 +242,6 @@ export async function compileViewerScene(bundle: ViewerProjectBundle, packageId:
     assets: [...assets.values()],
     ...(bundle.project.branches?.length ? { branches: [...bundle.project.branches] } : {}),
     diagnostics,
-  }
-}
-
-function restoreImagePackageRefs(document: Document, project: UamProject) {
-  for (const sourcePackage of document.getRoot().listPackages()) {
-    const targetPackage = project.packages.find((pkg) => pkg.id === sourcePackage.getId())
-    if (!targetPackage) continue
-    for (const sourceComponent of sourcePackage.listComponents()) {
-      const targetComponent = targetPackage.resources.find((resource): resource is UamComponentResource => (
-        resource.kind === "component" && resource.id === sourceComponent.getId()
-      ))
-      if (!targetComponent) continue
-      const sourceNodes = new Map(sourceComponent.listChildren().map((node) => [node.getId(), node]))
-      for (const node of targetComponent.component.displayList) {
-        if (node.kind !== "image") continue
-        const sourceNode = sourceNodes.get(node.id) as { getPackageId?(): string } | undefined
-        const referencedPackageId = sourceNode?.getPackageId?.()
-        if (referencedPackageId) node.resource.packageId = referencedPackageId
-      }
-    }
   }
 }
 

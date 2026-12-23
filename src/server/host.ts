@@ -6,6 +6,7 @@ import { serveStatic } from "@hono/node-server/serve-static"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import {
   BackendRuntime,
+  createBackendSessionCheckpoint,
   createNodeBackendRuntime,
   disposeBackendRuntime,
   type BackendSessionEvent,
@@ -29,7 +30,7 @@ import { createHostBackendFileSystem, assertNotPrivateMakerPath } from "./backen
 import { createTrackedRuntime, trackBackendResult } from "./backend-tracking"
 import { BoardCaptureService } from "./board-capture"
 import { DesignHandoffStore, registerDesignHandoffTools } from "./design-handoff"
-import { DesktopCheckpointService } from "./desktop-checkpoints"
+import { DesktopCheckpointService, MAX_CHECKPOINTS_PER_PROJECT } from "./desktop-checkpoints"
 import { DesktopProjectService } from "./desktop-projects"
 import { detectExternalCliEngines, ExternalCliAgentEngine, type ExternalCliEngineId } from "./external-cli-engine"
 import { GameExportService } from "./export-game"
@@ -57,16 +58,11 @@ import { HostSaveGrants, saveGrantFailureSchema } from "./save-grants"
 import { advanceSessionPreview, sessionPreviewInput, sessionPreviewResult } from "./session-preview"
 import { uploadLimits } from "./upload-limits"
 import { ViewerRenderBroker, registerViewerMcpTools, type RendererTarget } from "./viewer"
+import { MAKER_SESSION_READ_LIMITS } from "../viewer-protocol"
 import { VisualBaselineStore, registerVisualBaselineTools } from "./visual-baselines"
 
 // A cold browser start plus LayaAir runtime boot; well under the MCP client timeout.
 const HEADLESS_RENDERER_TIMEOUT_MS = 30_000
-// In-process host read budgets sized for real game UI projects (large multi-package models and >1 MiB textures/atlases/audio).
-// MCP wire tool calls remain independently bounded by `@openfairygui/mcp`'s maxResponseBytes and textContentMaxBytes.
-const HOST_SESSION_READ_LIMITS = {
-  modelMaxBytes: 32 * 1024 * 1024,
-  resourceMaxBytes: 32 * 1024 * 1024,
-} as const
 
 const hostOptionsSchema = z.object({
   port: z.number().int().min(0).max(65_535),
@@ -162,7 +158,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     : createNodeBackendRuntime({
       allowedProjectRoots,
       fileSystem: await createHostBackendFileSystem(dataDir),
-      sessionReadLimits: HOST_SESSION_READ_LIMITS,
+      sessionReadLimits: MAKER_SESSION_READ_LIMITS,
+      maxSessionCheckpoints: MAX_CHECKPOINTS_PER_PROJECT,
       onSessionEvent: (event) => handleSessionEvent?.(event),
     })
   const backend = options.runtime ?? ownedBackend!
@@ -498,10 +495,20 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   }) => {
     const snap = runtime.getSession({ sessionId: ckptInput.sessionId })
     if (!snap.ok) return null
+    let backendCheckpointId: string | undefined
+    if (nativeBackend) {
+      const captured = await createBackendSessionCheckpoint(nativeBackend, {
+        sessionId: ckptInput.sessionId,
+        expectedRevision: snap.data.revision,
+        label: ckptInput.label.trim().slice(0, 80) || "AI 修改前检查点",
+      })
+      if (captured.ok) backendCheckpointId = captured.data.checkpointId
+    }
     const meta = await checkpoints.createCheckpoint({
       ...ckptInput,
       beforeRevision: snap.data.revision,
       beforeLastSavedRevision: snap.data.lastSavedRevision,
+      ...(backendCheckpointId ? { backendCheckpointId } : {}),
     })
     return { checkpointId: meta.checkpointId, beforeRevision: meta.beforeRevision }
   }

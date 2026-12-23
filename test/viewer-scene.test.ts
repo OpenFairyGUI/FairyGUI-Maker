@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import type { UamComponentResource, UamDisplayNode, UamProject } from "@openfairygui/core"
+import { Document, liftDocumentToUamProject, normalizeUamProject, type UamComponentResource, type UamDisplayNode, type UamProject } from "@openfairygui/core"
 import { analyzeProjectAssets, assetResourceKey, collectUamResourceReferences, summarizeAssetAnalysis } from "../src/asset-analysis"
 import { compileViewerScene, type ViewerProjectBundle } from "../src/web/lib/viewer"
 
@@ -67,6 +67,40 @@ test("Viewer Scene compiles the raw UAM dependency closure without published art
   assert.equal(reads.filter((key) => key.endsWith(glyphId)).length, 1)
   await assert.rejects(compileViewerScene({ ...lazy, readAssetBytes: async () => { throw new Error("stale_read") } }, packageA, rootId), /stale_read/)
   await assert.rejects(compileViewerScene(lazy, packageA, rootId, AbortSignal.abort()), /abort/i)
+})
+
+test("Core 0.13.1 liftDocumentToUamProject + normalizeUamProject preserves cross-package GImage packageId natively", async () => {
+  const doc = new Document()
+  doc.getRoot().setProjectId("cross-pkg-img")
+  const sharedPkg = doc.createPackage("Shared").setId("SHARED01")
+  const iconRes = doc.createImageResource("Icon").setId("ICON0001").setFileName("Icon.png").setWidth(16).setHeight(16)
+  sharedPkg.addResource(iconRes)
+
+  const mainPkg = doc.createPackage("Main").setId("MAIN0001")
+  const panel = doc.createComponent("Panel").setId("PANL0001").setSize(200, 100)
+  const imgNode = doc.createGImage("icon").setId("n0").setSrc("ICON0001").setPackageId("SHARED01")
+  panel.addChild(imgNode)
+  mainPkg.addResource(panel)
+
+  const uam = normalizeUamProject(liftDocumentToUamProject(doc))
+  const mainComp = uam.packages.find((p) => p.id === "MAIN0001")?.resources.find((r) => r.kind === "component" && r.id === "PANL0001")
+  assert.ok(mainComp && mainComp.kind === "component")
+  const liftedImg = mainComp.component.displayList[0]
+  assert.ok(liftedImg && liftedImg.kind === "image")
+  assert.equal(liftedImg.resource.packageId, "SHARED01")
+  assert.equal(liftedImg.resource.resourceId, "ICON0001")
+
+  // Attach synthetic bytes to verify compileViewerScene pulls the cross-package image cleanly.
+  const sharedAsset = uam.packages.find((p) => p.id === "SHARED01")?.resources.find((r) => r.id === "ICON0001")
+  assert.ok(sharedAsset && sharedAsset.kind === "image")
+  sharedAsset.sourceBytes = new Uint8Array([137, 80, 78, 71])
+  const scene = await compileViewerScene({
+    sourceRevision: "rev-cross-pkg",
+    project: uam,
+    catalog: { schemaVersion: 1, source: { projectId: "cross-pkg-img" }, packages: [] },
+    diagnostics: [],
+  }, "MAIN0001", "PANL0001")
+  assert.deepEqual(scene.assets.map((entry) => `${entry.packageId}/${entry.resource.id}`), ["SHARED01/ICON0001"])
 })
 
 test("Asset Manager reports references, broken links, unused resources, exact duplicates, and path conflicts", async () => {

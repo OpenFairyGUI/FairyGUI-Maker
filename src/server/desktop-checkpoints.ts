@@ -18,7 +18,10 @@ export type TurnCheckpointMeta = {
   beforeRevision: number
   beforeLastSavedRevision: number
   journalLength: number
+  backendCheckpointId?: string
 }
+
+export type RollbackRestoredMode = "native-checkpoint" | "journal-replay"
 
 type JournalEntry = {
   fromRevision: number
@@ -30,7 +33,7 @@ type StoredCheckpoint = TurnCheckpointMeta & {
   journal: unknown[]
 }
 
-const MAX_CHECKPOINTS_PER_PROJECT = 40
+export const MAX_CHECKPOINTS_PER_PROJECT = 40
 
 const storedCheckpointSchema = z.object({
   checkpointId: z.string(),
@@ -43,6 +46,7 @@ const storedCheckpointSchema = z.object({
   beforeRevision: z.number().int().nonnegative(),
   beforeLastSavedRevision: z.number().int().nonnegative(),
   journalLength: z.number().int().nonnegative(),
+  backendCheckpointId: z.string().optional(),
   journal: z.array(z.any()),
 })
 
@@ -141,6 +145,7 @@ export class DesktopCheckpointService {
     label: string
     beforeRevision: number
     beforeLastSavedRevision: number
+    backendCheckpointId?: string
   }): Promise<TurnCheckpointMeta> {
     const checkpointId = `ckpt_${randomUUID()}`
     const currentJournal = this.sessionJournals.get(input.sessionId) ?? []
@@ -155,6 +160,7 @@ export class DesktopCheckpointService {
       beforeRevision: input.beforeRevision,
       beforeLastSavedRevision: input.beforeLastSavedRevision,
       journalLength: currentJournal.length,
+      ...(input.backendCheckpointId ? { backendCheckpointId: input.backendCheckpointId } : {}),
     }
     const stored: StoredCheckpoint = {
       ...meta,
@@ -220,10 +226,18 @@ export class DesktopCheckpointService {
     checkpointId: string
     currentSessionId: string
     runtime: OpenFairyGuiBackendRuntime
+    restoreNativeCheckpoint?: (input: {
+      checkpointId: string
+      expectedRevision: number
+    }) => Promise<
+      | { ok: true; sessionId: string; revision: number; lastSavedRevision: number; dirty: boolean }
+      | { ok: false; notFound?: boolean; error: string }
+    >
+    discardNativeCheckpoint?: (checkpointId: string) => Promise<void>
     revertInPlace?: (expectedRevision: number) => Promise<{ sessionId: string; revision: number; lastSavedRevision: number }>
     reopenCleanSession: () => Promise<{ sessionId: string; revision: number }>
   }): Promise<
-    | { ok: true; newSessionId: string; revision: number; replayedCount: number; meta: TurnCheckpointMeta }
+    | { ok: true; newSessionId: string; revision: number; replayedCount: number; restoredMode: RollbackRestoredMode; meta: TurnCheckpointMeta }
     | { ok: false; error: string }
   > {
     const loaded = await this.loadCheckpoint(input.projectPath, input.checkpointId)
@@ -236,7 +250,73 @@ export class DesktopCheckpointService {
       return { ok: false, error: currentSession.error.message }
     }
 
-    // If disk was written after this checkpoint was taken, replaying relative to disk would diverge.
+    // Prefer 0.13.1+ native in-memory Backend session checkpoints for O(1) rollback with shared sourceBytes
+    // and safe cross-saveEpoch recovery; fall back to disk revert + journal replay after restart or eviction.
+    if (
+      loaded.meta.backendCheckpointId
+      && input.restoreNativeCheckpoint
+      && currentSession.data.sessionId === loaded.meta.sessionId
+    ) {
+      const restored = await input.restoreNativeCheckpoint({
+        checkpointId: loaded.meta.backendCheckpointId,
+        expectedRevision: currentSession.data.revision,
+      })
+      if (restored.ok) {
+        const sameSaveBaseline = currentSession.data.lastSavedRevision === loaded.meta.beforeLastSavedRevision
+        this.sessionJournals.set(
+          restored.sessionId,
+          sameSaveBaseline
+            ? loaded.journal.map((entry) => ({
+              fromRevision: entry.fromRevision,
+              toRevision: entry.toRevision,
+              operations: cloneOperations(entry.operations),
+            }))
+            : [],
+        )
+
+        const siblings = await this.listCheckpoints(input.projectPath, loaded.meta.threadId)
+        for (const sibling of siblings) {
+          if (sibling.createdAt >= loaded.meta.createdAt) {
+            await rm(this.checkpointFile(input.projectPath, sibling.checkpointId), { force: true }).catch(() => undefined)
+            if (sibling.backendCheckpointId && input.discardNativeCheckpoint) {
+              await input.discardNativeCheckpoint(sibling.backendCheckpointId).catch(() => undefined)
+            }
+          } else if (sameSaveBaseline) {
+            const siblingLoaded = await this.loadCheckpoint(input.projectPath, sibling.checkpointId)
+            if (siblingLoaded) {
+              const updated: StoredCheckpoint = {
+                ...siblingLoaded.meta,
+                sessionId: restored.sessionId,
+                beforeLastSavedRevision: restored.lastSavedRevision,
+                journal: siblingLoaded.journal.map((entry) => ({
+                  fromRevision: entry.fromRevision,
+                  toRevision: entry.toRevision,
+                  operations: serializeValue(entry.operations),
+                })),
+              }
+              const file = this.checkpointFile(input.projectPath, sibling.checkpointId)
+              const temp = `${file}.${randomUUID()}.tmp`
+              await writeFile(temp, JSON.stringify(updated), "utf-8")
+              await rename(temp, file)
+            }
+          }
+        }
+
+        return {
+          ok: true,
+          newSessionId: restored.sessionId,
+          revision: restored.revision,
+          replayedCount: 0,
+          restoredMode: "native-checkpoint",
+          meta: loaded.meta,
+        }
+      }
+      if (!restored.notFound) {
+        return { ok: false, error: restored.error }
+      }
+    }
+
+    // Fallback journal-replay path requires an unchanged disk baseline.
     if (
       currentSession.data.sessionId === loaded.meta.sessionId
       && currentSession.data.lastSavedRevision !== loaded.meta.beforeLastSavedRevision
@@ -304,6 +384,9 @@ export class DesktopCheckpointService {
     for (const sibling of siblings) {
       if (sibling.createdAt >= loaded.meta.createdAt) {
         await rm(this.checkpointFile(input.projectPath, sibling.checkpointId), { force: true }).catch(() => undefined)
+        if (sibling.backendCheckpointId && input.discardNativeCheckpoint) {
+          await input.discardNativeCheckpoint(sibling.backendCheckpointId).catch(() => undefined)
+        }
       } else {
         const siblingLoaded = await this.loadCheckpoint(input.projectPath, sibling.checkpointId)
         if (siblingLoaded) {
@@ -330,6 +413,7 @@ export class DesktopCheckpointService {
       newSessionId: targetSessionId,
       revision,
       replayedCount: replayedJournal.length,
+      restoredMode: "journal-replay",
       meta: loaded.meta,
     }
   }

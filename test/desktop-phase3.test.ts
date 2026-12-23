@@ -335,14 +335,16 @@ test("Per-Turn Conversation Checkpoint rolls back Turn 2 cleanly to Turn 1 draft
     })
     assert.equal(beforeRollback?.text, "Turn2BadText")
 
-    // Roll back ONLY Turn 2 -> should restore Turn 1 draft ("Turn1Text"), still dirty, real lock held!
+    // Roll back ONLY Turn 2 -> restores Turn 1 draft ("Turn1Text") via 0.13.1 native checkpoint, still dirty, real lock held!
     const rb2 = await host.desktop.rollbackTurn({
       sessionId: opened.session.sessionId,
       projectPath: opened.session.canonicalProjectPath,
       checkpointId: ckpt2,
     })
     assert.equal(rb2.ok, true)
-    assert.equal(rb2.replayedCount, 1)
+    assert.equal(rb2.restoredMode, "native-checkpoint")
+    assert.equal(rb2.replayedCount, 0)
+    assert.equal(rb2.summary.session.sessionId, opened.session.sessionId)
     assert.equal(rb2.summary.session.dirty, true)
     assert.equal(rb2.summary.session.lockHeld, true)
     assert.equal(rb2.thread?.messages.length, 2, "Rolling back Turn 2 must truncate Turn 2 user+assistant messages")
@@ -362,7 +364,9 @@ test("Per-Turn Conversation Checkpoint rolls back Turn 2 cleanly to Turn 1 draft
       checkpointId: ckpt1,
     })
     assert.equal(rb1.ok, true)
+    assert.equal(rb1.restoredMode, "native-checkpoint")
     assert.equal(rb1.replayedCount, 0)
+    assert.equal(rb1.summary.session.sessionId, opened.session.sessionId)
     assert.equal(rb1.summary.session.dirty, false)
     assert.equal(rb1.thread?.messages.length, 0)
 
@@ -581,4 +585,157 @@ test("ExternalCliAgentEngine streams NDJSON output with MCP config and updater c
     }),
     "0.0.0",
   )
+})
+
+test("Native session checkpoints roll back across saves and fall back to journal replay when evicted", async () => {
+  const tempRoot = await mkdtemp(join(os.tmpdir(), "fairygui-phase3-native-ckpt-"))
+  const dataDir = join(tempRoot, "maker-data")
+  const projectDir = join(tempRoot, "SampleProject")
+  await createPhase3SampleProject(projectDir)
+
+  let activeSessionId = ""
+  let stepInTurn = 0
+  const mockModel = new MockLanguageModelV4({
+    doStream: async () => {
+      stepInTurn += 1
+      if (stepInTurn === 1) {
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              {
+                type: "tool-call",
+                toolCallId: "call-post-save",
+                toolName: "openfairygui_backend_apply_transaction",
+                input: JSON.stringify({
+                  sessionId: activeSessionId,
+                  expectedRevision: 0,
+                  operations: [
+                    {
+                      kind: "setDisplayNodeProps",
+                      selector: { packageId: "COMM0001", componentResourceId: "PANL0001", displayNodeId: "n2" },
+                      props: { text: "SavedAfterTurn1" },
+                    },
+                  ],
+                }),
+              },
+              { type: "finish", finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage: ZERO_USAGE },
+            ],
+          }),
+        }
+      }
+      return {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "text-start", id: "msg-post-save" },
+            { type: "text-delta", id: "msg-post-save", delta: "完成修改。" },
+            { type: "text-end", id: "msg-post-save" },
+            { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: ZERO_USAGE },
+          ],
+        }),
+      }
+    },
+  })
+
+  const host = await startMakerHost({
+    port: 0,
+    dataDir,
+    desktopMode: true,
+    createAgentModel: () => mockModel,
+  })
+  try {
+    const opened = await host.desktop.openProject(projectDir)
+    activeSessionId = opened.session.sessionId
+
+    const t1 = await host.desktop.agent.runTurn(
+      {
+        projectPath: opened.session.canonicalProjectPath,
+        projectId: opened.project.projectId,
+        sessionId: opened.session.sessionId,
+        revision: 0,
+        packages: opened.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
+        prompt: "修改文案为 SavedAfterTurn1",
+        modelConfig: { provider: "anthropic", model: "mock-claude", apiKey: "mock-key", visionEnabled: false },
+      },
+      () => undefined,
+    )
+    const ckpt1 = t1.messages.at(-1)?.checkpointId
+    assert.ok(ckpt1)
+
+    // Persist Turn 1 to disk (advances backend saveEpoch).
+    const saved = await host.desktop.saveProject({
+      sessionId: opened.session.sessionId,
+      expectedRevision: 1,
+    })
+    assert.equal(saved.summary.session.dirty, false)
+
+    // Native 0.13.1 checkpoint can still roll back to pre-save state, marking session dirty relative to disk.
+    const rb = await host.desktop.rollbackTurn({
+      sessionId: opened.session.sessionId,
+      projectPath: opened.session.canonicalProjectPath,
+      checkpointId: ckpt1,
+    })
+    assert.equal(rb.ok, true)
+    assert.equal(rb.restoredMode, "native-checkpoint")
+    assert.equal(rb.replayedCount, 0)
+    assert.equal(rb.summary.session.sessionId, opened.session.sessionId)
+    assert.equal(rb.summary.session.dirty, true)
+    assert.equal(rb.summary.session.lockHeld, true)
+
+    const inspected = host.desktop.inspectNode({
+      sessionId: rb.summary.session.sessionId,
+      packageId: "COMM0001",
+      componentId: "PANL0001",
+      targetPath: "root/n2",
+    })
+    assert.equal(inspected?.text, "Hello")
+
+    // Verify journal-replay fallback when a native checkpoint is evicted (notFound).
+    const { DesktopCheckpointService } = await import("../src/server/desktop-checkpoints")
+    const svc = new DesktopCheckpointService(join(tempRoot, "fallback-data"))
+    const appliedOps: unknown[] = []
+    let rev = 1
+    const fakeRuntime = {
+      getSession: () => ({ ok: true as const, data: { sessionId: "s1", revision: rev, lastSavedRevision: 0 } }),
+      applyTransaction: async (req: { operations: unknown[] }) => {
+        appliedOps.push(req.operations)
+        rev += 1
+        return { ok: true as const, data: { sessionId: "s1", revision: rev } }
+      },
+      closeSession: async () => ({ ok: true as const }),
+    }
+    svc.recordTransaction("s1", {
+      fromRevision: 0,
+      toRevision: 1,
+      operations: [{ kind: "addBranch", branch: "en" }],
+    })
+    const meta = await svc.createCheckpoint({
+      projectPath: projectDir,
+      sessionId: "s1",
+      threadId: "th1",
+      turnMessageId: "m1",
+      label: "Fallback test",
+      beforeRevision: 1,
+      beforeLastSavedRevision: 0,
+      backendCheckpointId: "evicted-native-ckpt",
+    })
+    const fallback = await svc.rollbackToCheckpoint({
+      projectPath: projectDir,
+      checkpointId: meta.checkpointId,
+      currentSessionId: "s1",
+      runtime: fakeRuntime as never,
+      restoreNativeCheckpoint: async () => ({ ok: false as const, notFound: true, error: "evicted" }),
+      revertInPlace: async () => {
+        rev += 1
+        return { sessionId: "s1", revision: rev, lastSavedRevision: rev }
+      },
+      reopenCleanSession: async () => ({ sessionId: "s1", revision: 0 }),
+    })
+    assert.equal(fallback.ok, true)
+    assert.equal(fallback.restoredMode, "journal-replay")
+    assert.equal(fallback.replayedCount, 1)
+    assert.equal(appliedOps.length, 1)
+  } finally {
+    await host.close()
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
+  }
 })
