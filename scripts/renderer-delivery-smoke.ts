@@ -88,6 +88,10 @@ export async function rendererDeliverySmoke(
       }
     })()`)
     await until(() => interactions.length === 4)
+    for (let i = 0; i < 40; i++) {
+      if ((await state()).lastAcceptedRuntimeEventSeq >= firstSeq + 1) break
+      await sleep(50)
+    }
     await call("get_render_observation", { renderSessionId, requestId: randomUUID(), afterStateVersion: before.stateVersion })
     const after = await state()
     assert.deepEqual(interactions.map((body) => JSON.parse(body).runtimeEventSeq), [firstSeq, firstSeq, firstSeq, firstSeq + 1])
