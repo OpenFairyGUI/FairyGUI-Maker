@@ -33,7 +33,7 @@ Humans and Agents share the same stable IDs, revisions, and render sessions. Whe
 
 The Electron desktop shell embeds Maker Host and a hidden Chromium renderer—no external Node.js or browser discovery required:
 
-- **Prebuilt binaries**: Download Windows (NSIS installer / Portable) or macOS (DMG) builds from [GitHub Releases](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases).
+- **Prebuilt binaries**: Download Windows (`x64` NSIS installer / Portable) or macOS (`arm64` / `x64` DMG & ZIP, with `SHA256SUMS.txt`) builds from [GitHub Releases](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases). Early preview macOS builds are ad-hoc signed; after copying `FairyGUI Maker.app` into `/Applications`, run `xattr -cr "/Applications/FairyGUI Maker.app"` if Gatekeeper blocks first launch.
 - **From source**: Run `pnpm install --frozen-lockfile && pnpm dev:desktop` (see [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
 Three steps after launch:
@@ -68,7 +68,7 @@ Full mode registers **23** Maker MCP tools alongside OpenFairyGUI Backend tools 
 | Component | Baseline |
 |---|---|
 | Node.js / pnpm | Node.js `>=22.18` (CI covers 22 & 24); pnpm `10.14.0` |
-| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.12.0` |
+| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1` |
 | Desktop Shell | Electron 45 (bundled Node 24 & Chromium; `playwright-core` excluded from desktop builds) |
 | Browser Runtime | Frozen LayaAir `3.4.4` + FairyGUI Web Runtime (Viewer protocol v7) |
 

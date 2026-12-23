@@ -523,9 +523,20 @@ test("ExternalCliAgentEngine streams NDJSON output with MCP config and updater c
     await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
   }
 
-  // Semver & desktop update check verification.
+  // Semver & desktop update check verification (including prerelease ordering).
   assert.equal(compareSemver("0.2.0", "0.1.2") > 0, true)
+  assert.equal(compareSemver("0.2.0", "0.2.0-rc.1") > 0, true)
+  assert.equal(compareSemver("0.2.0-rc.2", "0.2.0-rc.1") > 0, true)
+  assert.equal(compareSemver("0.2.0-rc.1", "0.2.0-rc.1"), 0)
   assert.equal(compareSemver("0.1.2", "0.1.2"), 0)
+
+  const rcToStable = await checkForDesktopUpdates({
+    currentVersion: "0.2.0-rc.1",
+    feedUrl: "https://example.invalid/latest",
+    fetchImpl: async () => new Response(JSON.stringify({ tag_name: "v0.2.0", html_url: "https://example.invalid/releases/v0.2.0", body: "Stable release" }), { status: 200 }),
+  })
+  assert.equal(rcToStable.status, "update-available")
+  assert.equal(rcToStable.latestVersion, "0.2.0")
 
   const avail = await checkForDesktopUpdates({
     currentVersion: "0.1.2",

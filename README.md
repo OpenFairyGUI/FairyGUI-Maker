@@ -35,7 +35,7 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 
 桌面端采用 Electron 薄壳内置 Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置浏览器路径：
 
-- **预构建包**：从 [GitHub Releases](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases) 下载对应平台产物（Windows NSIS 安装版 / Portable 便携版，macOS DMG）。
+- **预构建包**：从 [GitHub Releases](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases) 下载对应平台产物（Windows `x64` NSIS 安装版 / Portable 便携版，macOS `arm64` / `x64` DMG 与 ZIP，均附 `SHA256SUMS.txt`）。当前早期预览版 macOS 包使用 ad-hoc 签名，首次拖入 `/Applications` 后若遇 Gatekeeper 拦截，请先执行 `xattr -cr "/Applications/FairyGUI Maker.app"` 后再打开。
 - **源码运行**：克隆仓库后执行 `pnpm install --frozen-lockfile && pnpm dev:desktop`（详见 [CONTRIBUTING](./CONTRIBUTING.md)）。
 
 启动后三步开跑：

@@ -9,24 +9,37 @@ import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
   FairyGUI Maker is currently intended for local evaluation, prototyping, and development. Always test on backed-up `.fairy` project copies.
 </Aside>
 
-## Desktop Studio (Recommended)
+## Desktop Studio (Recommended · Preview `v0.2.0-rc.1`)
 
-Bundles Maker Host and an offscreen Chromium renderer inside Electron 45—no separate Node.js or external browser installation needed.
+Bundles Maker Host and an offscreen Chromium renderer inside Electron 45—no separate Node.js or external browser installation needed. Every release includes a `SHA256SUMS.txt` checksum manifest.
 
 <CardGrid>
   <Card title="Windows (x64)" icon="laptop">
-    Available as **NSIS installer** (`*-setup.exe`) and **Portable** executable (`*-portable.exe`).
+    Available as **NSIS installer** (`FairyGUI-Maker-0.2.0-rc.1-win-x64-setup.exe`) and **Portable** executable (`FairyGUI-Maker-0.2.0-rc.1-win-x64-portable.exe`).
 
-    [Download from GitHub Releases →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+    [Download v0.2.0-rc.1 Pre-release →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0-rc.1)
   </Card>
   <Card title="macOS (Apple Silicon & Intel)" icon="apple">
-    Available as `arm64` and `x64` **DMG** and **ZIP** bundles.
+    Available as `arm64` (Apple Silicon) and `x64` (Intel) **DMG** and **ZIP** bundles (`FairyGUI-Maker-0.2.0-rc.1-mac-{arm64,x64}.{dmg,zip}`).
 
-    [Download from GitHub Releases →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases)
+    [Download v0.2.0-rc.1 Pre-release →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0-rc.1)
   </Card>
 </CardGrid>
 
-### Run From Source
+<Aside type="note" title="macOS Gatekeeper Notice (Ad-hoc Signed Preview Builds)">
+  Early preview macOS builds are **ad-hoc signed** and not yet notarized with an Apple Developer ID, so macOS Gatekeeper may report that the app is "damaged" or cannot be verified when downloaded from a browser. After dragging `FairyGUI Maker.app` into `/Applications`, clear the quarantine attribute before opening:
+
+  1. **Terminal (recommended for macOS 15 / 26)**:
+     ```bash
+     xattr -cr "/Applications/FairyGUI Maker.app"
+     open "/Applications/FairyGUI Maker.app"
+     ```
+  2. **System Settings**: Dismiss the initial prompt, open **System Settings → Privacy & Security**, and click **Open Anyway**.
+
+  On Windows, if SmartScreen warns about an unsigned installer, click **More info → Run anyway** after verifying the file against `SHA256SUMS.txt`.
+</Aside>
+
+### Run From Source or Package Locally
 
 Requires Node.js `>=22.18` and pnpm `10.14.0`:
 
@@ -35,6 +48,14 @@ git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
 cd FairyGUI-Maker
 pnpm install --frozen-lockfile
 pnpm dev:desktop
+```
+
+Build desktop distributables locally:
+
+```powershell
+pnpm package:win        # Windows x64 NSIS + Portable
+pnpm package:mac:arm64  # macOS Apple Silicon (arm64) DMG + ZIP
+pnpm package:mac:x64    # macOS Intel (x64) DMG + ZIP
 ```
 
 ## npm CLI & Headless MCP Host
