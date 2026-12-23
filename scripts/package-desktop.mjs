@@ -40,16 +40,40 @@ function resolvePublishMode() {
   return explicit || "never"
 }
 
+const OPTIONAL_SIGNING_ENV_KEYS = [
+  "CSC_LINK",
+  "CSC_KEY_PASSWORD",
+  "CSC_NAME",
+  "CSC_ILINK",
+  "CSC_IKEY_PASSWORD",
+  "WIN_CSC_LINK",
+  "WIN_CSC_KEY_PASSWORD",
+  "APPLE_ID",
+  "APPLE_APP_SPECIFIC_PASSWORD",
+  "APPLE_TEAM_ID",
+  "APPLE_API_KEY",
+  "APPLE_API_KEY_ID",
+  "APPLE_API_ISSUER",
+]
+
+const hasEnv = (key) => typeof process.env[key] === "string" && process.env[key].trim().length > 0
 const targetArch = resolveTargetArch()
 const publishMode = resolvePublishMode()
-const macSigningEnabled = Boolean(process.env.CSC_LINK || process.env.CSC_NAME)
-const notarizeEnabled = macSigningEnabled && Boolean(
-  (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)
-  || (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
+const macSigningEnabled = hasEnv("CSC_LINK") || hasEnv("CSC_NAME")
+const notarizeEnabled = macSigningEnabled && (
+  (hasEnv("APPLE_ID") && hasEnv("APPLE_APP_SPECIFIC_PASSWORD") && hasEnv("APPLE_TEAM_ID"))
+  || (hasEnv("APPLE_API_KEY") && hasEnv("APPLE_API_KEY_ID") && hasEnv("APPLE_API_ISSUER"))
 )
 
 function run(command, commandArgs, cwd = root, extraEnv = {}) {
   const env = { ...process.env, ...extraEnv }
+  // GitHub Actions expands unset secrets to empty strings (""); electron-builder treats CSC_LINK=""
+  // as a relative file path (resolving to projectDir) and fails with "<projectDir> not a file".
+  for (const key of OPTIONAL_SIGNING_ENV_KEYS) {
+    if (typeof env[key] === "string" && env[key].trim() === "") {
+      delete env[key]
+    }
+  }
   const result = process.platform === "win32"
     ? spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command, ...commandArgs], {
       cwd,
