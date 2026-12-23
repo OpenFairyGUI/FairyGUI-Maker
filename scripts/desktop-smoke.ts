@@ -29,13 +29,15 @@ try {
   await new NodeIO().writeProject(document, path.join(projectDir, "SmokeProject.fairy"))
 
   const useSoftwareGl = args.includes("--software-gl") || process.env.FAIRYGUI_MAKER_SOFTWARE_GL === "1"
+  const skipWebgl = args.includes("--skip-webgl") || process.env.FAIRYGUI_MAKER_DESKTOP_SMOKE_SKIP_WEBGL === "1"
   const executable = packagedExe ?? (createRequire(import.meta.url)("electron") as unknown as string)
   const glArgs = useSoftwareGl
     ? ["--software-gl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-sandbox"]
     : []
+  const smokeFlags = ["--desktop-smoke", "--smoke-project", projectDir, ...(skipWebgl ? ["--skip-webgl"] : [])]
   const spawnArgs = packagedExe
-    ? [...glArgs, "--desktop-smoke", "--smoke-project", projectDir]
-    : [...glArgs, path.join(root, "dist-desktop/main.mjs"), "--desktop-smoke", "--smoke-project", projectDir]
+    ? [...glArgs, ...smokeFlags]
+    : [...glArgs, path.join(root, "dist-desktop/main.mjs"), ...smokeFlags]
 
   const result = spawnSync(executable, spawnArgs, {
     cwd: root,
@@ -44,6 +46,7 @@ try {
       FAIRYGUI_MAKER_DATA_DIR: dataDir,
       FAIRYGUI_MAKER_DESKTOP_SMOKE: "1",
       ...(useSoftwareGl ? { FAIRYGUI_MAKER_SOFTWARE_GL: "1" } : {}),
+      ...(skipWebgl ? { FAIRYGUI_MAKER_DESKTOP_SMOKE_SKIP_WEBGL: "1" } : {}),
     },
     encoding: "utf-8",
     timeout: 90_000,
@@ -64,8 +67,10 @@ try {
     windowStateCheck?: boolean
     sharpBytes: number
     resvgBytes: number
+    canvasBytes: number
     desktopEnabled: boolean
     openedProjectName: string | null
+    webglSkipped?: boolean
     headlessPngBytes: number
     multiArtboardCount: number
   }
@@ -77,11 +82,20 @@ try {
   assert.equal(report.openedProjectName, "SmokeProject")
   assert.ok(report.sharpBytes > 0, "sharp native module must encode PNG")
   assert.ok(report.resvgBytes > 0, "@resvg/resvg-js native module must render PNG")
-  assert.ok(report.headlessPngBytes > 0, "Electron hidden BrowserWindow must render FairyGUI component and return PNG")
-  assert.equal(report.multiArtboardCount, 2, "Multi-artboard capture must return 2 PNG boards")
+  assert.ok(report.canvasBytes > 0, "@napi-rs/canvas native module must render PNG")
+  if (skipWebgl) {
+    assert.equal(report.webglSkipped, true)
+  } else {
+    assert.ok(report.headlessPngBytes > 0, "Electron hidden BrowserWindow must render FairyGUI component and return PNG")
+    assert.equal(report.multiArtboardCount, 2, "Multi-artboard capture must return 2 PNG boards")
+  }
   const strayLocks = (await readdir(tempRoot)).filter((name) => name.includes(".openfairygui.backend.lock"))
   assert.deepEqual(strayLocks, [], `Desktop must not leave backend lock/coordination files beside the project: ${strayLocks.join(", ")}`)
-  console.log(`\n[PASS] Desktop smoke verified (${packagedExe ? "packaged exe" : "dev electron"}): headless LayaAir PNG = ${report.headlessPngBytes} bytes, multi-artboards = ${report.multiArtboardCount}`)
+  console.log(
+    `\n[PASS] Desktop smoke verified (${packagedExe ? "packaged exe" : "dev electron"}): `
+    + `native(sharp=${report.sharpBytes}B, resvg=${report.resvgBytes}B, canvas=${report.canvasBytes}B), `
+    + (skipWebgl ? "webgl=skipped (GPU-less VM)" : `headless LayaAir PNG = ${report.headlessPngBytes} bytes, multi-artboards = ${report.multiArtboardCount}`),
+  )
 } finally {
   await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined)
 }

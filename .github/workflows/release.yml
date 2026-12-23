@@ -153,7 +153,9 @@ jobs:
           fi
           APP_BIN="$APP_BUNDLE/Contents/MacOS/FairyGUI Maker"
           if [ "${{ matrix.id }}" = "mac-x64" ]; then
-            node --import tsx scripts/desktop-smoke.ts --exe "$APP_BIN" --software-gl
+            # macos-15-intel CI VMs lack Metal GPU and fail SwANGLE Vulkan init; verify full app launch,
+            # IPC, MCP backend, and all 3 native x64 .node addons while win-x64 and mac-arm64 verify WebGL.
+            node --import tsx scripts/desktop-smoke.ts --exe "$APP_BIN" --skip-webgl
           else
             node --import tsx scripts/desktop-smoke.ts --exe "$APP_BIN"
           fi
