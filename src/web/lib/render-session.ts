@@ -2,6 +2,10 @@ import type { RenderSessionState, ViewerOperation, ViewerViewState } from "../..
 import { getRenderSession, RendererRequestError, sendRenderCommand } from "./api"
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never
 
+export function isHostHeadlessBrowser(): boolean {
+  return Boolean((globalThis as { __FAIRYGUI_MAKER_HEADLESS__?: unknown }).__FAIRYGUI_MAKER_HEADLESS__)
+}
+
 /** Workbench commands use HTTP; only the renderer delivery loop owns the MessageChannel. */
 export function createRenderSessionClient(initial: RenderSessionState, onState: (state: RenderSessionState) => void, signal: AbortSignal) {
   let state = initial
@@ -10,7 +14,7 @@ export function createRenderSessionClient(initial: RenderSessionState, onState: 
     if (signal.aborted || next.renderSessionId !== state.renderSessionId || next.stateSeq < state.stateSeq) return
     state = next
     onState(state)
-    if (state.rendered && !state.observation && !observing) {
+    if (!isHostHeadlessBrowser() && state.rendered && !state.observation && !observing) {
       observing = true
       void observe().catch(() => undefined).finally(() => { observing = false })
     }
@@ -34,6 +38,25 @@ export function createRenderSessionClient(initial: RenderSessionState, onState: 
     refresh,
     get state() { return state },
     render: (packageId: string, componentId: string) => send({ kind: "render", expectedStateVersion: state.semanticStateVersion, payload: { packageId, componentId } }),
+    /** Default startup render: only runs on an untouched session (v0) and yields silently if an Agent rendered first. */
+    async renderInitial(packageId: string, componentId: string) {
+      if (state.semanticStateVersion !== 0 || state.rendered) return null
+      try {
+        const response = await sendRenderCommand(
+          state.renderSessionId,
+          { kind: "render", expectedStateVersion: 0, payload: { packageId, componentId }, requestId: crypto.randomUUID() },
+          signal,
+        )
+        accept(response.session)
+        return response.result
+      } catch (error) {
+        if (error instanceof RendererRequestError && error.status === 409) {
+          await refresh().catch(() => undefined)
+          return null
+        }
+        throw error
+      }
+    },
     applyOperations: (operations: ViewerOperation[]) => send({ kind: "update", expectedStateVersion: state.semanticStateVersion, payload: { operations } }),
     setView: (view: Partial<ViewerViewState>) => send({ kind: "view", expectedViewStateVersion: state.viewStateVersion, payload: view }),
     observe,

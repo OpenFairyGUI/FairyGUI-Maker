@@ -3,7 +3,7 @@ import { hc } from "hono/client"
 import type { AppType } from "../../server/index"
 import type { ArtifactManifest, ArtifactSummary } from "../../artifact-protocol"
 import type { ProjectAssetAnalysis } from "../../asset-analysis"
-import { VIEWER_PROTOCOL_VERSION, type ViewerBrokerCommand, type ViewerProjectCatalog, type RenderSessionState, type RenderCommandResult } from "../../viewer-protocol"
+import { VIEWER_PROTOCOL_VERSION, type ViewerBrokerCommand, type ViewerProjectCatalog, type ViewerViewState, type RenderSessionState, type RenderCommandResult } from "../../viewer-protocol"
 import type { z } from "zod"
 import type { renderSessionCommandSchema } from "../../server/viewer"
 import type { VisualBaselineDetail, VisualBaselineListItem } from "../../server/visual-baselines"
@@ -117,6 +117,7 @@ export async function registerViewerRenderer(input: {
   sourceRevision: string
   protocolVersion: typeof VIEWER_PROTOCOL_VERSION
   catalog: ViewerProjectCatalog
+  view?: Partial<ViewerViewState>
 }, signal?: AbortSignal) {
   const response = await fetch("/api/renderers", {
     method: "POST",
@@ -130,7 +131,7 @@ export async function registerViewerRenderer(input: {
   }
 }
 
-export async function registerPlayerRenderer(input: { artifactId: string; sourceRevision: string; protocolVersion: typeof VIEWER_PROTOCOL_VERSION }, signal?: AbortSignal) {
+export async function registerPlayerRenderer(input: { artifactId: string; sourceRevision: string; protocolVersion: typeof VIEWER_PROTOCOL_VERSION; view?: Partial<ViewerViewState> }, signal?: AbortSignal) {
   const response = await fetch("/api/renderers", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

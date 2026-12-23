@@ -137,12 +137,14 @@ export const rendererRegistrationSchema = z.union([
     protocolVersion: z.literal(VIEWER_PROTOCOL_VERSION),
     sourceRevision: z.string().min(1).max(128),
     catalog: viewerProjectCatalogSchema.optional(),
+    view: renderViewSchema.optional(),
   }),
   z.object({
     mode: z.literal("player"),
     artifactId: z.string().min(1),
     protocolVersion: z.literal(VIEWER_PROTOCOL_VERSION),
     sourceRevision: z.string().min(1).max(128),
+    view: renderViewSchema.optional(),
   }),
 ])
 
@@ -258,7 +260,7 @@ export class ViewerRenderBroker {
       interactions: [],
       observation: null,
       rendered: null,
-      view: { zoom: 1, background: "#202226", width: 1, height: 1 },
+      view: { zoom: 1, background: "#202226", width: 1, height: 1, ...input.view },
       catalog: mode === "viewer" && "catalog" in input ? input.catalog ?? null : null,
       userAgent: meta.userAgent?.slice(0, 512) ?? null,
     }

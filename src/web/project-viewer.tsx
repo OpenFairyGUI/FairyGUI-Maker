@@ -12,7 +12,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { ErrorState, ViewerLoading, projectSourceLabel } from "@/components/workbench"
 import type { VisualCaptureInfo } from "@/design-import"
 import { getProject, getProjects, type RegisteredProjectData } from "@/lib/api"
-import { watchRenderViewport, type RenderSessionClient } from "@/lib/render-session"
+import { isHostHeadlessBrowser, watchRenderViewport, type RenderSessionClient } from "@/lib/render-session"
 import { readViewerProject, startViewerRenderer } from "@/lib/viewer"
 import type { RenderSessionState } from "../viewer-protocol"
 
@@ -117,10 +117,12 @@ export function ProjectViewer({ project, compact = false, onCapture }: { project
         stopRenderer = renderer.stop
         if (disposed) { renderer.stop(); return }
         setSession(renderer.client)
-        await renderer.client.setView({ width: Math.max(1, frame.clientWidth), height: Math.max(1, frame.clientHeight) })
-        watchRenderViewport(frame, renderer.client, commandFailed, lifetime.signal)
-        const pkg = bundle.data.catalog.packages.find((candidate) => candidate.components.length > 0)
-        if (pkg) await renderer.client.render(pkg.packageId, pkg.components[0].id).catch(commandFailed)
+        if (!isHostHeadlessBrowser()) {
+          await renderer.client.setView({ width: Math.max(1, frame.clientWidth), height: Math.max(1, frame.clientHeight) })
+          watchRenderViewport(frame, renderer.client, commandFailed, lifetime.signal)
+          const pkg = bundle.data.catalog.packages.find((candidate) => candidate.components.length > 0)
+          if (pkg) await renderer.client.renderInitial(pkg.packageId, pkg.components[0].id).catch(commandFailed)
+        }
         setRenderSessionId(renderer.renderSessionId)
       } catch (error) {
         if (!disposed) {
