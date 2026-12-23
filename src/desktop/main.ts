@@ -63,6 +63,14 @@ const SMOKE_PROJECT_ARG = (() => {
   return process.env.FAIRYGUI_MAKER_DESKTOP_SMOKE_PROJECT ?? ""
 })()
 
+// Allow CI smoke runs on GPU-less VMs (such as macos-15-intel) to render WebGL via ANGLE SwiftShader
+// without changing hardware GPU defaults for normal desktop users.
+if (SMOKE_MODE && (process.env.FAIRYGUI_MAKER_SOFTWARE_GL === "1" || process.argv.includes("--software-gl"))) {
+  app.commandLine.appendSwitch("use-gl", "angle")
+  app.commandLine.appendSwitch("use-angle", "swiftshader")
+  app.commandLine.appendSwitch("enable-unsafe-swiftshader")
+}
+
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 
 async function resolveWebDist(): Promise<string> {
