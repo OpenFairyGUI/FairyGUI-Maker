@@ -28,12 +28,14 @@ try {
   await mkdir(projectDir, { recursive: true })
   await new NodeIO().writeProject(document, path.join(projectDir, "SmokeProject.fairy"))
 
-  const require = createRequire(import.meta.url)
-  const electronExe = require("electron") as unknown as string
-  const executable = packagedExe ?? electronExe
+  const useSoftwareGl = args.includes("--software-gl") || process.env.CI === "true" || process.env.FAIRYGUI_MAKER_SOFTWARE_GL === "1"
+  const executable = packagedExe ?? (createRequire(import.meta.url)("electron") as unknown as string)
+  const glArgs = useSoftwareGl
+    ? ["--software-gl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+    : []
   const spawnArgs = packagedExe
-    ? ["--desktop-smoke", "--smoke-project", projectDir]
-    : [path.join(root, "dist-desktop/main.mjs"), "--desktop-smoke", "--smoke-project", projectDir]
+    ? [...glArgs, "--desktop-smoke", "--smoke-project", projectDir]
+    : [...glArgs, path.join(root, "dist-desktop/main.mjs"), "--desktop-smoke", "--smoke-project", projectDir]
 
   const result = spawnSync(executable, spawnArgs, {
     cwd: root,
@@ -41,6 +43,7 @@ try {
       ...process.env,
       FAIRYGUI_MAKER_DATA_DIR: dataDir,
       FAIRYGUI_MAKER_DESKTOP_SMOKE: "1",
+      ...(useSoftwareGl ? { FAIRYGUI_MAKER_SOFTWARE_GL: "1" } : {}),
     },
     encoding: "utf-8",
     timeout: 90_000,
