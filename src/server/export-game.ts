@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises"
 import path from "node:path"
+import {
+  materializeSessionDocument,
+  publishBackendSession,
+  type BackendRuntime,
+} from "@openfairygui/backend/node"
 import { ProjectType } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 import { resolvePublishOptions } from "@openfairygui/functions"
@@ -118,6 +123,7 @@ export class GameExportService {
   constructor(
     private readonly runtime: Pick<OpenFairyGuiBackendRuntime, "getSession">,
     private readonly dataDir: string,
+    private readonly backendRuntime?: BackendRuntime,
   ) {
     const paths = getMakerConfigFilePaths(dataDir, "exportProfiles")
     this.profilesFile = paths.path
@@ -198,38 +204,94 @@ export class GameExportService {
         return { ok: false, error: { code: "export_output_overlaps_project", message: "导出目录不能与 FairyGUI 工程根目录、assets 或 settings 重叠。" } }
       }
 
-      const fairyPath = await resolveFairyPath(projectRoot)
-      const document = await new NodeIO().readProject(fairyPath)
-      const resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
-      document.getRoot().setProjectType(resolvedProjectType)
-      const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
+      let resolvedProjectType: number
+      let selectedPackages: string[]
+      let publishedFiles: Array<{ path: string; size: number }>
 
-      const allPackageNames = resolved.packages && resolved.packages.length > 0
-        ? resolved.packages
-        : document.getRoot().listPackages().map((pkg) => pkg.getName())
-      const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
-      const selectedPackages = requestedNames
-        ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
-        : allPackageNames
-      if (selectedPackages.length === 0) {
-        return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
+      if (this.backendRuntime) {
+        const materialized = await materializeSessionDocument(this.backendRuntime, {
+          sessionId: parsed.data.sessionId,
+          expectedRevision: parsed.data.expectedRevision,
+          allowDirty: false,
+        })
+        if (!materialized.ok) {
+          if (materialized.error.code === "session_not_found") {
+            return { ok: false, error: { code: "export_session_unavailable", message: "当前工程会话不可用，请重新打开工程。" } }
+          }
+          if (materialized.error.code === "stale_write") {
+            return { ok: false, error: { code: "export_revision_stale", message: "工程状态已更新，请刷新后重新导出。" } }
+          }
+          if (materialized.error.code === "session_dirty") {
+            return { ok: false, error: { code: "export_requires_saved_session", message: "导出前请先保存工程修改，确保导出的 .fui 与磁盘一致。" } }
+          }
+          return { ok: false, error: { code: "export_failed", message: materialized.error.message } }
+        }
+        const document = materialized.data.document
+        resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
+        const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
+        const allPackageNames = resolved.packages && resolved.packages.length > 0
+          ? resolved.packages
+          : document.getRoot().listPackages().map((pkg) => pkg.getName())
+        const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
+        selectedPackages = requestedNames
+          ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
+          : allPackageNames
+        if (selectedPackages.length === 0) {
+          return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
+        }
+        const published = await publishBackendSession(this.backendRuntime, {
+          sessionId: parsed.data.sessionId,
+          expectedRevision: parsed.data.expectedRevision,
+          allowDirty: false,
+          output: stagingOutput,
+          targetProjectType: resolvedProjectType,
+          compressed: resolved.compressed,
+          fileExtension: resolved.fileExtension,
+          packages: selectedPackages,
+          atlas: resolved.atlas,
+          plugins: [],
+          allowProjectPlugins: false,
+          codeGeneration: false,
+        })
+        if (!published.ok) {
+          return { ok: false, error: { code: "export_failed", message: published.error.message } }
+        }
+        publishedFiles = published.data.files
+      } else {
+        const fairyPath = await resolveFairyPath(projectRoot)
+        const document = await new NodeIO().readProject(fairyPath)
+        resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
+        document.getRoot().setProjectType(resolvedProjectType)
+        const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
+
+        const allPackageNames = resolved.packages && resolved.packages.length > 0
+          ? resolved.packages
+          : document.getRoot().listPackages().map((pkg) => pkg.getName())
+        const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
+        selectedPackages = requestedNames
+          ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
+          : allPackageNames
+        if (selectedPackages.length === 0) {
+          return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
+        }
+
+        const result = await publishNode({
+          document,
+          output: stagingOutput,
+          compressed: resolved.compressed,
+          fileExtension: resolved.fileExtension,
+          packages: selectedPackages,
+          assetsPath: path.join(path.dirname(fairyPath), "assets"),
+          atlas: resolved.atlas,
+          plugins: [],
+          codeGeneration: false,
+        })
+        publishedFiles = result.files
       }
-
-      const result = await publishNode({
-        document,
-        output: stagingOutput,
-        compressed: resolved.compressed,
-        fileExtension: resolved.fileExtension,
-        packages: selectedPackages,
-        assetsPath: path.join(path.dirname(fairyPath), "assets"),
-        atlas: resolved.atlas,
-        plugins: [],
-        codeGeneration: false,
-      })
 
       // Ensure every emitted file lies strictly inside stagingOutput before touching outputDir.
       const stagedFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
-      for (const file of result.files) {
+      for (const file of publishedFiles) {
         const absolutePath = path.resolve(file.path)
         const relativePath = path.relative(stagingOutput, absolutePath)
         if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {

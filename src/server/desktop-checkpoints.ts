@@ -220,6 +220,7 @@ export class DesktopCheckpointService {
     checkpointId: string
     currentSessionId: string
     runtime: OpenFairyGuiBackendRuntime
+    revertInPlace?: (expectedRevision: number) => Promise<{ sessionId: string; revision: number; lastSavedRevision: number }>
     reopenCleanSession: () => Promise<{ sessionId: string; revision: number }>
   }): Promise<
     | { ok: true; newSessionId: string; revision: number; replayedCount: number; meta: TurnCheckpointMeta }
@@ -246,21 +247,38 @@ export class DesktopCheckpointService {
       }
     }
 
-    // Close current session cleanly, reopen from clean disk state, and replay exact pre-turn UAM transactions.
-    const closed = await input.runtime.closeSession({ sessionId: input.currentSessionId })
-    if (!closed.ok) {
-      return { ok: false, error: closed.error.message }
-    }
-    this.clearSession(input.currentSessionId)
+    // Prefer in-place disk revert (0.13.1+) to preserve sessionId and advisory lock; fall back to close + reopen.
+    let targetSessionId: string
+    let revision: number
+    let cleanSavedRevision: number
+    if (input.revertInPlace) {
+      try {
+        const reverted = await input.revertInPlace(currentSession.data.revision)
+        targetSessionId = reverted.sessionId
+        revision = reverted.revision
+        cleanSavedRevision = reverted.lastSavedRevision
+        this.sessionJournals.set(targetSessionId, [])
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    } else {
+      const closed = await input.runtime.closeSession({ sessionId: input.currentSessionId })
+      if (!closed.ok) {
+        return { ok: false, error: closed.error.message }
+      }
+      this.clearSession(input.currentSessionId)
 
-    const reopened = await input.reopenCleanSession()
-    let revision = reopened.revision
+      const reopened = await input.reopenCleanSession()
+      targetSessionId = reopened.sessionId
+      revision = reopened.revision
+      cleanSavedRevision = 0
+    }
     const replayedJournal: JournalEntry[] = []
 
     for (const batch of loaded.journal) {
       if (batch.operations.length === 0) continue
       const applied = await input.runtime.applyTransaction({
-        sessionId: reopened.sessionId,
+        sessionId: targetSessionId,
         expectedRevision: revision,
         operations: cloneOperations(batch.operations),
       })
@@ -279,9 +297,9 @@ export class DesktopCheckpointService {
     }
 
     // Overwrite journal cleanly with exact replayed entries (avoid double-counting if tracked runtime also recorded them).
-    this.sessionJournals.set(reopened.sessionId, replayedJournal)
+    this.sessionJournals.set(targetSessionId, replayedJournal)
 
-    // Remap earlier checkpoints in the same thread to the new sessionId and remove checkpoints newer than the target.
+    // Remap earlier checkpoints in the same thread to the active sessionId & clean saved revision, and remove newer checkpoints.
     const siblings = await this.listCheckpoints(input.projectPath, loaded.meta.threadId)
     for (const sibling of siblings) {
       if (sibling.createdAt >= loaded.meta.createdAt) {
@@ -291,8 +309,8 @@ export class DesktopCheckpointService {
         if (siblingLoaded) {
           const updated: StoredCheckpoint = {
             ...siblingLoaded.meta,
-            sessionId: reopened.sessionId,
-            beforeLastSavedRevision: 0,
+            sessionId: targetSessionId,
+            beforeLastSavedRevision: cleanSavedRevision,
             journal: siblingLoaded.journal.map((entry) => ({
               fromRevision: entry.fromRevision,
               toRevision: entry.toRevision,
@@ -309,7 +327,7 @@ export class DesktopCheckpointService {
 
     return {
       ok: true,
-      newSessionId: reopened.sessionId,
+      newSessionId: targetSessionId,
       revision,
       replayedCount: replayedJournal.length,
       meta: loaded.meta,

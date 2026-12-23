@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto"
 import { access, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
+  materializeSessionDocument,
+  revertBackendSession,
+  type BackendRuntime,
+} from "@openfairygui/backend/node"
+import {
   Document,
   generateId,
   liftDocumentToUamProject,
@@ -270,6 +275,7 @@ export class DesktopProjectService {
   constructor(private readonly deps: {
     dataDir: string
     runtime: OpenFairyGuiBackendRuntime
+    backendRuntime?: BackendRuntime
     projects: Map<string, RegisteredProject>
     assetAnalyses: Map<string, ProjectAssetAnalysis>
     saveGrants: HostSaveGrants
@@ -570,6 +576,35 @@ export class DesktopProjectService {
   async discardDraft(sessionId: string): Promise<DesktopProjectSummary> {
     const canonicalDir = this.getCanonicalPathForSession(sessionId)
     if (!canonicalDir) throw new Error("工程会话已失效，无法回退草稿。")
+
+    // Prefer in-place revert (0.13.1+) to preserve sessionId and held advisory lock with zero unlock/relock race.
+    if (this.deps.backendRuntime) {
+      const current = this.deps.runtime.getSession({ sessionId })
+      if (!current.ok) throw new Error(current.error.message)
+      const reverted = await revertBackendSession(this.deps.backendRuntime, {
+        sessionId,
+        expectedRevision: current.data.revision,
+      })
+      if (!reverted.ok) throw new Error(reverted.error.message)
+      this.deps.checkpoints?.markSessionSaved(sessionId)
+      const baseline = buildOutlineSignature(this.deps.runtime, sessionId)
+      if (baseline) {
+        this.cleanBaselines.set(sessionId, {
+          packageSignatures: baseline.packageSignatures,
+          componentSignatures: baseline.componentSignatures,
+        })
+      }
+      const meta = this.sessionPaths.get(sessionId)
+      const projectName = meta?.fairyFile.replace(/\.fairy$/i, "") ?? path.basename(canonicalDir)
+      const preview = this.deps.ensureSessionPreview(sessionId, reverted.data.revision, {
+        name: projectName,
+        directoryName: path.basename(canonicalDir),
+        fairyPath: meta?.fairyFile ?? "",
+      })
+      if (!preview.ok) throw new Error(preview.error.message)
+      return this.computeSummary(preview.project, sessionId)
+    }
+
     const closed = await this.deps.runtime.closeSession({ sessionId })
     if (!closed.ok) throw new Error(closed.error.message)
     this.sessionPaths.delete(sessionId)
@@ -623,6 +658,25 @@ export class DesktopProjectService {
   async analyzeProject(projectId: string): Promise<ProjectAssetAnalysis> {
     const project = this.deps.projects.get(projectId)
     if (!project?.backendSession) throw new Error("工程会话未打开，无法执行资源体检。")
+
+    // Prefer in-memory session materialization (0.13.1+) so unsaved edits and newly imported assets are included.
+    if (this.deps.backendRuntime) {
+      const materialized = await materializeSessionDocument(this.deps.backendRuntime, {
+        sessionId: project.backendSession.sessionId,
+        expectedRevision: project.backendSession.revision,
+        allowDirty: true,
+      })
+      if (materialized.ok) {
+        const uam = liftDocumentToUamProject(materialized.data.document)
+        const analysis = await analyzeProjectAssets(uam, {
+          projectId: project.projectId,
+          sourceRevision: project.sourceRevision,
+        })
+        this.deps.assetAnalyses.set(project.projectId, analysis)
+        return analysis
+      }
+    }
+
     const canonicalDir = this.getCanonicalPathForSession(project.backendSession.sessionId)
     if (!canonicalDir) throw new Error("无法解析工程磁盘路径。")
     const snapshot = await createHostProjectSnapshot(canonicalDir)
@@ -905,30 +959,13 @@ export class DesktopProjectService {
         const prevColor = validHex(node.color)
         const nextColor = patch.color
         if ((nextColor ?? "").toLowerCase() !== (prevColor ?? "").toLowerCase()) {
-          props.imageProperties = {
-            color: nextColor ?? "",
-            flip: node.flip,
-            fillMethod: node.fillMethod,
-            fillOrigin: node.fillOrigin,
-            fillClockwise: node.fillClockwise,
-            fillAmount: node.fillAmount,
-          }
+          props.imageProperties = { color: nextColor ?? "" }
           appliedPatch.color = nextColor
           inversePatch.color = prevColor
         }
       } else if (node.kind === "graph") {
         if (typeof patch.color === "string" && patch.color.toLowerCase() !== String(node.fillColor ?? "").toLowerCase()) {
-          props.graphProperties = {
-            graphType: node.graphType,
-            lineSize: node.lineSize,
-            lineColor: node.lineColor,
-            fillColor: patch.color,
-            cornerRadius: node.cornerRadius,
-            points: node.points,
-            sides: node.sides,
-            startAngle: node.startAngle,
-            distances: node.distances,
-          }
+          props.graphProperties = { fillColor: patch.color }
           appliedPatch.color = patch.color
           inversePatch.color = validHex(node.fillColor) ?? "#ffffff"
         }
@@ -936,11 +973,7 @@ export class DesktopProjectService {
         const prevColor = validHex(node.color)
         const nextColor = patch.color
         if ((nextColor ?? "").toLowerCase() !== (prevColor ?? "").toLowerCase()) {
-          props.movieClipProperties = {
-            color: nextColor ?? "",
-            frame: node.frame,
-            playing: node.playing,
-          }
+          props.movieClipProperties = { color: nextColor ?? "" }
           appliedPatch.color = nextColor
           inversePatch.color = prevColor
         }
@@ -948,24 +981,7 @@ export class DesktopProjectService {
         const prevColor = validHex(node.color)
         const nextColor = patch.color
         if ((nextColor ?? "").toLowerCase() !== (prevColor ?? "").toLowerCase()) {
-          props.loaderProperties = {
-            url: node.url,
-            fill: node.fill,
-            shrinkOnly: node.shrinkOnly,
-            autoSize: node.autoSize,
-            useResize: node.useResize,
-            showErrorSign: node.showErrorSign,
-            align: node.align,
-            vAlign: node.vAlign,
-            playing: node.playing,
-            frame: node.frame,
-            color: nextColor ?? "",
-            fillMethod: node.fillMethod,
-            fillOrigin: node.fillOrigin,
-            fillClockwise: node.fillClockwise,
-            fillAmount: node.fillAmount,
-            clearOnPublish: node.clearOnPublish,
-          }
+          props.loaderProperties = { color: nextColor ?? "" }
           appliedPatch.color = nextColor
           inversePatch.color = prevColor
         }
@@ -1003,7 +1019,6 @@ export class DesktopProjectService {
             kind: "setImageResourceProps",
             selector: { packageId: imgPkgId, resourceId: imgRes.id },
             props: {
-              ...imgRes.image,
               scaleOption: nextScaleOption,
               scale9Grid: nextGrid,
             },
@@ -1065,11 +1080,33 @@ export class DesktopProjectService {
     const canonicalDir = this.getCanonicalPathForSession(input.sessionId) ?? path.resolve(input.projectPath)
     const rememberedMeta = this.sessionPaths.get(input.sessionId)
 
+    const backendRuntime = this.deps.backendRuntime
     const result = await this.deps.checkpoints.rollbackToCheckpoint({
       projectPath: canonicalDir,
       checkpointId: input.checkpointId,
       currentSessionId: input.sessionId,
       runtime: this.deps.runtime,
+      revertInPlace: backendRuntime
+        ? async (expectedRevision) => {
+          const reverted = await revertBackendSession(backendRuntime, {
+            sessionId: input.sessionId,
+            expectedRevision,
+          })
+          if (!reverted.ok) throw new Error(reverted.error.message)
+          const baseline = buildOutlineSignature(this.deps.runtime, input.sessionId)
+          if (baseline) {
+            this.cleanBaselines.set(input.sessionId, {
+              packageSignatures: baseline.packageSignatures,
+              componentSignatures: baseline.componentSignatures,
+            })
+          }
+          return {
+            sessionId: reverted.data.sessionId,
+            revision: reverted.data.revision,
+            lastSavedRevision: reverted.data.lastSavedRevision,
+          }
+        }
+        : undefined,
       reopenCleanSession: async () => {
         this.sessionPaths.delete(input.sessionId)
         this.cleanBaselines.delete(input.sessionId)

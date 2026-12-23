@@ -1,14 +1,13 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import test from "node:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import { createNodeBackendRuntime } from "@openfairygui/backend/node"
+import { createNodeBackendFileSystem, createNodeBackendRuntime } from "@openfairygui/backend/node"
 import { Document } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
-import { createHostBackendFileSystem, getHostSessionLockPath, PRIVATE_PROJECT_ERROR } from "../src/server/backend-files"
-import { getMakerLocksDir } from "../src/server/maker-paths"
+import { createHostBackendFileSystem, PRIVATE_PROJECT_ERROR } from "../src/server/backend-files"
 import { startMakerHost } from "../src/server/index"
 
 test("Host project writes exclude private data, ancestors and aliases while sibling projects remain editable", async (t) => {
@@ -46,8 +45,10 @@ test("Host project writes exclude private data, ancestors and aliases while sibl
     assert.equal(state.projects.length, 0)
     assert.equal(state.activity[0].errorCode, "project_open_failed")
     assert.ok(!(await readdir(root)).some((name) => name.includes(".backend.lock")), "denied opens must not create locks beside projects")
-    const locksBeforeOpen = await readdir(getMakerLocksDir(dataDir)).catch(() => [] as string[])
-    assert.deepEqual(locksBeforeOpen, [], "denied opens must not create locks in dataDir/locks")
+    const upstreamFs = createNodeBackendFileSystem()
+    const canonicalProject = await upstreamFs.resolvePath(projectDir)
+    const expectedLockPath = upstreamFs.getSessionLockPath!(canonicalProject)
+    assert.equal(await access(expectedLockPath).then(() => true, () => false), false, "denied opens must not create user-local locks")
     const opened = await call("open_session", { projectPath: projectDir })
     assert.equal(opened.ok, true)
     sessionId = opened.data.sessionId
@@ -55,13 +56,9 @@ test("Host project writes exclude private data, ancestors and aliases while sibl
       !(await readdir(root)).some((name) => name.includes(".backend.lock") || name.includes(".coordination")),
       "opening a project must not create lock or coordination entries beside the project directory",
     )
-    const expectedLockName = basename(getHostSessionLockPath(dataDir, projectDir))
-    const locksWhileOpen = await readdir(getMakerLocksDir(dataDir))
-    assert.ok(locksWhileOpen.includes(expectedLockName), `session lock should live in dataDir/locks (${expectedLockName})`)
-    const peerRuntime = createNodeBackendRuntime({
-      allowedProjectRoots: [root],
-      fileSystem: await createHostBackendFileSystem(dataDir),
-    })
+    assert.equal(await access(expectedLockPath).then(() => true, () => false), true, "session lock should live in upstream user-local lock dir")
+    // Standalone createNodeBackendRuntime() (e.g. external @openfairygui/mcp or CLI) must share the same advisory lock.
+    const peerRuntime = createNodeBackendRuntime({ allowedProjectRoots: [root] })
     const conflict = await peerRuntime.openSession({ projectPath: projectDir })
     assert.equal(conflict.ok, false)
     assert.equal(conflict.error.code, "lock_conflict")
@@ -82,14 +79,13 @@ test("Host project writes exclude private data, ancestors and aliases while sibl
       await assert.rejects(fs.runProjectWriteTransaction!(projectPath, write), { code: PRIVATE_PROJECT_ERROR })
     }
     await call("close_session", { sessionId }); sessionId = undefined
-    const locksAfterClose = await readdir(getMakerLocksDir(dataDir))
-    assert.ok(!locksAfterClose.includes(expectedLockName), "closing a session must release its consolidated lock file")
+    assert.equal(await access(expectedLockPath).then(() => true, () => false), false, "closing a session must release its user-local lock file")
     assert.ok(
       !(await readdir(root)).some((name) => name.includes(".backend.lock") || name.includes(".coordination")),
       "project parent directory must remain clean after session close",
     )
     const reopenedByPeer = await peerRuntime.openSession({ projectPath: projectDir })
-    assert.equal(reopenedByPeer.ok, true, "peer runtime sharing dataDir can acquire the lock after close")
+    assert.equal(reopenedByPeer.ok, true, "standalone peer runtime can acquire the shared lock after close")
     await peerRuntime.closeSession({ sessionId: reopenedByPeer.data.sessionId })
     await rename(projectDir, `${projectDir}-original`)
     await symlink(insideDir, projectDir, process.platform === "win32" ? "junction" : "dir")
