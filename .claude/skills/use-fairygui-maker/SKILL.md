@@ -18,11 +18,15 @@ Choose the local CLI or connected Maker Host for the requested workflow. Keep pr
 | Import BMFont `.fnt` or build stylized art-number BitmapFont (from SVGs, loose PNGs, or sprite sheet) | MCP `import_bitmap_font` or `build_bitmap_font` | Packs RGBA atlas + standard `.fnt` into `/fonts/` or `/ai_generated/fonts/` of the unsaved session; natively rendered in Viewer & Player |
 | Import `.jta` / sequence PNGs / sprite sheet or build multi-frame SVG MovieClip FX | MCP `import_movieclip_asset` or `build_movieclip_asset` | Encodes valid `.jta` v102 binary into `/fx/` or `/ai_generated/fx/` of the unsaved session; natively played in Viewer & Player |
 | Import Spine skeleton bundle (`.json`/`.skel` + `.atlas` + `.png`) and wire `GLoader3D` | MCP `import_spine_bundle`, then attach `GLoader3D` with returned `uiUrl`, `animations`, `skins` | Validates companion `.atlas`/`.png`, writes `SpineResource` + `requireIds` into `/spine/`; Viewer renders bounding-box + animation/skin placeholder while published `.fui` exports full files for game engines |
+| Audit UI craft quality (center pivots, Relations stretch traps, touch targets, 9-slice, text clipping) | MCP `lint_component_craft` (read-only) | Advisory craft score and actionable node-level diagnostics; run before handoff |
+| Extract/translate multi-language `strings.xml` and preview live locales or UI branches | MCP `extract_project_strings`, `save_locale_strings`, `list_project_locales`, then `set_render_view({ view: { locale, branch } })` | Stored in Maker's per-project `i18n/` store as standard FairyGUI `strings.xml` (never mutates `.fairy`); live-previewable in Viewer & Player |
+| Verify real responsive `Relations` across target screen aspect ratios | MCP `set_render_view({ view: { width, height, fitMode: "fullscreen" } })` | Temporary render-session memory only; resizes root component to viewport size to exercise real Relations |
 | Import `.fig`, `.psd`, or a Maker Import Bundle as a new project | Local CLI (`import` / `handoff compile`) or Workbench Draft | Draft state; project files only on explicit import/Materialize |
 | Reimport changed local design sources | Local CLI dry-run, then approved plan digest | Three-way merge into the existing project |
 | Create or refine reusable UI components, states, layout or motion | Backend authoring + Viewer; Player for published acceptance | Same transaction and save rules as project editing |
 | Inspect, edit, or save a `.fairy` project | OpenFairyGUI backend session | Explicit revision plus owner-granted session permission for ordinary saves, or a one-time Host Save Grant |
 | Inspect resource health/references | Asset Manager + `inspect_project_assets` | Advisory analysis for one source revision |
+| Deduplicate duplicate assets or prune strictly unused binary assets | MCP `dedupe_duplicate_assets` / `prune_unused_assets` (always preview with `dryRun: true` first) | Single atomic draft transaction (`retargetResourceReferences` + `removeResource`); never deletes components or exported items by default, never writes disk directly |
 | Preview the current unpublished project | Viewer | Render-session memory only |
 | Validate imported `.fui` / `_fui.bytes` output | Player | Artifact remains immutable |
 | Publish a saved project and validate the result | `publish_artifact`, then Player | New immutable Artifact in Maker's data directory; the project is not written |
@@ -68,6 +72,7 @@ Inspect existing resources and the requested behavior before choosing a represen
 Apply baseline FairyGUI craft rules proactively on new or refined UI (details and enum table in [references/ui-authoring.md](references/ui-authoring.md#ui-craft-checklist-pivots-button-feedback-and-relations)):
 - **Center pivot for scaling/rotation**: Set `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false` on any component or node that scales/rotates (`GButton` with `downEffect: 2`, recommended `downEffectValue: 0.94`–`0.96`; hover cards; bounce-in popups; `GearSize`/`Transition` targets) so motion anchors to the center without shifting top-left layout coordinates.
 - **Responsive Relations by default**: Set initial geometry first, then attach `relations` (`targetNodeId: ""` for parent; use `Width(14)` / `Height(15)` / `Size(24)` to stretch — never `[Left_Left(0), Right_Right(6)]` which shifts right without stretching). Anchor full-screen dimmers and 9-slice button/dialog skins with `Size(24)`, modal bodies with `Center_Center(3) + Middle_Middle(10)`, and edge HUDs/close buttons to their corners.
+- **Self-audit & responsive/locale verification**: Run `lint_component_craft` after authoring or refining UI to catch missing pivots, Relations traps, small touch targets, or un-sliced stretches before handoff; test screen-level responsiveness with `set_render_view({ view: { width, height, fitMode: "fullscreen" } })`, and verify multi-language layouts via `extract_project_strings` → `save_locale_strings` → `set_render_view({ view: { locale } })`.
 
 When creating a screen from scratch (or filling missing artwork), follow this strict **visual asset hierarchy** so game screens do not devolve into flat vector wireframes:
 
@@ -141,7 +146,11 @@ Use `list_viewer_components` to find the authorized projectId, then call `inspec
 
 Session preview projects load resource bytes on demand and do not provide full-project asset analysis. Use an explicitly authorized saved directory for that workflow.
 
-Use `{projectId, packageId, resourceId, direction: "both", limit: 100}` for one resource. Repeat identical selectors with `nextCursor` until null to read all issues and incoming/outgoing references. For a large issue group, use its `issueId` with `{projectId, issueId, limit: 100}` to page every affected resource key. Stale cursors or issue IDs require a fresh query. Results are `analysisOwner: "browser"`, `trust: "advisory"`; zero references do not authorize deletion, and Maker exposes no delete/rename/merge/reference-rewrite asset operation.
+Use `{projectId, packageId, resourceId, direction: "both", limit: 100}` for one resource. Repeat identical selectors with `nextCursor` until null to read all issues and incoming/outgoing references. For a large issue group, use its `issueId` with `{projectId, issueId, limit: 100}` to page every affected resource key. Stale cursors or issue IDs require a fresh query. Results are `analysisOwner: "browser"`, `trust: "advisory"`; zero references do not authorize blind deletion.
+
+For safe, transaction-based asset hygiene inside an open Backend session:
+- Use `dedupe_duplicate_assets({ sessionId, dryRun: true })` first to preview byte-identical same-branch duplicates, verify canonical survivors (preferring exported, `Common`/`Shared` packages, and matching 9-slice metadata), and inspect skipped items before applying with `dryRun: false`.
+- Use `prune_unused_assets({ sessionId, dryRun: true })` first to preview unexported, zero-inbound-reference non-component binary assets (cross-checked by `@openfairygui/core`) before applying with `dryRun: false`. Neither tool deletes components or writes directly to disk; persistence still follows normal Host Save Grants.
 
 ## Validate a published Artifact in Player
 

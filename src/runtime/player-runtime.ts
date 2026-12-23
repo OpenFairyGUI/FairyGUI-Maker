@@ -44,9 +44,19 @@ const runtime = {
   interactionSeq: 0,
   zoom: 1,
   background: "#202226",
+  fitMode: "contain" as "contain" | "fullscreen",
+  locale: "",
+  stringsXml: "",
+  branch: "",
+  originalStringTables: new WeakMap<object, string[]>(),
+  lastPkgSpec: null as { packageId: string; packageName: string } | null,
+  lastComponentSpec: null as { id: string; name: string } | null,
+  rootDesignWidth: 0,
+  rootDesignHeight: 0,
   panX: 0,
   panY: 0,
   checkerboard: false,
+  muted: false,
   checkerSprite: null as any,
   lastRootKey: "",
   width: Math.max(1, innerWidth),
@@ -93,7 +103,7 @@ async function boot() {
   installResourceLoadBudget(runtime.loaderUrls, runtime.imageUrls)
   installConstructionBudget()
   fgui.GRoot.prototype.playOneShotSound = (url: string, volume = 1) => playRuntimeAudio(runtime.audios, url,
-    Laya.SoundManager.muted || Laya.SoundManager.soundMuted ? 0 : volume * Laya.SoundManager.soundVolume)
+    runtime.muted || Laya.SoundManager.muted || Laya.SoundManager.soundMuted ? 0 : volume * Laya.SoundManager.soundVolume)
   bindInteractionEvents()
   pickOverlay = createPickOverlay({
     getRoot: () => runtime.current,
@@ -138,12 +148,41 @@ async function handleCommand(command: ViewerCommand) {
         return
       }
       case "set-view": {
-        const view = { zoom: runtime.zoom, background: runtime.background, width: runtime.width, height: runtime.height, ...command.view }
+        const nextFitMode = command.view.fitMode === "fullscreen" || command.view.fitMode === "contain"
+          ? command.view.fitMode
+          : runtime.fitMode
+        const nextLocale = typeof command.view.locale === "string" ? command.view.locale : runtime.locale
+        const nextStringsXml = typeof command.view.stringsXml === "string" ? command.view.stringsXml : runtime.stringsXml
+        const nextBranch = typeof command.view.branch === "string" ? command.view.branch : runtime.branch
+        const view = {
+          zoom: runtime.zoom,
+          background: runtime.background,
+          width: runtime.width,
+          height: runtime.height,
+          ...command.view,
+          fitMode: nextFitMode,
+          locale: nextLocale,
+          stringsXml: nextStringsXml,
+          branch: nextBranch,
+        }
         if (!Number.isFinite(view.zoom) || view.zoom < 0.1 || view.zoom > 4 || !/^#[0-9a-fA-F]{6}$/.test(view.background)) throw new Error("Invalid render view")
         if (!Number.isInteger(view.width) || !Number.isInteger(view.height)) throw new Error("Invalid viewport")
         checkImageDimensions(view.width, view.height)
-        Object.assign(runtime, view)
+        const needsRebuild = Boolean(runtime.current && runtime.lastPkgSpec && runtime.lastComponentSpec)
+          && (nextStringsXml !== runtime.stringsXml || nextBranch !== runtime.branch)
+        runtime.zoom = view.zoom
+        runtime.background = view.background
+        runtime.width = view.width
+        runtime.height = view.height
+        runtime.fitMode = nextFitMode
+        runtime.locale = nextLocale
+        runtime.stringsXml = nextStringsXml
+        runtime.branch = nextBranch
+        applyPlayerLocalizationAndBranch()
         Laya.stage.bgColor = view.background
+        if (needsRebuild) {
+          await rebuildCurrentArtifactComponent()
+        }
         resize()
         respond(command.requestId, { view, ...(runtime.current ? { observation: createObservation() } : {}) })
         return
@@ -160,9 +199,10 @@ async function handleCommand(command: ViewerCommand) {
         if (typeof command.panX === "number" && Number.isFinite(command.panX)) runtime.panX = Math.round(command.panX)
         if (typeof command.panY === "number" && Number.isFinite(command.panY)) runtime.panY = Math.round(command.panY)
         if (typeof command.checkerboard === "boolean") runtime.checkerboard = command.checkerboard
+        if (typeof command.muted === "boolean") runtime.muted = command.muted
         updateCheckerboard()
         layoutCurrent()
-        respond(command.requestId, { panX: runtime.panX, panY: runtime.panY, checkerboard: runtime.checkerboard })
+        respond(command.requestId, { panX: runtime.panX, panY: runtime.panY, checkerboard: runtime.checkerboard, muted: runtime.muted })
         return
       }
       case "play-transition":
@@ -216,6 +256,7 @@ async function renderArtifact(source: PlayerRenderSource): Promise<ViewerRendere
   const pkgSpec = source.artifact.packages.find(({ packageId }) => packageId === source.packageId)
   const componentSpec = pkgSpec?.components.find(({ id }) => id === source.componentId)
   if (!pkgSpec || !componentSpec) throw new Error(`Artifact 组件不存在：${source.packageId}/${source.componentId}`)
+  applyPlayerLocalizationAndBranch()
   const pkg = fgui.UIPackage.getById(pkgSpec.packageId)
   const item = pkg?.getItemById(source.componentId)
   if (!pkg || !item || item.name !== componentSpec.name) throw new Error(`UIPackage 未注册组件：${pkgSpec.packageName}/${componentSpec.name}`)
@@ -227,6 +268,10 @@ async function renderArtifact(source: PlayerRenderSource): Promise<ViewerRendere
     runtime.panY = 0
   }
   runtime.lastRootKey = rootKey
+  runtime.lastPkgSpec = { packageId: pkgSpec.packageId, packageName: pkgSpec.packageName }
+  runtime.lastComponentSpec = { id: componentSpec.id, name: componentSpec.name }
+  runtime.rootDesignWidth = Math.max(1, Number(current.sourceWidth || current.width || 1))
+  runtime.rootDesignHeight = Math.max(1, Number(current.sourceHeight || current.height || 1))
   runtime.current = current
   fgui.GRoot.inst.removeChildren(0, -1, false)
   fgui.GRoot.inst.addChild(current)
@@ -246,6 +291,51 @@ async function renderArtifact(source: PlayerRenderSource): Promise<ViewerRendere
     diagnostics: [],
     ...observation,
   }
+}
+
+function applyPlayerLocalizationAndBranch() {
+  for (const packageId of runtime.packageIds) {
+    const pkg = fgui.UIPackage.getById(packageId)
+    const items = Array.isArray(pkg?._items) ? pkg._items : []
+    for (const item of items) {
+      const table = item?.rawData?.stringTable
+      if (Array.isArray(table)) {
+        let original = runtime.originalStringTables.get(table)
+        if (!original) {
+          original = table.slice()
+          runtime.originalStringTables.set(table, original)
+        } else {
+          table.length = original.length
+          for (let i = 0; i < original.length; i += 1) table[i] = original[i]
+        }
+      }
+      if (item && typeof item.decoded === "boolean") item.decoded = false
+    }
+  }
+  fgui.UIPackage.branch = runtime.branch || ""
+  if (runtime.stringsXml.trim()) {
+    fgui.TranslationHelper.loadFromXML(runtime.stringsXml)
+  } else {
+    fgui.TranslationHelper.strings = null
+  }
+}
+
+async function rebuildCurrentArtifactComponent() {
+  if (!runtime.lastPkgSpec || !runtime.lastComponentSpec) return
+  clearCurrent()
+  const pkg = fgui.UIPackage.getById(runtime.lastPkgSpec.packageId)
+  if (!pkg) return
+  const current = pkg.createObject(runtime.lastComponentSpec.name)
+  if (!current) return
+  runtime.rootDesignWidth = Math.max(1, Number(current.sourceWidth || current.width || 1))
+  runtime.rootDesignHeight = Math.max(1, Number(current.sourceHeight || current.height || 1))
+  runtime.current = current
+  fgui.GRoot.inst.removeChildren(0, -1, false)
+  fgui.GRoot.inst.addChild(current)
+  indexObjects(current, `/${runtime.lastPkgSpec.packageId}/${runtime.lastComponentSpec.id}`)
+  layoutCurrent()
+  await nextRuntimeFrame()
+  pickOverlay?.refreshSelected()
 }
 
 function transferredFiles({ artifact, files }: PlayerRenderSource) {
@@ -691,6 +781,19 @@ function resize() {
 function layoutCurrent() {
   const current = runtime.current
   if (!current) return
+  if (runtime.fitMode === "fullscreen") {
+    const targetW = Math.max(1, Math.round(fgui.GRoot.inst.width))
+    const targetH = Math.max(1, Math.round(fgui.GRoot.inst.height))
+    if (current.width !== targetW || current.height !== targetH) {
+      current.setSize(targetW, targetH, true)
+    }
+  } else {
+    const designW = Math.max(1, Number(runtime.rootDesignWidth || current.sourceWidth || current.width || 1))
+    const designH = Math.max(1, Number(runtime.rootDesignHeight || current.sourceHeight || current.height || 1))
+    if (current.width !== designW || current.height !== designH) {
+      current.setSize(designW, designH, true)
+    }
+  }
   const width = Math.max(1, Number(current.width || 1))
   const height = Math.max(1, Number(current.height || 1))
   const scale = runtime.zoom

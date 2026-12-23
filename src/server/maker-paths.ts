@@ -9,6 +9,7 @@ export type MakerConfigKey =
   | "recentProjects"
   | "exportProfiles"
   | "designPlugins"
+  | "updater"
 
 const CONFIG_SPECS: Record<MakerConfigKey, { fileName: string; legacyFileName: string }> = {
   theme: { fileName: "theme.json", legacyFileName: "desktop-theme.json" },
@@ -17,6 +18,7 @@ const CONFIG_SPECS: Record<MakerConfigKey, { fileName: string; legacyFileName: s
   recentProjects: { fileName: "recent-projects.json", legacyFileName: "desktop-recent-projects.json" },
   exportProfiles: { fileName: "export-profiles.json", legacyFileName: "desktop-export-profiles.json" },
   designPlugins: { fileName: "design-plugins.json", legacyFileName: "design-plugins-state.json" },
+  updater: { fileName: "updater.json", legacyFileName: "desktop-updater.json" },
 }
 
 export function getMakerConfigDir(dataDir: string): string {

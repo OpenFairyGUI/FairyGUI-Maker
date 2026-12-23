@@ -8,7 +8,35 @@ import { chromium, type BrowserContext } from "playwright"
 import { createNodeBackendRuntime } from "@openfairygui/backend/node"
 import { startMakerHost } from "../src/server/index"
 
-/** Verifies button center-pivot scaling (downEffect=scale), dark effect (no alpha fade), root-button zoom centering, and component-level Relations in Viewer. */
+/** Builds a tiny valid 8-bit mono PCM WAV (~40ms silent/click pulse) so Viewer can preload and play GButton.sound. */
+function buildTinyWavBytes(): number[] {
+  const sampleRate = 8000
+  const numSamples = 320
+  const buf = new Uint8Array(44 + numSamples)
+  const view = new DataView(buf.buffer)
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i += 1) buf[off + i] = s.charCodeAt(i)
+  }
+  writeStr(0, "RIFF")
+  view.setUint32(4, 36 + numSamples, true)
+  writeStr(8, "WAVE")
+  writeStr(12, "fmt ")
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate, true)
+  view.setUint16(32, 1, true)
+  view.setUint16(34, 8, true)
+  writeStr(36, "data")
+  view.setUint32(40, numSamples, true)
+  for (let i = 0; i < numSamples; i += 1) {
+    buf[44 + i] = 128 + Math.round(Math.sin(i * 0.4) * 20)
+  }
+  return Array.from(buf)
+}
+
+/** Verifies button center-pivot scaling (downEffect=scale), dark effect (no alpha fade), root-button zoom centering, component-level Relations, fullscreen fitMode, live strings.xml, ColorFilter, GButton.sound, and interactive GearTween in Viewer. */
 export async function buttonPivotRelationsSmoke(
   context: BrowserContext,
   origin: string,
@@ -18,9 +46,14 @@ export async function buttonPivotRelationsSmoke(
   const pageErrors: string[] = []
   page.on("pageerror", (error) => pageErrors.push(error.message))
 
+  const binaryFiles: Record<string, number[]> = {
+    "assets/Main/click.wav": buildTinyWavBytes(),
+  }
+
   const files: Record<string, string> = {
     "Demo.fairy": '<projectDescription id="verify-pivot-rel" type="Layabox" version="5.0" />',
     "assets/Main/package.xml": '<packageDescription id="MAINPKG1"><resources>'
+      + '<sound id="SNDCLK01" name="click.wav" path="/" exported="true" />'
       + '<component id="BTNSCALE" name="ScaleButton.xml" path="/" exported="true" />'
       + '<component id="BTNDARK1" name="DarkButton.xml" path="/" exported="true" />'
       + '<component id="AUTOTAG1" name="AutoTag.xml" path="/" exported="true" />'
@@ -32,7 +65,7 @@ export async function buttonPivotRelationsSmoke(
       + '<graph id="n0_bg" name="bg" xy="0,0" size="200,64" type="rect" fillColor="#ff3b82f6"><relation target="" sidePair="width-width,height-height"/></graph>'
       + '<text id="n1_title" name="title" xy="0,0" size="200,64" fontSize="22" color="#ffffff" align="center" vAlign="middle" autoSize="none" text="Play"><relation target="" sidePair="width-width,height-height"/></text>'
       + '</displayList>'
-      + '<Button downEffect="scale" downEffectValue="0.9"/>'
+      + '<Button downEffect="scale" downEffectValue="0.9" sound="ui://MAINPKG1SNDCLK01" volume="0.8"/>'
       + '</component>',
     "assets/Main/DarkButton.xml": '<component size="160,56" extention="Button">'
       + '<controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>'
@@ -50,8 +83,12 @@ export async function buttonPivotRelationsSmoke(
       + '<relation target="n1_title" sidePair="width-width"/>'
       + '</component>',
     "assets/Main/MainPanel.xml": '<component size="600,400">'
+      + '<controller name="panelState" pages="0,idle,1,active" selected="0"/>'
       + '<displayList>'
-      + '<component id="n0_btn" name="playBtn" src="BTNSCALE" xy="150,140" size="280,80"><Button title="Start Game"/></component>'
+      + '<graph id="n_bg" name="panelBg" xy="0,0" size="600,400" type="rect" fillColor="#ff1e293b"><relation target="" sidePair="width-width,height-height"/></graph>'
+      + '<graph id="n_tr" name="topRightHud" xy="520,20" size="60,40" type="rect" fillColor="#ffef4444" filter="color" filterData="0.2,0.1,-0.6,0"><relation target="" sidePair="right-right,top-top"/></graph>'
+      + '<graph id="n_slider" name="tweenBox" xy="40,330" size="60,30" type="rect" fillColor="#ff38bdf8"><gearXY controller="panelState" pages="1" values="360,330" default="40,330" tween="true" duration="0.16"/></graph>'
+      + '<component id="n0_btn" name="playBtn" src="BTNSCALE" xy="150,140" size="280,80"><Button title="Start Game" controller="panelState" page="1"/></component>'
       + '<component id="n1_dark" name="darkBtn" src="BTNDARK1" xy="150,260" size="160,56"><Button title="Hold Dark"/></component>'
       + '<component id="n2_tag" name="autoTag" src="AUTOTAG1" xy="40,40"><Label title="Super Long Responsive Tag Label"/></component>'
       + '</displayList>'
@@ -66,6 +103,11 @@ export async function buttonPivotRelationsSmoke(
         const parts = p.split("/"); const name = parts.pop(); let dir = root;
         for (const part of parts) dir = await dir.getDirectoryHandle(part, {create:true});
         const w = await (await dir.getFileHandle(name, {create:true})).createWritable(); await w.write(content); await w.close();
+      }
+      for (const [p, bytes] of Object.entries(${JSON.stringify(binaryFiles)})) {
+        const parts = p.split("/"); const name = parts.pop(); let dir = root;
+        for (const part of parts) dir = await dir.getDirectoryHandle(part, {create:true});
+        const w = await (await dir.getFileHandle(name, {create:true})).createWritable(); await w.write(new Uint8Array(bytes)); await w.close();
       }
       Object.defineProperty(window, "showDirectoryPicker", {configurable:true, value:async () => root});
     })()`)
@@ -102,6 +144,8 @@ export async function buttonPivotRelationsSmoke(
       const autoTag = root.getChild("autoTag")
       const autoTagBg = autoTag.getChild("bg")
       const autoTagTitle = autoTag.getChild("title")
+      const topRightHud = root.getChild("topRightHud")
+      const tweenBox = root.getChild("tweenBox")
       const globalPt = btn.localToGlobal(btn.width / 2, btn.height / 2)
       const darkGlobalPt = darkBtn.localToGlobal(darkBtn.width / 2, darkBtn.height / 2)
       return {
@@ -123,6 +167,8 @@ export async function buttonPivotRelationsSmoke(
           titleWidth: autoTagTitle.width,
           titleText: autoTagTitle.text,
         },
+        colorFilterCount: Array.isArray(topRightHud.displayObject?.filters) ? topRightHud.displayObject.filters.length : 0,
+        tweenBoxInitialX: tweenBox.x,
         canvasRect: document.querySelector("canvas")!.getBoundingClientRect().toJSON(),
         stageW: (window as any).Laya.stage.width,
         stageH: (window as any).Laya.stage.height,
@@ -136,6 +182,13 @@ export async function buttonPivotRelationsSmoke(
     assert.equal(initialInfo.btn.bgH, 80, "Button bg must stretch to 80 via Size relation")
     assert.ok(initialInfo.autoTag.width > 180, `AutoTag width (${initialInfo.autoTag.width}) must auto-expand via component-level relation`)
     assert.equal(Math.round(initialInfo.autoTag.bgWidth), Math.round(initialInfo.autoTag.width), "AutoTag bg must follow AutoTag width")
+    assert.equal(initialInfo.colorFilterCount, 1, "ColorFilter node must attach a Laya.ColorFilter to displayObject.filters")
+    assert.equal(initialInfo.tweenBoxInitialX, 40, "tweenBox must start at x=40 before controller transition")
+    assert.equal(
+      (renderMain.warnings ?? []).some((w: { code?: string }) => w.code === "filter_runtime_partial"),
+      false,
+      "color filter must not emit filter_runtime_partial warning",
+    )
 
     const toClient = (sx: number, sy: number) => ({
       x: iframeBox.x + initialInfo.canvasRect.left + (sx / initialInfo.stageW) * initialInfo.canvasRect.width,
@@ -172,13 +225,36 @@ export async function buttonPivotRelationsSmoke(
     const playClickSynced = waitInteractionSynced()
     await page.mouse.up()
     await playClickSynced
-    await page.waitForTimeout(80)
+    await page.waitForTimeout(260)
     const releasedBtn = await frame.evaluate(() => {
-      const btn = (window as any).fgui.GRoot.inst.getChildAt(0).getChild("playBtn")
-      return { scaleX: btn.scaleX, scaleY: btn.scaleY, dispX: btn.displayObject.x, dispY: btn.displayObject.y }
+      const root = (window as any).fgui.GRoot.inst.getChildAt(0)
+      const btn = root.getChild("playBtn")
+      const tweenBox = root.getChild("tweenBox")
+      return { scaleX: btn.scaleX, scaleY: btn.scaleY, dispX: btn.displayObject.x, dispY: btn.displayObject.y, tweenBoxX: tweenBox.x }
     })
     assert.ok(Math.abs(releasedBtn.scaleX - 1) < 0.001)
     assert.ok(Math.abs(releasedBtn.dispX - initialInfo.btn.dispX) < 0.5)
+    assert.ok(Math.abs(releasedBtn.tweenBoxX - 360) < 1, `human click GearXY tween must reach 360, got ${releasedBtn.tweenBoxX}`)
+
+    // Programmatic controller change must remain instant & deterministic (no tween delay)
+    const obsAfterClick = (await call("get_render_observation", {
+      renderSessionId: renderMain.renderSessionId,
+      requestId: randomUUID(),
+      afterStateVersion: renderMain.stateVersion,
+    })).value
+    const obsPayload = obsAfterClick.value?.observation ?? obsAfterClick.value ?? obsAfterClick
+    const panelTargetId: string =
+      obsPayload.objectTree?.id
+      ?? obsPayload.controllers?.find((c: { name?: string; targetId?: string }) => c.name === "panelState")?.targetId
+    assert.ok(panelTargetId, `panelState targetId must be discoverable from observation: ${JSON.stringify(Object.keys(obsPayload))}`)
+    await call("update_render_session", {
+      renderSessionId: renderMain.renderSessionId,
+      requestId: randomUUID(),
+      expectedStateVersion: obsAfterClick.stateVersion,
+      operations: [{ op: "set-controller-page", targetId: panelTargetId, controllerName: "panelState", pageId: "0" }],
+    })
+    const programmaticTweenBoxX = await frame.evaluate(() => (window as any).fgui.GRoot.inst.getChildAt(0).getChild("tweenBox").x)
+    assert.equal(programmaticTweenBoxX, 40, "programmatic set-controller-page must snap tweenBox back to 40 instantaneously")
 
     const darkPos = toClient(initialInfo.darkBtn.stageCenterX, initialInfo.darkBtn.stageCenterY)
     await page.mouse.move(darkPos.x, darkPos.y)
@@ -192,6 +268,71 @@ export async function buttonPivotRelationsSmoke(
     const darkClickSynced = waitInteractionSynced()
     await page.mouse.up()
     await darkClickSynced
+
+    // 1b. Verify true fullscreen fitMode triggers real FairyGUI Relations on MainPanel
+    const fsView = (await call("set_render_view", {
+      renderSessionId: renderMain.renderSessionId,
+      requestId: randomUUID(),
+      expectedViewStateVersion: renderMain.viewStateVersion,
+      view: { width: 1000, height: 500, fitMode: "fullscreen" },
+    })).value
+    await page.waitForTimeout(80)
+    const fullscreenInfo = await frame.evaluate(() => {
+      const root = (window as any).fgui.GRoot.inst.getChildAt(0)
+      const panelBg = root.getChild("panelBg")
+      const topRightHud = root.getChild("topRightHud")
+      return {
+        rootW: root.width, rootH: root.height,
+        bgW: panelBg.width, bgH: panelBg.height,
+        hudX: topRightHud.x, hudY: topRightHud.y,
+      }
+    })
+    assert.equal(fullscreenInfo.rootW, 1000, "fullscreen fitMode must resize root width to 1000")
+    assert.equal(fullscreenInfo.rootH, 500, "fullscreen fitMode must resize root height to 500")
+    assert.equal(fullscreenInfo.bgW, 1000, "panelBg must stretch to 1000 via Size relation")
+    assert.equal(fullscreenInfo.bgH, 500, "panelBg must stretch to 500 via Size relation")
+    assert.equal(fullscreenInfo.hudX, 920, "topRightHud must pin 20px from right edge (920)")
+    assert.equal(fullscreenInfo.hudY, 20)
+
+    // 1c. Verify live stringsXml localization updates button & AutoTag dynamically and restores cleanly
+    const i18nXml = '<?xml version="1.0" encoding="utf-8"?><resources>'
+      + '<string name="MAINPKG1MAINPNL1-n0_btn">Play Now!</string>'
+      + '<string name="MAINPKG1MAINPNL1-n2_tag">EN Tag</string>'
+      + '</resources>'
+    const i18nView = (await call("set_render_view", {
+      renderSessionId: renderMain.renderSessionId,
+      requestId: randomUUID(),
+      expectedViewStateVersion: fsView.viewStateVersion,
+      view: { fitMode: "contain", locale: "en-US", stringsXml: i18nXml },
+    })).value
+    await page.waitForTimeout(80)
+    const localizedInfo = await frame.evaluate(() => {
+      const root = (window as any).fgui.GRoot.inst.getChildAt(0)
+      const btn = root.getChild("playBtn")
+      const tag = root.getChild("autoTag")
+      return {
+        rootW: root.width,
+        rootH: root.height,
+        btnTitle: btn.getChild("title").text,
+        tagTitle: tag.getChild("title").text,
+        tagWidth: tag.width,
+      }
+    })
+    assert.equal(localizedInfo.rootW, 600, "contain fitMode must restore design width 600")
+    assert.equal(localizedInfo.rootH, 400, "contain fitMode must restore design height 400")
+    assert.equal(localizedInfo.btnTitle, "Play Now!", "live stringsXml must translate button title")
+    assert.equal(localizedInfo.tagTitle, "EN Tag", "live stringsXml must translate label title")
+    assert.ok(localizedInfo.tagWidth < initialInfo.autoTag.width, "AutoTag must shrink to match shorter English text")
+
+    await call("set_render_view", {
+      renderSessionId: renderMain.renderSessionId,
+      requestId: randomUUID(),
+      expectedViewStateVersion: i18nView.viewStateVersion,
+      view: { locale: "", stringsXml: "" },
+    })
+    await page.waitForTimeout(60)
+    const restoredTitle = await frame.evaluate(() => (window as any).fgui.GRoot.inst.getChildAt(0).getChild("playBtn").getChild("title").text)
+    assert.equal(restoredTitle, "Start Game", "clearing locale/stringsXml must restore source language")
 
     const renderRootBtn = (await call("render_component_preview", {
       projectId: project.projectId,
@@ -247,6 +388,10 @@ export async function buttonPivotRelationsSmoke(
       buttonCenterPivot: { pivotX: initialInfo.btn.pivotX, pivotY: initialInfo.btn.pivotY, restCenter: [restCenterX, restCenterY], pressedCenter: [pressedCenterX, pressedCenterY] },
       rootButtonZoomCenter: { restScale: rootBefore.scaleX, pressedScale: rootPressed.scaleX, restCenter: [rootRestCx, rootRestCy], pressedCenter: [rootPressCx, rootPressCy] },
       autoTagComponentRelation: initialInfo.autoTag,
+      fullscreenResponsive: fullscreenInfo,
+      liveLocalization: localizedInfo,
+      colorFilterApplied: initialInfo.colorFilterCount === 1,
+      gearTweenHumanAndProgrammatic: { afterHumanClickX: releasedBtn.tweenBoxX, afterProgrammaticSnapX: programmaticTweenBoxX },
       darkEffectAlphaPreserved: pressedDark.alpha === 1,
     }
   } finally {

@@ -59,6 +59,19 @@ Apply these baseline craft rules whenever authoring or refining buttons, popups,
 
 - **Proportional craft check**: Before reporting completion on a new screen or reusable template, verify button states and check at least one resized instance or longer-text variant so 9-slice frames, titles, close buttons, and center-pivot scaling stay aligned without clipping or drift.
 
+### 3. Craft audit, true fullscreen verification, and multi-language workflow
+
+- **Automated craft self-check**: After `openfairygui_backend_apply_transaction` on a new or modified screen/component, call `lint_component_craft` (`sessionId`, optional `packageId` / `componentId`) to automatically detect missing center pivots, `[Left_Left, Right_Right]` stretch traps, cyclic/dangling Relations, click-through modal dimmers, undersized `<44px` touch targets, non-uniform un-sliced image stretches, and tight single-line text boxes. Fix real errors/warnings before presenting the result.
+- **True fullscreen responsive check (`fitMode: "fullscreen"`)**: Changing viewport size alone under `fitMode: "contain"` only scales the root component uniformly. To verify that `Relations` actually hold up on ultrawide (`2340×1080`) or 4:3 (`1024×768`) screens, call `set_render_view({ view: { width: 2340, height: 1080, fitMode: "fullscreen" } })` (which resizes the root component to the viewport and triggers every `Relation`), inspect the observation/screenshot, then restore `fitMode: "contain"` when finished.
+- **Multi-language (`strings.xml`) & UI branch workflow**:
+  1. Call `extract_project_strings` (optionally with `locale: "en-US"`) to get all translatable keys (`<pkgId><compId>-<nodeId>` and `-tips` / `-prompt` / `-texts_k` / `-cp-<target>`), box dimensions (`boxWidth × boxHeight`), and `maxRecommendedChars` budgets.
+  2. Produce natural, game-appropriate translations that fit within each control's `maxRecommendedChars` budget (never break UBB tags like `[color=#...]...[/color]` or placeholders like `{0}` / `%s`).
+  3. Call `save_locale_strings({ sessionId, locale, entries })` to persist the FairyGUI-standard `strings.xml` in Maker's localization store (`.fairy` remains untouched).
+  4. Preview the translated UI live via `set_render_view({ view: { locale: "en-US" } })` (and optionally `branch: "<branchName>"` for localized branch artwork), check `get_render_observation` text widths for overflow, and tighten translations or widen/shrink-enable overflowing text nodes (`autoSize: 3`).
+- **Interactive polish & safe asset hygiene**:
+  - Viewer natively plays `GButton.sound` on user click (with stage mute toggle), renders `ColorFilter` (`filter: "color"`), and tweens `GearXY`/`GearSize`/`GearLook` (`tween: true`) on interactive clicks while keeping programmatic MCP scenarios instant and deterministic.
+  - When cleaning up duplicate or orphaned slices after iterative AI generation, always run `dedupe_duplicate_assets` / `prune_unused_assets` with `dryRun: true` first, inspect skipped/removable items, then execute in a single draft transaction (`dryRun: false`).
+
 ## Apply and verify through Maker
 
 1. Identify the authorized component(s), existing reusable resources and dependencies using the [project inspection workflow](../SKILL.md#inspect-or-edit-a-project). Record a compact task-specific state/layout expectation before editing; use a table only when multiple states or variants need comparison. Do not add features or refactor unrelated components.

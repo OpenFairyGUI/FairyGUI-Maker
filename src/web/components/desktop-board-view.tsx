@@ -1,6 +1,10 @@
 import {
+  AlertTriangle,
+  Bot,
+  Globe,
   GripHorizontal,
   LayoutGrid,
+  Maximize2,
   MousePointerClick,
   Plus,
   RefreshCw,
@@ -17,7 +21,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { ViewerLoading } from "@/components/workbench"
 import type { CapturedArtboard } from "../../server/board-capture"
-import type { ViewerCatalogPackage } from "../../viewer-protocol"
+import type { ViewerCatalogPackage, ViewerFitMode } from "../../viewer-protocol"
 
 export type FreeBoardItem = {
   id: string
@@ -59,6 +63,10 @@ export function DesktopBoardView({
   stateControllers = [],
   selectedStateControllerName = "",
   onSelectStateController,
+  resolutionFitMode = "fullscreen",
+  onChangeResolutionFitMode,
+  onOpenLocalizationManager,
+  onFixBoardOverflows,
   freeItems = [],
   onAddFreeItem,
   onMoveFreeItem,
@@ -68,7 +76,7 @@ export function DesktopBoardView({
   onRefresh,
   onActivateArtboard,
 }: {
-  mode: "states" | "resolutions" | "free"
+  mode: "states" | "resolutions" | "locales" | "free"
   loading: boolean
   error: string
   artboards: CapturedArtboard[]
@@ -76,6 +84,10 @@ export function DesktopBoardView({
   stateControllers?: Array<{ name: string; pageCount: number }>
   selectedStateControllerName?: string
   onSelectStateController?: (name: string) => void
+  resolutionFitMode?: ViewerFitMode
+  onChangeResolutionFitMode?: (fitMode: ViewerFitMode) => void
+  onOpenLocalizationManager?: () => void
+  onFixBoardOverflows?: (boardsWithOverflow: CapturedArtboard[]) => void
   freeItems?: FreeBoardItem[]
   onAddFreeItem?: (
     target: { packageId: string; packageName: string; componentId: string; componentName: string },
@@ -144,7 +156,14 @@ export function DesktopBoardView({
   }
 
   const artboardById = new Map(artboards.map((item) => [item.id, item]))
-  const modeTitle = mode === "states" ? "状态矩阵多画板" : mode === "resolutions" ? "多分辨率自适应矩阵" : "自由多组件拼板"
+  const modeTitle = mode === "states"
+    ? "状态矩阵多画板"
+    : mode === "resolutions"
+      ? "多分辨率自适应矩阵"
+      : mode === "locales"
+        ? "多语言矩阵对比"
+        : "自由多组件拼板"
+  const boardsWithOverflow = artboards.filter((item) => (item.overflowCount ?? 0) > 0)
 
   // Compute virtual free-canvas dimensions so scrollbars always cover all cards cleanly.
   const freeCanvasWidth = mode === "free"
@@ -232,6 +251,47 @@ export function DesktopBoardView({
             </label>
           ) : null}
 
+          {mode === "resolutions" && onChangeResolutionFitMode ? (
+            <div role="group" aria-label="多分辨率适配模式" className="flex items-center rounded-md border bg-background p-0.5">
+              <button
+                type="button"
+                aria-pressed={resolutionFitMode === "fullscreen"}
+                onClick={() => onChangeResolutionFitMode("fullscreen")}
+                title="真实调用根组件 setSize(目标分辨率) 触发所有 FairyGUI Relations 自适应重排"
+                className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${resolutionFitMode === "fullscreen" ? "bg-sky-500 text-white" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                <Maximize2 className="size-3" />真实拉伸 Relations
+              </button>
+              <button
+                type="button"
+                aria-pressed={resolutionFitMode === "contain"}
+                onClick={() => onChangeResolutionFitMode("contain")}
+                title="保持设计分辨率等比缩放居中"
+                className={`rounded px-2 py-0.5 text-[11px] font-medium ${resolutionFitMode === "contain" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                等比缩放
+              </button>
+            </div>
+          ) : null}
+
+          {mode === "locales" && onOpenLocalizationManager ? (
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onOpenLocalizationManager}>
+              <Globe className="size-3" />管理多语言 / 翻译
+            </Button>
+          ) : null}
+
+          {boardsWithOverflow.length > 0 && onFixBoardOverflows ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-7 border border-amber-500/50 bg-amber-500/15 px-2 text-xs text-amber-700 hover:bg-amber-500/25 dark:text-amber-200"
+              onClick={() => onFixBoardOverflows(boardsWithOverflow)}
+            >
+              <Bot className="size-3" />修复 {boardsWithOverflow.length} 个画板溢出
+            </Button>
+          ) : null}
+
           {mode === "free" && allComponents.length > 0 ? (
             <div className="flex items-center gap-1">
               <select
@@ -292,8 +352,10 @@ export function DesktopBoardView({
                 mode === "states"
                   ? "正在通过内置离屏渲染器依次生成各状态画板…"
                   : mode === "resolutions"
-                    ? "正在生成多分辨率自适应画板…"
-                    : "正在依次渲染自由拼板中的多个组件…"
+                    ? "正在按真实分辨率重排 Relations 并生成多分辨率画板…"
+                    : mode === "locales"
+                      ? "正在依次加载各语言 strings.xml 并生成多语言对比画板…"
+                      : "正在依次渲染自由拼板中的多个组件…"
               }
             />
           </div>
@@ -430,9 +492,22 @@ export function DesktopBoardView({
           )
         ) : artboards.length === 0 ? (
           <div className="grid h-full min-h-72 place-items-center text-center text-xs text-muted-foreground">
-            {mode === "states"
-              ? "当前组件没有包含多个页面的 Controller。请切换到包含状态的组件，或使用「多分辨率」/「自由拼板」查看。"
-              : "请先在左侧选择一个组件即可生成多分辨率画板。"}
+            {mode === "states" ? (
+              "当前组件没有包含多个页面的 Controller。请切换到包含状态的组件，或使用「多分辨率」/「多语言」/「自由拼板」查看。"
+            ) : mode === "locales" ? (
+              <div className="max-w-md space-y-3">
+                <Globe className="mx-auto size-9 text-sky-400/80" aria-hidden="true" />
+                <p className="text-sm font-medium text-foreground">多语言矩阵对比</p>
+                <p>尚未为当前工程创建翻译语言包。可打开多语言管理添加语种（如 en-US、ja-JP、de-DE）、导入 strings.xml/CSV，或一键让 AI 按控件尺寸自动翻译。</p>
+                {onOpenLocalizationManager ? (
+                  <Button type="button" size="sm" onClick={onOpenLocalizationManager}>
+                    <Globe className="size-3.5" />打开多语言管理
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              "请先在左侧选择一个组件即可生成多分辨率画板。"
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap items-start gap-6">
@@ -441,16 +516,30 @@ export function DesktopBoardView({
                 key={board.id}
                 className="group flex flex-col overflow-hidden rounded-xl border border-border bg-stage-frame shadow-xl transition-colors hover:border-sky-400/70"
               >
-                <div className="flex items-center justify-between gap-3 border-b border-border bg-card/90 px-3 py-2 text-xs">
-                  <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2 border-b border-border bg-card/90 px-3 py-2 text-xs">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <span className="truncate font-medium">{board.label}</span>
-                    <span className="ml-2 text-[11px] text-muted-foreground">{board.width}×{board.height}</span>
+                    <span className="text-[11px] text-muted-foreground">{board.width}×{board.height}</span>
+                    {mode === "resolutions" && board.fitMode === "fullscreen" ? (
+                      <Badge variant="outline" className="h-4 border-sky-500/50 px-1 text-[9px] text-sky-600 dark:text-sky-300">真拉伸</Badge>
+                    ) : null}
+                    {(board.overflowCount ?? 0) > 0 ? (
+                      <Badge
+                        variant="outline"
+                        title={(board.overflows ?? []).map((o) => `${o.name}: +${o.overflowX}x/+${o.overflowY}y`).join("\n")}
+                        className="h-4 gap-0.5 border-amber-500/60 bg-amber-500/15 px-1.5 text-[10px] text-amber-700 dark:text-amber-200"
+                      >
+                        <AlertTriangle className="size-2.5" />{board.overflowCount} 溢出
+                      </Badge>
+                    ) : (mode === "locales" || mode === "resolutions") ? (
+                      <Badge variant="outline" className="h-4 border-emerald-500/40 px-1 text-[9px] text-emerald-600 dark:text-emerald-300">无溢出</Badge>
+                    ) : null}
                   </div>
                   <Button
                     type="button"
                     size="sm"
                     variant="secondary"
-                    className="h-6 px-2 text-[10px] opacity-85 group-hover:opacity-100"
+                    className="h-6 shrink-0 px-2 text-[10px] opacity-85 group-hover:opacity-100"
                     onClick={() => onActivateArtboard(board)}
                   >
                     <MousePointerClick className="size-3" />切入实时交互

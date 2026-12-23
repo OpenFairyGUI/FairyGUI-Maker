@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { access, mkdir, writeFile } from "node:fs/promises"
+import { spawn } from "node:child_process"
+import { access, mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, safeStorage, screen, shell } from "electron"
@@ -51,7 +52,13 @@ import {
   verifyMcpEndpoint,
 } from "./mcp-installer"
 import { DesktopSecretStore } from "./secret-store"
-import { checkForDesktopUpdates, resolveDesktopAppVersion } from "./updater"
+import {
+  DesktopUpdateManager,
+  resolveDesktopAppVersion,
+  type DesktopUpdatePreferences,
+  type UpdateChannel,
+  type UpdateInstallLaunchResult,
+} from "./updater"
 import { canSendToWebContents, safeSendToIpcTarget, safeSendToWindow } from "./webcontents-safe"
 import { loadWindowState, saveWindowState, type PersistedWindowState } from "./window-state"
 
@@ -109,6 +116,8 @@ async function startHostWithFallback(options: Parameters<typeof startMakerHost>[
 let mainWindow: BrowserWindow | null = null
 let activeHost: Awaited<ReturnType<typeof startMakerHost>> | null = null
 let activeDataDir: string | null = null
+let activeUpdateManager: DesktopUpdateManager | null = null
+let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null
 let quitting = false
 let windowGuardState: { sessionId: string | null; projectName: string | null; isAiStreaming: boolean } = {
   sessionId: null,
@@ -494,6 +503,7 @@ function registerIpc(
   dataDir: string,
   secretStore: DesktopSecretStore,
   tokenPersistent: boolean,
+  updateManager: DesktopUpdateManager,
 ) {
   const getWindow = () => mainWindow ?? BrowserWindow.getFocusedWindow() ?? undefined
 
@@ -684,6 +694,8 @@ function registerIpc(
   ipcMain.handle("maker:get-export-profile", (_event, projectPath: string) => host.desktop.getExportProfile(projectPath))
   ipcMain.handle("maker:save-export-profile", (_event, input) => host.desktop.saveExportProfile(input))
   ipcMain.handle("maker:analyze-project", (_event, projectId: string) => host.desktop.analyzeProject(projectId))
+  ipcMain.handle("maker:dedupe-duplicate-assets", (_event, input) => host.desktop.dedupeDuplicateAssets(input))
+  ipcMain.handle("maker:prune-unused-assets", (_event, input) => host.desktop.pruneUnusedAssets(input))
   ipcMain.handle("maker:preview-slices", (_event, input) => host.desktop.previewSlices(input))
   ipcMain.handle("maker:apply-slices", (_event, input) => host.desktop.applySlices(input))
   ipcMain.handle("maker:pick-media-files", async () => {
@@ -981,6 +993,71 @@ function registerIpc(
   ipcMain.handle("maker:generate-project-spec-draft", (_event, input: { sessionId: string; projectPath: string }) =>
     host.desktop.generateProjectSpecDraft(input.sessionId, input.projectPath),
   )
+  ipcMain.handle("maker:lint-component-craft", (_event, input) => host.desktop.lintComponentCraft(input))
+  ipcMain.handle("maker:list-project-locales", (_event, input) => host.desktop.listProjectLocales(input))
+  ipcMain.handle("maker:extract-project-strings", (_event, input) => host.desktop.extractProjectStrings(input))
+  ipcMain.handle("maker:get-locale-strings-xml", (_event, input) => host.desktop.getLocaleStringsXml(input))
+  ipcMain.handle("maker:save-locale-strings", (_event, input) => host.desktop.saveLocaleStrings(input))
+  ipcMain.handle("maker:delete-locale", (_event, input) => host.desktop.deleteLocale(input))
+  ipcMain.handle("maker:export-locale-file", async (event, input: { sessionId: string; projectPath: string; locale?: string; format: "xml" | "csv" }) => {
+    try {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+      const suffix = input.locale ? `_${input.locale}` : "_source"
+      const defaultFile = `strings${suffix}.${input.format}`
+      const saveRes = await dialog.showSaveDialog(win ?? ({} as BrowserWindow), {
+        title: input.format === "xml" ? "导出 FairyGUI 多语言 strings.xml" : "导出多语言 CSV 表格",
+        defaultPath: path.join(input.projectPath, defaultFile),
+        filters: input.format === "xml"
+          ? [{ name: "FairyGUI Strings XML", extensions: ["xml"] }]
+          : [{ name: "CSV 表格 (UTF-8)", extensions: ["csv"] }],
+      })
+      if (saveRes.canceled || !saveRes.filePath) return { ok: true, canceled: true }
+      let content = ""
+      if (input.format === "xml" && input.locale) {
+        const res = await host.desktop.getLocaleStringsXml({ projectPath: input.projectPath, locale: input.locale })
+        content = res.stringsXml
+      }
+      if (!content) {
+        const exported = await host.desktop.exportLocaleCsv({ sessionId: input.sessionId, locale: input.locale })
+        if (!exported.ok) return { ok: false, error: exported.error }
+        content = input.format === "csv" ? exported.csv : exported.stringsXml
+      }
+      await writeFile(saveRes.filePath, content, "utf-8")
+      return { ok: true, filePath: saveRes.filePath }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  ipcMain.handle("maker:import-locale-file", async (event, input: { sessionId: string; projectId?: string; locale: string; merge?: boolean }) => {
+    try {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+      const openRes = await dialog.showOpenDialog(win ?? ({} as BrowserWindow), {
+        title: `导入 ${input.locale} 译文文件（strings.xml 或 CSV）`,
+        properties: ["openFile"],
+        filters: [{ name: "多语言文件 (XML / CSV)", extensions: ["xml", "csv"] }],
+      })
+      if (openRes.canceled || openRes.filePaths.length === 0) return { ok: true, canceled: true }
+      const filePath = openRes.filePaths[0]!
+      const text = await readFile(filePath, "utf-8")
+      const isCsv = filePath.toLowerCase().endsWith(".csv")
+      const saved = await host.desktop.saveLocaleStrings({
+        sessionId: input.sessionId,
+        projectId: input.projectId,
+        locale: input.locale,
+        ...(isCsv ? { csvText: text } : { stringsXml: text }),
+        merge: input.merge,
+      })
+      if (!saved.ok) return { ok: false, error: saved.error }
+      return {
+        ok: true,
+        locale: saved.locale,
+        translatedCount: saved.stats.translatedCount,
+        coveragePercent: saved.stats.coveragePercent,
+      }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
   ipcMain.handle("maker:list-checkpoints", (_event, input: { projectPath: string; threadId?: string }) =>
     host.desktop.listCheckpoints(input.projectPath, input.threadId),
   )
@@ -1018,8 +1095,130 @@ function registerIpc(
   })
 
   ipcMain.handle("maker:get-app-version", () => getDesktopAppVersion())
-  ipcMain.handle("maker:check-for-updates", (_event, feedUrl?: string) =>
-    checkForDesktopUpdates({ currentVersion: getDesktopAppVersion(), feedUrl }),
+  ipcMain.handle(
+    "maker:check-for-updates",
+    (_event, input?: string | { channel?: UpdateChannel; feedUrl?: string; ignoreSkip?: boolean }) => {
+      if (typeof input === "string") {
+        return updateManager.checkForUpdates({ feedUrl: input, ignoreSkip: true })
+      }
+      return updateManager.checkForUpdates({
+        channel: input?.channel,
+        feedUrl: input?.feedUrl,
+        ignoreSkip: input?.ignoreSkip ?? true,
+      })
+    },
+  )
+  ipcMain.handle("maker:get-update-state", () => updateManager.getState())
+  ipcMain.handle(
+    "maker:set-update-preferences",
+    (_event, patch: Partial<Pick<DesktopUpdatePreferences, "channel" | "autoCheckOnStartup" | "skippedVersion">>) =>
+      updateManager.updatePreferences(patch ?? {}),
+  )
+  ipcMain.handle("maker:download-update", (_event, input?: { assetName?: string }) =>
+    updateManager.downloadUpdate(input),
+  )
+  ipcMain.handle("maker:cancel-update-download", () => updateManager.cancelDownload())
+  ipcMain.handle(
+    "maker:install-downloaded-update",
+    async (event, input?: { quitAfterLaunch?: boolean }): Promise<UpdateInstallLaunchResult> => {
+      const state = updateManager.getState()
+      const dl = state.download
+      if (dl.status !== "ready" || !dl.filePath) {
+        return { ok: false, error: "尚未下载就绪的安装包。" }
+      }
+      const updatesRoot = path.resolve(dataDir, "updates")
+      const resolvedFile = path.resolve(dl.filePath)
+      if (!resolvedFile.startsWith(updatesRoot + path.sep)) {
+        return { ok: false, error: "更新包路径超出安全下载目录，已拒绝启动。" }
+      }
+      const exists = await access(resolvedFile).then(() => true, () => false)
+      if (!exists) {
+        return { ok: false, error: "已下载的安装包文件不存在，请重新下载。" }
+      }
+
+      const win = BrowserWindow.fromWebContents(event.sender) ?? getWindow()
+      const quitAfterLaunch = input?.quitAfterLaunch ?? (dl.assetKind === "win-nsis")
+
+      if (quitAfterLaunch && !SMOKE_MODE) {
+        const snapshot = windowGuardState.sessionId
+          ? host.desktop.getSessionGuardSnapshot(windowGuardState.sessionId)
+          : null
+        const hasUnsaved = Boolean(snapshot?.dirty)
+        const isAiStreaming = windowGuardState.isAiStreaming
+        if (hasUnsaved || isAiStreaming) {
+          const detailParts: string[] = []
+          if (hasUnsaved) detailParts.push(`当前工程「${snapshot?.projectName || windowGuardState.projectName || "当前工程"}」有未保存修改`)
+          if (isAiStreaming) detailParts.push("AI 对话仍在生成中")
+          const choice = await dialog.showMessageBox(win ?? ({} as BrowserWindow), {
+            type: "warning",
+            title: "启动安装前确认",
+            message: `${detailParts.join("，且")}。启动安装器将关闭 FairyGUI Maker，是否继续？`,
+            detail: "建议先保存工程草稿后再安装更新；也可以选择先保存再手动启动下载目录中的安装程序。",
+            buttons: ["仍要启动安装并退出", "取消"],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+          })
+          if (choice.response !== 0) {
+            return { ok: false, error: "已取消启动安装器，请先保存工程修改后再重试。" }
+          }
+        }
+      }
+
+      if (process.platform === "win32" && dl.assetKind === "win-nsis") {
+        try {
+          const child = spawn(resolvedFile, [], {
+            detached: true,
+            stdio: "ignore",
+            shell: false,
+          })
+          child.unref()
+          if (quitAfterLaunch) {
+            setTimeout(() => {
+              void shutdown().finally(() => app.exit(0))
+            }, 350)
+          }
+          return {
+            ok: true,
+            action: "launched-installer",
+            filePath: resolvedFile,
+            shouldQuit: quitAfterLaunch,
+            message: quitAfterLaunch
+              ? "已启动 Windows 安装向导，应用即将自动退出以完成覆盖安装。"
+              : "已启动 Windows 安装向导。",
+          }
+        } catch (error) {
+          return { ok: false, error: `启动安装程序失败：${error instanceof Error ? error.message : String(error)}` }
+        }
+      }
+
+      if (process.platform === "darwin" && dl.assetKind === "mac-dmg") {
+        const openError = await shell.openPath(resolvedFile)
+        if (openError) {
+          return { ok: false, error: `打开 DMG 镜像失败：${openError}` }
+        }
+        return {
+          ok: true,
+          action: "opened-dmg",
+          filePath: resolvedFile,
+          shouldQuit: false,
+          gatekeeperCommand: dl.gatekeeperCommand,
+          message: "已挂载并打开 macOS DMG 镜像：请将 FairyGUI Maker.app 拖入「应用程序」替换旧版，首次启动如遇 Gatekeeper 拦截请执行下方命令。",
+        }
+      }
+
+      shell.showItemInFolder(resolvedFile)
+      return {
+        ok: true,
+        action: "revealed-file",
+        filePath: resolvedFile,
+        shouldQuit: false,
+        gatekeeperCommand: dl.gatekeeperCommand,
+        message: dl.assetKind === "win-portable"
+          ? "已在资源管理器中定位便携版新程序，关闭当前应用后替换运行即可。"
+          : "已在文件夹中定位已校验的更新包，解压或替换后即可启动新版本。",
+      }
+    },
   )
   ipcMain.handle("maker:open-external-url", async (_event, rawUrl: string) => {
     try {
@@ -1232,12 +1431,34 @@ async function bootstrap() {
   })
   activeHost = host
   activeDataDir = dataDir
-  registerIpc(host, dataDir, secretStore, tokenPersistent)
+  const updateManager = new DesktopUpdateManager({
+    dataDir,
+    currentVersion: getDesktopAppVersion(),
+  })
+  await updateManager.init()
+  activeUpdateManager = updateManager
+  updateManager.subscribe((snapshot) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      safeSendToWindow(win, "maker:update-state", snapshot)
+    }
+  })
+
+  registerIpc(host, dataDir, secretStore, tokenPersistent, updateManager)
   // Silently keep already-configured external MCP clients aligned with the current port, token, and latest tool rules.
   if (!SMOKE_MODE) {
     void syncConfiguredMcpClients({ mcpEndpoint: `${host.origin}/mcp`, token: host.token }).catch(() => undefined)
   }
   mainWindow = await createMainWindow(host.origin, host.token, dataDir)
+
+  if (!SMOKE_MODE && updateManager.getState().preferences.autoCheckOnStartup) {
+    startupUpdateTimer = setTimeout(() => {
+      startupUpdateTimer = null
+      if (!quitting && activeUpdateManager === updateManager) {
+        void updateManager.checkForUpdates({ ignoreSkip: false }).catch(() => undefined)
+      }
+    }, 4_500)
+    startupUpdateTimer.unref?.()
+  }
 
   if (SMOKE_MODE) {
     try {
@@ -1257,6 +1478,12 @@ async function bootstrap() {
 async function shutdown() {
   if (quitting) return
   quitting = true
+  if (startupUpdateTimer) {
+    clearTimeout(startupUpdateTimer)
+    startupUpdateTimer = null
+  }
+  activeUpdateManager?.dispose()
+  activeUpdateManager = null
   const host = activeHost
   activeHost = null
   if (host) {

@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto"
-import { copyFile, mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises"
+import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
   materializeSessionDocument,
   publishBackendSession,
   type BackendRuntime,
 } from "@openfairygui/backend/node"
-import { ProjectType } from "@openfairygui/core"
+import { ProjectType, type Document } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
-import { resolvePublishOptions } from "@openfairygui/functions"
+import {
+  publishCodeGeneration,
+  resolveCodegenEmitter,
+  resolvePublishOptions,
+  type PublishFileSystem,
+} from "@openfairygui/functions"
 import { publishNode } from "@openfairygui/functions/node"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
@@ -28,6 +33,11 @@ export type GameExportProfile = {
   outputDir: string
   targetType: GameExportTarget
   exportOnSave: boolean
+  generateCode?: boolean
+  codeOutputDir?: string
+  codeNamespace?: string
+  codeIgnoreNoname?: boolean
+  codeGetMemberByName?: boolean
   updatedAt: string
 }
 
@@ -45,14 +55,24 @@ export type GameExportResult =
     resolvedProjectType: number
     exportedPackages: string[]
     files: GameExportFileSummary[]
+    codeOutputDir?: string
+    codeEmitterId?: string
+    codeFiles?: GameExportFileSummary[]
   }
   | { ok: false; error: { code: string; message: string } }
+
+const CODE_NAMESPACE_PATTERN = /^[A-Za-z_][0-9A-Za-z_]*(?:\.[A-Za-z_][0-9A-Za-z_]*)*$/u
 
 const profileSchema = z.object({
   projectPath: z.string().min(1).max(4_096),
   outputDir: z.string().min(1).max(4_096),
   targetType: z.enum(GAME_EXPORT_TARGETS),
   exportOnSave: z.boolean(),
+  generateCode: z.boolean().optional(),
+  codeOutputDir: z.string().max(4_096).optional(),
+  codeNamespace: z.string().max(256).optional(),
+  codeIgnoreNoname: z.boolean().optional(),
+  codeGetMemberByName: z.boolean().optional(),
   updatedAt: z.string(),
 })
 
@@ -61,6 +81,11 @@ export const saveExportProfileInput = z.object({
   outputDir: z.string().min(1).max(4_096),
   targetType: z.enum(GAME_EXPORT_TARGETS).default("project"),
   exportOnSave: z.boolean().default(false),
+  generateCode: z.boolean().optional(),
+  codeOutputDir: z.string().max(4_096).optional(),
+  codeNamespace: z.string().max(256).optional(),
+  codeIgnoreNoname: z.boolean().optional(),
+  codeGetMemberByName: z.boolean().optional(),
 }).strict()
 
 export const exportGameInput = z.object({
@@ -69,6 +94,11 @@ export const exportGameInput = z.object({
   outputDir: z.string().min(1).max(4_096),
   targetType: z.enum(GAME_EXPORT_TARGETS).default("project"),
   packageNames: z.array(z.string().min(1).max(256)).max(500).optional(),
+  generateCode: z.boolean().optional(),
+  codeOutputDir: z.string().max(4_096).optional(),
+  codeNamespace: z.string().max(256).optional(),
+  codeIgnoreNoname: z.boolean().optional(),
+  codeGetMemberByName: z.boolean().optional(),
 }).strict()
 
 const normalizeKey = (target: string) => canonicalPathKey(target)
@@ -157,11 +187,20 @@ export class GameExportService {
   async saveProfile(input: z.infer<typeof saveExportProfileInput>): Promise<GameExportProfile> {
     const parsed = saveExportProfileInput.parse(input)
     await assertNotPrivateMakerPath(parsed.outputDir, this.dataDir)
+    const trimmedCodeDir = parsed.codeOutputDir?.trim()
+    if (trimmedCodeDir) {
+      await assertNotPrivateMakerPath(trimmedCodeDir, this.dataDir)
+    }
     const profile: GameExportProfile = {
       projectPath: path.resolve(parsed.projectPath),
       outputDir: path.resolve(parsed.outputDir),
       targetType: parsed.targetType,
       exportOnSave: parsed.exportOnSave,
+      ...(parsed.generateCode ? { generateCode: true } : {}),
+      ...(trimmedCodeDir ? { codeOutputDir: path.resolve(trimmedCodeDir) } : {}),
+      ...(parsed.codeNamespace?.trim() ? { codeNamespace: parsed.codeNamespace.trim() } : {}),
+      ...(parsed.codeIgnoreNoname !== undefined ? { codeIgnoreNoname: parsed.codeIgnoreNoname } : {}),
+      ...(parsed.codeGetMemberByName !== undefined ? { codeGetMemberByName: parsed.codeGetMemberByName } : {}),
       updatedAt: new Date().toISOString(),
     }
     this.profiles.set(normalizeKey(profile.projectPath), profile)
@@ -193,6 +232,7 @@ export class GameExportService {
     this.exporting = true
     const staging = path.join(this.stagingRoot, `export_${randomUUID()}`)
     const stagingOutput = path.join(staging, "output")
+    const stagingCodeOutput = path.join(staging, "code-output")
     try {
       await assertNotPrivateMakerPath(parsed.data.outputDir, this.dataDir)
       const outputDir = await resolveSafeDirectory(parsed.data.outputDir)
@@ -204,9 +244,33 @@ export class GameExportService {
         return { ok: false, error: { code: "export_output_overlaps_project", message: "导出目录不能与 FairyGUI 工程根目录、assets 或 settings 重叠。" } }
       }
 
+      const wantsCodegen = Boolean(parsed.data.generateCode)
+      let resolvedCodeOutputDir: string | undefined
+      const trimmedCodeNamespace = parsed.data.codeNamespace?.trim() ?? ""
+      if (wantsCodegen) {
+        const rawCodeDir = parsed.data.codeOutputDir?.trim() ?? ""
+        if (!rawCodeDir) {
+          return { ok: false, error: { code: "export_code_dir_required", message: "启用绑定代码生成时，请先指定客户端代码输出目录。" } }
+        }
+        if (trimmedCodeNamespace && !CODE_NAMESPACE_PATTERN.test(trimmedCodeNamespace)) {
+          return { ok: false, error: { code: "export_code_namespace_invalid", message: `命名空间 "${trimmedCodeNamespace}" 不合法，仅支持点分隔的 ASCII 标识符（如 Game.UI）。` } }
+        }
+        await assertNotPrivateMakerPath(rawCodeDir, this.dataDir)
+        resolvedCodeOutputDir = await resolveSafeDirectory(rawCodeDir)
+        await assertNotPrivateMakerPath(resolvedCodeOutputDir, this.dataDir)
+        if (
+          isContained(assetsDir, resolvedCodeOutputDir)
+          || isContained(settingsDir, resolvedCodeOutputDir)
+          || normalizeKey(resolvedCodeOutputDir) === normalizeKey(projectRoot)
+        ) {
+          return { ok: false, error: { code: "export_code_output_overlaps_project", message: "代码输出目录不能与 FairyGUI 工程根目录、assets 或 settings 重叠。" } }
+        }
+      }
+
       let resolvedProjectType: number
       let selectedPackages: string[]
       let publishedFiles: Array<{ path: string; size: number }>
+      let exportDocument: Document
 
       if (this.backendRuntime) {
         const materialized = await materializeSessionDocument(this.backendRuntime, {
@@ -227,6 +291,7 @@ export class GameExportService {
           return { ok: false, error: { code: "export_failed", message: materialized.error.message } }
         }
         const document = materialized.data.document
+        exportDocument = document
         resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
         const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
         const allPackageNames = resolved.packages && resolved.packages.length > 0
@@ -260,6 +325,7 @@ export class GameExportService {
       } else {
         const fairyPath = await resolveFairyPath(projectRoot)
         const document = await new NodeIO().readProject(fairyPath)
+        exportDocument = document
         resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
         document.getRoot().setProjectType(resolvedProjectType)
         const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
@@ -289,6 +355,102 @@ export class GameExportService {
         publishedFiles = result.files
       }
 
+      // Optional client binding code generation staged strictly inside stagingCodeOutput.
+      let codeEmitterId: string | undefined
+      const stagedCodeFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
+      if (wantsCodegen && resolvedCodeOutputDir) {
+        const existingSettings = exportDocument.getRoot().getSettings()
+        const existingCodegen = existingSettings.publish?.codeGeneration
+        const existingCodeType = existingCodegen?.codeType?.trim() ?? ""
+        const matchedEmitter = resolveCodegenEmitter(resolvedProjectType, existingCodeType)
+          ?? resolveCodegenEmitter(resolvedProjectType, "")
+        if (!matchedEmitter) {
+          return {
+            ok: false,
+            error: {
+              code: "export_codegen_unsupported_target",
+              message: "当前目标引擎暂不支持内置客户端绑定代码生成（支持 Unity C#、LayaBox / Cocos Creator / Three.js / Egret TypeScript、Cocos2d-x / Unreal C++）。",
+            },
+          }
+        }
+        codeEmitterId = matchedEmitter.id
+        const effectiveCodeType = resolveCodegenEmitter(resolvedProjectType, existingCodeType) ? existingCodeType : ""
+        exportDocument.getRoot().setSettings({
+          ...existingSettings,
+          publish: {
+            ...(existingSettings.publish ?? {}),
+            codeGeneration: {
+              ...(existingCodegen ?? {}),
+              allowGenCode: true,
+              codePath: stagingCodeOutput,
+              codeType: effectiveCodeType,
+              ...(trimmedCodeNamespace ? { packageName: trimmedCodeNamespace } : {}),
+              ...(parsed.data.codeIgnoreNoname !== undefined ? { ignoreNoname: parsed.data.codeIgnoreNoname } : {}),
+              ...(parsed.data.codeGetMemberByName !== undefined ? { getMemberByName: parsed.data.codeGetMemberByName } : {}),
+            },
+          },
+        })
+        const selectedPkgSet = new Set(selectedPackages)
+        const selectedPkgObjects = exportDocument.getRoot().listPackages().filter((pkg) => selectedPkgSet.has(pkg.getName()))
+        for (const pkg of selectedPkgObjects) {
+          pkg.setGenCode(true)
+          pkg.setCodePath("")
+        }
+        await mkdir(stagingCodeOutput, { recursive: true })
+        const stagedCodeMap = new Map<string, number>()
+        const assertInStagingCode = (targetPath: string) => {
+          const abs = path.resolve(targetPath)
+          if (!isContained(stagingCodeOutput, abs)) {
+            throw new Error(`export_code_output_outside_staging:${abs}`)
+          }
+          return abs
+        }
+        const codeFs: PublishFileSystem = {
+          async readFileRaw(filePath) {
+            const abs = assertInStagingCode(filePath)
+            const data = await readFile(abs)
+            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          },
+          async writeFileRaw(filePath, data) {
+            const abs = assertInStagingCode(filePath)
+            await mkdir(path.dirname(abs), { recursive: true })
+            await writeFile(abs, data)
+            stagedCodeMap.set(abs, data.byteLength)
+          },
+          async mkdir(dirPath) {
+            const abs = assertInStagingCode(dirPath)
+            await mkdir(abs, { recursive: true })
+          },
+          async readdir(dirPath) {
+            const abs = assertInStagingCode(dirPath)
+            return await readdir(abs)
+          },
+          async deleteFile(filePath) {
+            const abs = assertInStagingCode(filePath)
+            await rm(abs, { force: true })
+            stagedCodeMap.delete(abs)
+          },
+          join(...segments) {
+            return path.join(...segments)
+          },
+        }
+        await publishCodeGeneration(exportDocument, {
+          basePath: projectRoot,
+          fs: codeFs,
+          packages: selectedPkgObjects,
+          projectType: resolvedProjectType,
+          plugins: [],
+        })
+        for (const [absolutePath, size] of stagedCodeMap.entries()) {
+          const relativePath = path.relative(stagingCodeOutput, absolutePath)
+          if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+            return { ok: false, error: { code: "export_code_output_outside_staging", message: "绑定代码输出越出暂存目录，已中止导出。" } }
+          }
+          stagedCodeFiles.push({ absolutePath, relativePath, size })
+        }
+        stagedCodeFiles.sort((left, right) => left.relativePath.localeCompare(right.relativePath))
+      }
+
       // Ensure every emitted file lies strictly inside stagingOutput before touching outputDir.
       const stagedFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
       for (const file of publishedFiles) {
@@ -306,27 +468,45 @@ export class GameExportService {
         return { ok: false, error: { code: "export_session_changed", message: "导出过程中工程发生了变化，已取消写入目标目录。" } }
       }
 
+      const atomicCopyInto = async (
+        targetRoot: string,
+        entries: Array<{ absolutePath: string; relativePath: string; size: number }>,
+      ): Promise<GameExportFileSummary[] | null> => {
+        const copied: GameExportFileSummary[] = []
+        for (const file of entries) {
+          const targetFile = path.resolve(targetRoot, file.relativePath)
+          if (!isContained(targetRoot, targetFile)) return null
+          await mkdir(path.dirname(targetFile), { recursive: true })
+          const existed = await stat(targetFile).then(() => true, () => false)
+          const tempTarget = path.join(path.dirname(targetFile), `.${path.basename(targetFile)}.${randomUUID()}.tmp`)
+          try {
+            await copyFile(file.absolutePath, tempTarget)
+            await rename(tempTarget, targetFile)
+          } finally {
+            await rm(tempTarget, { force: true }).catch(() => undefined)
+          }
+          copied.push({
+            relativePath: file.relativePath.replaceAll("\\", "/"),
+            size: file.size,
+            replaced: existed,
+          })
+        }
+        return copied
+      }
+
       // Copy ONLY emitted files via per-file atomic replace; never remove existing files (protects Unity .meta).
-      const exportedFiles: GameExportFileSummary[] = []
-      for (const file of stagedFiles) {
-        const targetFile = path.resolve(outputDir, file.relativePath)
-        if (!isContained(outputDir, targetFile)) {
-          return { ok: false, error: { code: "export_target_escape", message: "目标文件路径非法，已中止导出。" } }
+      const exportedFiles = await atomicCopyInto(outputDir, stagedFiles)
+      if (!exportedFiles) {
+        return { ok: false, error: { code: "export_target_escape", message: "目标文件路径非法，已中止导出。" } }
+      }
+
+      let exportedCodeFiles: GameExportFileSummary[] | undefined
+      if (wantsCodegen && resolvedCodeOutputDir) {
+        const copiedCode = await atomicCopyInto(resolvedCodeOutputDir, stagedCodeFiles)
+        if (!copiedCode) {
+          return { ok: false, error: { code: "export_code_target_escape", message: "绑定代码目标路径非法，已中止导出。" } }
         }
-        await mkdir(path.dirname(targetFile), { recursive: true })
-        const existed = await stat(targetFile).then(() => true, () => false)
-        const tempTarget = path.join(path.dirname(targetFile), `.${path.basename(targetFile)}.${randomUUID()}.tmp`)
-        try {
-          await copyFile(file.absolutePath, tempTarget)
-          await rename(tempTarget, targetFile)
-        } finally {
-          await rm(tempTarget, { force: true }).catch(() => undefined)
-        }
-        exportedFiles.push({
-          relativePath: file.relativePath.replaceAll("\\", "/"),
-          size: file.size,
-          replaced: existed,
-        })
+        exportedCodeFiles = copiedCode
       }
 
       return {
@@ -336,6 +516,11 @@ export class GameExportService {
         resolvedProjectType,
         exportedPackages: selectedPackages,
         files: exportedFiles,
+        ...(wantsCodegen && resolvedCodeOutputDir ? {
+          codeOutputDir: resolvedCodeOutputDir,
+          codeEmitterId,
+          codeFiles: exportedCodeFiles ?? [],
+        } : {}),
       }
     } catch (error) {
       return { ok: false, error: { code: "export_failed", message: error instanceof Error ? error.message : String(error) } }

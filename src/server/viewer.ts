@@ -62,6 +62,10 @@ export const renderViewSchema = z.object({
   background: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   width: z.number().int().min(1).max(8192).optional(),
   height: z.number().int().min(1).max(8192).optional(),
+  fitMode: z.enum(["contain", "fullscreen"]).optional().describe("contain scales root design size into viewport; fullscreen resizes root component to viewport width/height to exercise real FairyGUI Relations"),
+  locale: z.string().max(64).optional().describe("Locale code (e.g. en-US, ja-JP) to preview saved translations, or empty string '' to restore source language"),
+  stringsXml: z.string().max(512 * 1024).optional().describe("Optional raw FairyGUI TranslationHelper strings.xml (auto-loaded when locale is passed)"),
+  branch: z.string().max(128).optional().describe("FairyGUI UI branch name to preview, or empty string '' for default branch"),
 }).strict().refine((view) => Object.keys(view).length > 0, "View patch must not be empty")
 
 const versionSchema = z.number().int().nonnegative()
@@ -711,6 +715,7 @@ export function registerViewerMcpTools(
   listProjects: () => ViewerProject[] = () => [],
   getAssetAnalysis: (projectId: string) => ProjectAssetAnalysis | undefined = () => undefined,
   ensureRenderer?: (target: RendererTarget) => Promise<boolean>,
+  resolveLocaleStrings?: (source: { mode: "viewer" | "player"; sourceId: string; locale: string }) => Promise<string | null>,
 ) {
   // Without a connected page, let the Host open one headlessly; failures stay visible next to browser_required.
   const connectRenderer = async (target: RendererTarget): Promise<{ connected: boolean; headlessError?: string }> => {
@@ -814,12 +819,34 @@ export function registerViewerMcpTools(
   })
 
   server.registerTool("set_render_view", {
-    title: "Set FairyGUI render view",
-    description: "Change zoom, background or viewport through the shared Broker. Uses viewStateVersion, independently of semanticStateVersion (the legacy stateVersion).",
+    title: "Set FairyGUI render view, responsive fitMode, locale, or UI branch",
+    description: "Change zoom, background, viewport size, responsive fitMode ('contain' vs 'fullscreen' to trigger real root Relations), live localization (locale / stringsXml), or FairyGUI UI branch through the shared Broker. Uses viewStateVersion, independently of semanticStateVersion (the legacy stateVersion).",
     inputSchema: z.object({ renderSessionId: z.string().min(1), requestId: agentRequestIdSchema, expectedViewStateVersion: versionSchema, view: renderViewSchema }),
   }, async ({ renderSessionId, requestId, expectedViewStateVersion, view }) => {
     try {
-      const result = broker.executeViewForSession(renderSessionId, expectedViewStateVersion, view, requestId)
+      let resolvedView = view
+      if (typeof view.locale === "string" && view.stringsXml === undefined) {
+        const trimmedLocale = view.locale.trim()
+        if (!trimmedLocale) {
+          resolvedView = { ...view, locale: "", stringsXml: "" }
+        } else if (resolveLocaleStrings) {
+          const current = broker.getSession(renderSessionId)
+          if (current) {
+            const sourceId = "artifactId" in current ? current.artifactId : current.projectId
+            const xml = await resolveLocaleStrings({ mode: current.mode, sourceId, locale: trimmedLocale })
+            if (xml === null) {
+              return toolResult({
+                ok: false,
+                code: "locale_not_found",
+                locale: trimmedLocale,
+                message: `未找到已保存的语言包 "${trimmedLocale}"；请先调用 save_locale_strings 保存译文，或直接传入 stringsXml。`,
+              }, true)
+            }
+            resolvedView = { ...view, locale: trimmedLocale, stringsXml: xml }
+          }
+        }
+      }
+      const result = broker.executeViewForSession(renderSessionId, expectedViewStateVersion, resolvedView, requestId)
       return result ? commandToolResult(await result) : sessionBrowserRequired(renderSessionId)
     } catch (error) {
       return toolResult({ ok: false, code: "render_session_error", message: formatError(error) }, true)

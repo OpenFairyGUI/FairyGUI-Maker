@@ -247,6 +247,7 @@ export async function compileViewerScene(bundle: ViewerProjectBundle, packageId:
     root: { packageId, resourceId: componentId },
     components: [...components.values()],
     assets: [...assets.values()],
+    ...(bundle.project.branches?.length ? { branches: [...bundle.project.branches] } : {}),
     diagnostics,
   }
 }
@@ -301,7 +302,7 @@ export type ViewerRendererHandle = {
   setPickMode: (enabled: boolean) => Promise<Record<string, unknown>>
   setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => void
   setSelectedTarget: (targetId: string | null) => Promise<Record<string, unknown>>
-  setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean }) => Promise<Record<string, unknown>>
+  setStageDisplay: (display: { panX?: number; panY?: number; checkerboard?: boolean; muted?: boolean }) => Promise<Record<string, unknown>>
   setWheelZoomHandler: (handler: ((deltaZoom: number) => void) | null) => void
   setPanChangedHandler: (handler: ((pan: { panX: number; panY: number }) => void) | null) => void
   hotSwap: (nextBundle: ViewerProjectBundle) => Promise<RenderSessionClient>

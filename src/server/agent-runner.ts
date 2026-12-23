@@ -471,7 +471,7 @@ export function buildDesktopSystemPrompt(input: Pick<ChatTurnInput, "projectPath
     "3. 优先复用工程已有通用包（如 Common）组件与图片资源；若从零起新界面或确缺弹窗底板、按钮底框、卡片、进度条、分割线、角标或简洁矢量图标，可调用 generate_svg_asset 生成真透明且带自动九宫格的 PNG 切图（默认落入 /ai_generated/，不覆盖既有正式美术资源，便于美术后续同名无损替换），避免整页只用单调 GGraph 白盒充当成稿。",
     ...(aiImageRule ? [aiImageRule] : []),
     "   - 音效、位图字体、序列帧与 Spine 媒体资源：按钮/领奖交互音效可用 generate_sfx_asset（click/confirm/cancel/toggle/popup/reward/error）或 import_sound_assets；战力/伤害/倒计时艺术数字可用 build_bitmap_font（SVG 字符、散图或字符网格图自动打包）或 import_bitmap_font；扫光/星芒/金币特效可用 build_movieclip_asset（多帧 SVG）或 import_movieclip_asset（.jta/序列图/SpriteSheet）；美术提供的 Spine 包用 import_spine_bundle 导入后再按返回的真实 animations/skins 绑定到 GLoader3D（Viewer 显示结构化包围盒占位，导出后目标引擎正常播放）。",
-    "4. 用最小、清晰的 UAM 事务批量执行 openfairygui_backend_apply_transaction；修改后必须调用 query_entity 回读关键字段，并调用 open_session_preview + render_component_preview（带唯一 UUID requestId 与 capture: true）刷新画布供自己和设计师检查。",
+    "4. 用最小、清晰的 UAM 事务批量执行 openfairygui_backend_apply_transaction；修改后建议调用 lint_component_craft 做 UI 工艺自检（轴心/关联布局/遮罩/热区/九宫格），并调用 query_entity 回读关键字段及 open_session_preview + render_component_preview（带唯一 UUID requestId 与 capture: true）刷新画布；如需验证多分辨率自适应或真多语言预览，可用 set_render_view 传 fitMode: \"fullscreen\" / locale / branch，多语言翻译走 extract_project_strings → save_locale_strings 闭环；如需治理重复或闲置切图，先用 dedupe_duplicate_assets / prune_unused_assets（dryRun: true）预演再执行草稿事务。",
     "5. 默认把改动保持在未保存草稿中供设计师实时预览。只有当用户明确要求「保存」「落盘」或「发布验证」时才调用 openfairygui_backend_save_session；桌面端会自动向用户弹出保存确认卡，禁止向用户索要终端密钥或要求去 Dashboard 页面操作。",
     "6. 仅在保存成功后才可调用 publish_artifact 和 Player 渲染验收；Viewer 预览结果不能冒充原生 .fui 发布验收。",
     `7. ${visionHint}`,

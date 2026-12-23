@@ -19,6 +19,8 @@ import {
   FileCode2,
   FolderOpen,
   FolderPlus,
+  GitBranch,
+  Globe,
   Grid2x2,
   Image as ImageIcon,
   ImagePlus,
@@ -26,6 +28,7 @@ import {
   Keyboard,
   Layers,
   LayoutGrid,
+  Maximize2,
   Monitor,
   Moon,
   MousePointer2,
@@ -49,6 +52,8 @@ import {
   TriangleAlert,
   Undo2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -57,6 +62,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Layout, PanelImperativeHandle } from "react-resizable-panels"
 
 import { DesktopBoardView, DRAG_COMPONENT_MIME, type FreeBoardItem } from "@/components/desktop-board-view"
+import { CraftLintDialog, LocalizationManagerDialog } from "@/components/desktop-craft-i18n-dialogs"
 import { DesktopChatPanel } from "@/components/desktop-chat-panel"
 import { DesignHandoffDrawer, type DesignHandoffExtractedPayload } from "@/components/design-handoff-drawer"
 import {
@@ -125,6 +131,7 @@ import { readViewerProject, startViewerRenderer, type ViewerProjectBundle, type 
 import type { VisualBaselinesDesktopContext } from "@/visual-baselines"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type { DesktopPublishResult, SliceTransferFile } from "../desktop/ipc-contract"
+import type { DesktopUpdateStateSnapshot } from "../desktop/updater"
 import type { DesignPluginSource } from "../design-plugins/protocol"
 import type { AgentAttachment, AgentCanvasSyncEvent, AgentContextRef, AgentHandoffRef } from "../server/agent-runner"
 import type { ArtboardSpec, CapturedArtboard } from "../server/board-capture"
@@ -154,7 +161,10 @@ const LazyVisualBaselinesPage = lazy(() => import("@/visual-baselines").then((mo
 type LeftTab = "components" | "resources" | "layers" | "assets"
 type RightTab = "chat" | "activity"
 type StageMode = "viewer" | "player" | "diff"
-type BoardMode = "single" | "states" | "resolutions" | "free"
+import type { LocaleSummary } from "../server/localization"
+import type { ViewerFitMode } from "../viewer-protocol"
+
+type BoardMode = "single" | "states" | "resolutions" | "locales" | "free"
 type CanvasTool = "interact" | "pick" | "pin"
 
 type LayerNodeResolvedInfo = {
@@ -386,6 +396,7 @@ const RESOLUTION_PRESETS = [
   { id: "1920x1080", label: "1920×1080 (16:9)", width: 1920, height: 1080 },
   { id: "2340x1080", label: "2340×1080 (全面屏)", width: 2340, height: 1080 },
   { id: "1280x720", label: "1280×720 (HD)", width: 1280, height: 720 },
+  { id: "1024x768", label: "1024×768 (4:3)", width: 1024, height: 768 },
   { id: "750x1334", label: "750×1334 (竖屏)", width: 750, height: 1334 },
 ] as const
 
@@ -407,6 +418,7 @@ export function DesktopStudio() {
   const desktop = getDesktopApi()
   const { windowState } = useDesktopWindowState()
   const [appVersion, setAppVersion] = useState("")
+  const [updateState, setUpdateState] = useState<DesktopUpdateStateSnapshot | null>(null)
   const [summary, setSummary] = useState<DesktopProjectSummary | null>(null)
   const [recentProjects, setRecentProjects] = useState<RecentDesktopProject[]>([])
   const [openingPath, setOpeningPath] = useState("")
@@ -427,12 +439,13 @@ export function DesktopStudio() {
 
   useEffect(() => {
     void refreshRecent()
-    if (desktop) {
-      void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
-      void desktop.syncImageGenConfig(
-        toDesktopImageGenClientConfig(loadImageGenPreferences(), loadByokPreferences()),
-      )
-    }
+    if (!desktop) return
+    void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
+    void desktop.getUpdateState().then(setUpdateState).catch(() => undefined)
+    void desktop.syncImageGenConfig(
+      toDesktopImageGenClientConfig(loadImageGenPreferences(), loadByokPreferences()),
+    )
+    return desktop.onUpdateStateChange(setUpdateState)
   }, [])
 
   // Sync dynamic window title with active project & unsaved draft status.
@@ -487,6 +500,7 @@ export function DesktopStudio() {
         <DesktopStudioWorkspace
           summary={summary}
           windowState={windowState}
+          updateState={updateState}
           aiStreaming={aiStreaming}
           onAiStreamingChange={setAiStreaming}
           onSummaryChange={setSummary}
@@ -503,6 +517,7 @@ export function DesktopStudio() {
         <DesktopLauncher
           appVersion={appVersion}
           windowState={windowState}
+          updateState={updateState}
           recentProjects={recentProjects}
           openingPath={openingPath}
           openError={openError}
@@ -513,7 +528,7 @@ export function DesktopStudio() {
             setRecentProjects(await desktop.removeRecentProject(target))
           }}
           onOpenMcp={() => setMcpOpen(true)}
-          onOpenSettings={() => openSettings()}
+          onOpenSettings={openSettings}
         />
       )}
       <CreateProjectDialog
@@ -538,6 +553,7 @@ export function DesktopStudio() {
 function DesktopLauncher({
   appVersion,
   windowState,
+  updateState,
   recentProjects,
   openingPath,
   openError,
@@ -550,6 +566,7 @@ function DesktopLauncher({
 }: {
   appVersion: string
   windowState: DesktopWindowState
+  updateState: DesktopUpdateStateSnapshot | null
   recentProjects: RecentDesktopProject[]
   openingPath: string
   openError: string
@@ -558,7 +575,7 @@ function DesktopLauncher({
   onOpenPath: (path: string) => void
   onRemoveRecent: (path: string) => Promise<void>
   onOpenMcp: () => void
-  onOpenSettings: () => void
+  onOpenSettings: (tab?: SettingsTabId) => void
 }) {
   const desktop = getDesktopApi()
   const [dragging, setDragging] = useState(false)
@@ -634,6 +651,23 @@ function DesktopLauncher({
         )}
         right={(
           <>
+            {updateState?.lastCheck?.status === "update-available" && !updateState.lastCheck.skipped ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                title={updateState.download.status === "ready" ? "新版本安装包已校验就绪，点击查看安装" : `发现新版本 v${updateState.lastCheck.latestVersion}，点击查看更新`}
+                onClick={() => onOpenSettings("about")}
+              >
+                <Download className="size-3.5" />
+                {updateState.download.status === "downloading"
+                  ? `更新中 ${updateState.download.percent}%`
+                  : updateState.download.status === "ready"
+                    ? `v${updateState.lastCheck.latestVersion} 可安装`
+                    : `新版本 v${updateState.lastCheck.latestVersion}`}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="ghost"
@@ -652,7 +686,7 @@ function DesktopLauncher({
             <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={onOpenMcp}>
               <Plug className="size-3.5" />连接外部 MCP
             </Button>
-            <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={onOpenSettings}>
+            <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onOpenSettings()}>
               <Settings className="size-3.5" />模型设置
             </Button>
           </>
@@ -779,6 +813,7 @@ function DesktopLauncher({
 function DesktopStudioWorkspace({
   summary,
   windowState,
+  updateState,
   aiStreaming,
   onAiStreamingChange,
   onSummaryChange,
@@ -789,6 +824,7 @@ function DesktopStudioWorkspace({
 }: {
   summary: DesktopProjectSummary
   windowState: DesktopWindowState
+  updateState: DesktopUpdateStateSnapshot | null
   aiStreaming: boolean
   onAiStreamingChange: (streaming: boolean) => void
   onSummaryChange: (next: DesktopProjectSummary) => void
@@ -818,12 +854,12 @@ function DesktopStudioWorkspace({
   const viewerPickApiRef = useRef<{
     setPickMode(enabled: boolean): Promise<unknown>
     setSelectedTarget(targetId: string | null): Promise<unknown>
-    setStageDisplay(display: { panX?: number; panY?: number; checkerboard?: boolean }): Promise<unknown>
+    setStageDisplay(display: { panX?: number; panY?: number; checkerboard?: boolean; muted?: boolean }): Promise<unknown>
   } | null>(null)
   const playerPickApiRef = useRef<{
     setPickMode(enabled: boolean): Promise<unknown>
     setSelectedTarget(targetId: string | null): Promise<unknown>
-    setStageDisplay(display: { panX?: number; panY?: number; checkerboard?: boolean }): Promise<unknown>
+    setStageDisplay(display: { panX?: number; panY?: number; checkerboard?: boolean; muted?: boolean }): Promise<unknown>
   } | null>(null)
   const pendingRenderTargetRef = useRef<{ packageId: string; componentId: string; controllerName?: string; pageId?: string } | null>(null)
   const latestRevisionRef = useRef<number>(summary.session.revision)
@@ -850,6 +886,15 @@ function DesktopStudioWorkspace({
   const [stageBgMode, setStageBgMode] = useState<StageBgMode>("dark")
   const stageBgModeRef = useRef<StageBgMode>(stageBgMode)
   stageBgModeRef.current = stageBgMode
+  const [stageMuted, setStageMuted] = useState(false)
+  const stageMutedRef = useRef(stageMuted)
+  stageMutedRef.current = stageMuted
+  const [assetGovBusy, setAssetGovBusy] = useState<"dedupe" | "prune" | null>(null)
+  const [assetGovConfirm, setAssetGovConfirm] = useState<
+    | null
+    | { kind: "dedupe"; mergedCount: number; retargetedReferenceCount: number; skippedCount: number; savedBytes: number; baseRevision: number }
+    | { kind: "prune"; removedCount: number; savedBytes: number; baseRevision: number }
+  >(null)
   const [stagePan, setStagePan] = useState<{ panX: number; panY: number }>({ panX: 0, panY: 0 })
   const [stageViewportSize, setStageViewportSize] = useState<{ width: number; height: number }>({ width: 1280, height: 760 })
   const [quickJumpOpen, setQuickJumpOpen] = useState(false)
@@ -866,6 +911,16 @@ function DesktopStudioWorkspace({
   const [boardMode, setBoardMode] = useState<BoardMode>("single")
   const [canvasTool, setCanvasTool] = useState<CanvasTool>("interact")
   const [resolutionId, setResolutionId] = useState<typeof RESOLUTION_PRESETS[number]["id"]>("auto")
+  const [fitMode, setFitMode] = useState<ViewerFitMode>("contain")
+  const [resBoardFitMode, setResBoardFitMode] = useState<ViewerFitMode>("fullscreen")
+  const [activeLocale, setActiveLocale] = useState<string>("")
+  const [activeStringsXml, setActiveStringsXml] = useState<string>("")
+  const [activeBranch, setActiveBranch] = useState<string>("")
+  const [projectLocales, setProjectLocales] = useState<LocaleSummary[]>([])
+  const [projectBranches, setProjectBranches] = useState<string[]>([])
+  const [craftLintOpen, setCraftLintOpen] = useState(false)
+  const [craftLintCounts, setCraftLintCounts] = useState<{ errors: number; warnings: number } | null>(null)
+  const [i18nDialogOpen, setI18nDialogOpen] = useState(false)
   const [stressMode, setStressMode] = useState<StressTestMode>("none")
   const [safeAreaPreset, setSafeAreaPreset] = useState<SafeAreaPresetId>("none")
   const [filter, setFilter] = useState("")
@@ -1044,6 +1099,14 @@ function DesktopStudioWorkspace({
     void activeSessionRef.current?.setView({ background: bgHex }).catch(() => undefined)
     if (targetApi) void targetApi.setStageDisplay({ checkerboard: nextMode === "checker" }).catch(() => undefined)
   }, [stageBgMode, stageMode])
+
+  const toggleStageMuted = useCallback(() => {
+    const nextMuted = !stageMutedRef.current
+    setStageMuted(nextMuted)
+    void viewerPickApiRef.current?.setStageDisplay({ muted: nextMuted }).catch(() => undefined)
+    void playerPickApiRef.current?.setStageDisplay({ muted: nextMuted }).catch(() => undefined)
+    setStatusNotice(nextMuted ? "画布预览音效已静音。" : "画布预览音效已开启（点击含 sound 按钮即可试听）。")
+  }, [])
 
   const toggleLeftPanel = useCallback(() => {
     const panel = leftPanelRef.current
@@ -1628,7 +1691,37 @@ function DesktopStudioWorkspace({
     }
   }, [effectiveStateController, stateBoardControllerName])
 
-  const buildArtboardSpecs = useCallback((mode: "states" | "resolutions" | "free"): ArtboardSpec[] => {
+  const refreshProjectLocales = useCallback(async () => {
+    try {
+      const res = await desktop.listProjectLocales({ sessionId: summary.session.sessionId })
+      if (res.ok) {
+        setProjectLocales(res.locales)
+        setProjectBranches(res.branches)
+      }
+    } catch {
+      // Non-blocking background sync.
+    }
+  }, [desktop, summary.session.sessionId])
+
+  useEffect(() => {
+    void refreshProjectLocales()
+  }, [refreshProjectLocales, summary.session.revision])
+
+  const applyLocalePreview = useCallback(async (localeCode: string) => {
+    setActiveLocale(localeCode)
+    if (!localeCode) {
+      setActiveStringsXml("")
+      return
+    }
+    try {
+      const res = await desktop.getLocaleStringsXml({ projectPath: summary.session.canonicalProjectPath, locale: localeCode })
+      setActiveStringsXml(res.stringsXml)
+    } catch {
+      setActiveStringsXml("")
+    }
+  }, [desktop, summary.session.canonicalProjectPath])
+
+  const buildArtboardSpecs = useCallback((mode: "states" | "resolutions" | "locales" | "free"): ArtboardSpec[] => {
     if (mode === "free") {
       return freeBoardItems.slice(0, 16).map((item) => ({
         id: item.id,
@@ -1638,16 +1731,36 @@ function DesktopStudioWorkspace({
         width: item.width,
         height: item.height,
         background,
+        ...(activeLocale ? { locale: activeLocale } : {}),
+        ...(activeBranch ? { branch: activeBranch } : {}),
       }))
     }
     const comp = rendered ?? lastRenderedComponent
     if (!comp) return []
     if (mode === "resolutions") {
       return [
-        { id: "res-1920x1080", label: "1920×1080 (16:9)", width: 1920, height: 1080, background },
-        { id: "res-2340x1080", label: "2340×1080 (全面屏)", width: 2340, height: 1080, background },
-        { id: "res-1280x720", label: "1280×720 (HD)", width: 1280, height: 720, background },
-        { id: "res-750x1334", label: "750×1334 (竖屏)", width: 750, height: 1334, background },
+        { id: "res-1920x1080", label: "1920×1080 (16:9)", width: 1920, height: 1080, fitMode: resBoardFitMode, background, ...(activeLocale ? { locale: activeLocale } : {}), ...(activeBranch ? { branch: activeBranch } : {}) },
+        { id: "res-2340x1080", label: "2340×1080 (全面屏)", width: 2340, height: 1080, fitMode: resBoardFitMode, background, ...(activeLocale ? { locale: activeLocale } : {}), ...(activeBranch ? { branch: activeBranch } : {}) },
+        { id: "res-1280x720", label: "1280×720 (HD)", width: 1280, height: 720, fitMode: resBoardFitMode, background, ...(activeLocale ? { locale: activeLocale } : {}), ...(activeBranch ? { branch: activeBranch } : {}) },
+        { id: "res-1024x768", label: "1024×768 (4:3)", width: 1024, height: 768, fitMode: resBoardFitMode, background, ...(activeLocale ? { locale: activeLocale } : {}), ...(activeBranch ? { branch: activeBranch } : {}) },
+        { id: "res-750x1334", label: "750×1334 (竖屏)", width: 750, height: 1334, fitMode: resBoardFitMode, background, ...(activeLocale ? { locale: activeLocale } : {}), ...(activeBranch ? { branch: activeBranch } : {}) },
+      ]
+    }
+    if (mode === "locales") {
+      if (projectLocales.length === 0) return []
+      const width = Math.max(480, Math.min(1280, Math.round(comp.width + 64)))
+      const height = Math.max(360, Math.min(720, Math.round(comp.height + 64)))
+      return [
+        { id: "locale-source", label: "原文（工程默认）", width, height, background, locale: "", ...(activeBranch ? { branch: activeBranch } : {}) },
+        ...projectLocales.slice(0, 11).map((loc) => ({
+          id: `locale-${loc.locale}`,
+          label: `${loc.label} (${loc.coveragePercent}%)`,
+          width,
+          height,
+          background,
+          locale: loc.locale,
+          ...(activeBranch ? { branch: activeBranch } : {}),
+        })),
       ]
     }
     const controller = effectiveStateController
@@ -1660,13 +1773,15 @@ function DesktopStudioWorkspace({
       width,
       height,
       background,
+      ...(activeLocale ? { locale: activeLocale } : {}),
+      ...(activeBranch ? { branch: activeBranch } : {}),
       controllerTargetId: controller.targetId,
       controllerName: controller.name,
       pageId: page.id,
     }))
-  }, [rendered, lastRenderedComponent, background, freeBoardItems, effectiveStateController])
+  }, [rendered, lastRenderedComponent, background, freeBoardItems, effectiveStateController, resBoardFitMode, projectLocales, activeLocale, activeBranch])
 
-  const refreshBoard = useCallback(async (mode: "states" | "resolutions" | "free") => {
+  const refreshBoard = useCallback(async (mode: "states" | "resolutions" | "locales" | "free") => {
     const comp = rendered ?? lastRenderedComponent
     const fallbackPkgId = comp?.packageId ?? freeBoardItems[0]?.packageId ?? ""
     const fallbackCompId = comp?.componentId ?? freeBoardItems[0]?.componentId ?? ""
@@ -1705,10 +1820,12 @@ function DesktopStudioWorkspace({
 
   const freeBoardKeys = freeBoardItems.map((item) => `${item.id}:${item.packageId}:${item.componentId}`).join("|")
 
+  const localeKeys = projectLocales.map((l) => `${l.locale}:${l.updatedAt}`).join("|")
+
   useEffect(() => {
     if (stageMode !== "viewer" || boardMode === "single") return
     void refreshBoard(boardMode)
-  }, [stageMode, boardMode, summary.project.sourceRevision, lastRenderedComponent?.packageId, lastRenderedComponent?.componentId, effectiveStateController?.name, freeBoardKeys])
+  }, [stageMode, boardMode, summary.project.sourceRevision, lastRenderedComponent?.packageId, lastRenderedComponent?.componentId, effectiveStateController?.name, freeBoardKeys, resBoardFitMode, localeKeys, activeLocale, activeBranch])
 
   const handleCanvasSync = useCallback((sync: AgentCanvasSyncEvent) => {
     if (sync.kind === "session-updated" || sync.kind === "session-saved") {
@@ -1819,7 +1936,12 @@ function DesktopStudioWorkspace({
         renderer.setWheelZoomHandler(handleWheelZoom)
         renderer.setPanChangedHandler(setStagePan)
         if (canvasToolRef.current !== "interact") void renderer.setPickMode(true).catch(() => undefined)
-        if (stageBgModeRef.current === "checker") void renderer.setStageDisplay({ checkerboard: true }).catch(() => undefined)
+        if (stageBgModeRef.current === "checker" || stageMutedRef.current) {
+          void renderer.setStageDisplay({
+            ...(stageBgModeRef.current === "checker" ? { checkerboard: true } : {}),
+            ...(stageMutedRef.current ? { muted: true } : {}),
+          }).catch(() => undefined)
+        }
         setViewerSession(renderer.client)
         const currentRes = resolutionRef.current
         const targetWidth = currentRes.width || Math.max(1, frame.clientWidth)
@@ -1997,7 +2119,12 @@ function DesktopStudioWorkspace({
         renderer.setWheelZoomHandler(handleWheelZoom)
         renderer.setPanChangedHandler(setStagePan)
         if (pickMode) void renderer.setPickMode(true).catch(() => undefined)
-        if (stageBgModeRef.current === "checker") void renderer.setStageDisplay({ checkerboard: true }).catch(() => undefined)
+        if (stageBgModeRef.current === "checker" || stageMutedRef.current) {
+          void renderer.setStageDisplay({
+            ...(stageBgModeRef.current === "checker" ? { checkerboard: true } : {}),
+            ...(stageMutedRef.current ? { muted: true } : {}),
+          }).catch(() => undefined)
+        }
         setPlayerSession(renderer.client)
         const targetWidth = resolution.width || Math.max(1, frame.clientWidth)
         const targetHeight = resolution.height || Math.max(1, frame.clientHeight)
@@ -2029,14 +2156,21 @@ function DesktopStudioWorkspace({
     }
   }, [stageMode, artifactManifestQuery.data?.artifact])
 
-  // Update renderer viewport whenever resolution preset changes.
+  // Update renderer viewport, responsive fitMode, locale strings, and UI branch whenever settings change.
   useEffect(() => {
     const frame = stageMode === "player" ? playerFrameRef.current : viewerFrameRef.current
     if (!activeSession || !frame) return
     const width = resolution.width || Math.max(1, frame.clientWidth)
     const height = resolution.height || Math.max(1, frame.clientHeight)
-    void activeSession.setView({ width, height }).catch(() => undefined)
-  }, [resolutionId, stageMode, activeSession])
+    void activeSession.setView({
+      width,
+      height,
+      fitMode,
+      locale: activeLocale,
+      stringsXml: activeStringsXml,
+      branch: activeBranch,
+    }).catch(() => undefined)
+  }, [resolutionId, fitMode, activeLocale, activeStringsXml, activeBranch, stageMode, activeSession])
 
   const filteredPackages = useMemo(() => {
     const list = viewerBundle.data?.catalog.packages ?? []
@@ -2297,6 +2431,106 @@ function DesktopStudioWorkspace({
     }
   }
 
+  const requestAssetGovernance = async (kind: "dedupe" | "prune") => {
+    setAssetGovBusy(kind)
+    try {
+      if (kind === "dedupe") {
+        const preview = await desktop.dedupeDuplicateAssets({
+          sessionId: summary.session.sessionId,
+          expectedRevision: latestRevisionRef.current,
+          dryRun: true,
+        })
+        if (!preview.ok) {
+          pushToast({ tone: "error", message: "重复资源预演失败", detail: preview.message })
+          return
+        }
+        if (preview.mergedCount === 0) {
+          pushToast({ tone: "info", message: preview.hint })
+          return
+        }
+        setAssetGovConfirm({
+          kind: "dedupe",
+          mergedCount: preview.mergedCount,
+          retargetedReferenceCount: preview.retargetedReferenceCount,
+          skippedCount: preview.skippedCount,
+          savedBytes: preview.savedBytes,
+          baseRevision: preview.baseRevision,
+        })
+      } else {
+        const preview = await desktop.pruneUnusedAssets({
+          sessionId: summary.session.sessionId,
+          expectedRevision: latestRevisionRef.current,
+          dryRun: true,
+        })
+        if (!preview.ok) {
+          pushToast({ tone: "error", message: "闲置资源预演失败", detail: preview.message })
+          return
+        }
+        if (preview.removedCount === 0) {
+          pushToast({ tone: "info", message: preview.hint })
+          return
+        }
+        setAssetGovConfirm({
+          kind: "prune",
+          removedCount: preview.removedCount,
+          savedBytes: preview.savedBytes,
+          baseRevision: preview.baseRevision,
+        })
+      }
+    } catch (error) {
+      pushToast({ tone: "error", message: "资源治理预演失败", detail: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setAssetGovBusy(null)
+    }
+  }
+
+  const executeAssetGovernance = async () => {
+    const plan = assetGovConfirm
+    if (!plan) return
+    setAssetGovBusy(plan.kind)
+    try {
+      if (plan.kind === "dedupe") {
+        const applied = await desktop.dedupeDuplicateAssets({
+          sessionId: summary.session.sessionId,
+          expectedRevision: plan.baseRevision,
+          dryRun: false,
+        })
+        if (!applied.ok) {
+          pushToast({ tone: "error", message: "合并重复资源失败", detail: applied.message })
+          return
+        }
+        if (applied.summary) onSummaryChange(applied.summary)
+        pushToast({
+          tone: "success",
+          message: `已合并 ${applied.mergedCount} 个重复资源副本（重定向 ${applied.retargetedReferenceCount} 条引用）`,
+          detail: `预计节省 ${(applied.savedBytes / 1024).toFixed(1)} KB；修改保留在未保存草稿中，可随时撤销或保存。`,
+        })
+      } else {
+        const applied = await desktop.pruneUnusedAssets({
+          sessionId: summary.session.sessionId,
+          expectedRevision: plan.baseRevision,
+          dryRun: false,
+        })
+        if (!applied.ok) {
+          pushToast({ tone: "error", message: "清理未用资源失败", detail: applied.message })
+          return
+        }
+        if (applied.summary) onSummaryChange(applied.summary)
+        pushToast({
+          tone: "success",
+          message: `已安全清理 ${applied.removedCount} 个未导出零引用资源`,
+          detail: `释放 ${(applied.savedBytes / 1024).toFixed(1)} KB；修改保留在未保存草稿中，可随时撤销或保存。`,
+        })
+      }
+      setAssetGovConfirm(null)
+      await runAssetScan()
+    } catch (error) {
+      pushToast({ tone: "error", message: "执行资源治理失败", detail: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setAssetGovBusy(null)
+    }
+  }
+
   const captureCanvas = async (mode: "clipboard" | "save") => {
     if (!activeSession || !rendered) return
     setBusyAction("capture")
@@ -2443,6 +2677,15 @@ function DesktopStudioWorkspace({
         setThemePref("system")
         saveThemePreference("system")
         pushToast({ tone: "info", message: "界面外观已设为跟随系统。" })
+      },
+    },
+    {
+      id: "check-updates",
+      label: "检查桌面端版本更新",
+      keywords: "update version release 更新 版本 检查更新",
+      run: () => {
+        onOpenSettings("about")
+        void desktop.checkForUpdates({ ignoreSkip: true }).catch(() => undefined)
       },
     },
     {
@@ -2720,11 +2963,39 @@ function DesktopStudioWorkspace({
             >
               {themePref === "light" ? <Sun className="size-3.5" /> : themePref === "system" ? <Monitor className="size-3.5" /> : <Moon className="size-3.5" />}
             </Button>
+            {updateState?.lastCheck?.status === "update-available" && !updateState.lastCheck.skipped ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                title={updateState.download.status === "ready" ? "新版本安装包已校验就绪，点击查看安装" : `发现新版本 v${updateState.lastCheck.latestVersion}，点击查看更新`}
+                onClick={() => onOpenSettings("about")}
+              >
+                <Download className="size-3" />
+                {updateState.download.status === "downloading"
+                  ? `${updateState.download.percent}%`
+                  : updateState.download.status === "ready"
+                    ? `安装 v${updateState.lastCheck.latestVersion}`
+                    : `v${updateState.lastCheck.latestVersion}`}
+              </Button>
+            ) : null}
             <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="快捷键说明" title="桌面快捷键速查 (?)" onClick={() => setShortcutsHelpOpen(true)}>
               <Keyboard className="size-3.5" />
             </Button>
-            <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="模型与偏好设置" title={`模型、引擎与版本设置 (${modKey}+,)`} onClick={() => onOpenSettings()}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="relative size-7"
+              aria-label="模型与偏好设置"
+              title={`模型、引擎与版本设置 (${modKey}+,)`}
+              onClick={() => onOpenSettings()}
+            >
               <Settings className="size-3.5" />
+              {updateState?.lastCheck?.status === "update-available" && !updateState.lastCheck.skipped ? (
+                <span className="absolute top-1 right-1 size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              ) : null}
             </Button>
           </>
         )}
@@ -3316,6 +3587,39 @@ function DesktopStudioWorkspace({
                           <div className="mt-0.5 text-base font-semibold">{assetAnalysis.issues.length}</div>
                         </div>
                       </div>
+                      {(() => {
+                        const duplicateGroups = assetAnalysis.issues.filter((i) => i.kind === "duplicate").length
+                        const unusedItems = assetAnalysis.issues.filter((i) => i.kind === "unused").reduce((acc, i) => acc + i.resourceKeys.length, 0)
+                        if (duplicateGroups === 0 && unusedItems === 0) return null
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/20 p-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 flex-1 gap-1 px-2 text-[11px]"
+                              disabled={Boolean(assetGovBusy) || duplicateGroups === 0}
+                              title="先预演统计完全一致的重复资源，确认后在单次草稿事务中重定向引用并合并"
+                              onClick={() => void requestAssetGovernance("dedupe")}
+                            >
+                              <Sparkles className="size-3 text-amber-500" />
+                              {assetGovBusy === "dedupe" ? "分析中…" : `合并重复 (${duplicateGroups})`}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 flex-1 gap-1 px-2 text-[11px]"
+                              disabled={Boolean(assetGovBusy) || unusedItems === 0}
+                              title="先预演核对未导出且零引用的闲置二进制资源（绝不删组件/导出项），确认后在草稿事务中清理"
+                              onClick={() => void requestAssetGovernance("prune")}
+                            >
+                              <Trash2 className="size-3 text-muted-foreground" />
+                              {assetGovBusy === "prune" ? "分析中…" : `清理未用 (${unusedItems})`}
+                            </Button>
+                          </div>
+                        )
+                      })()}
                       {assetAnalysis.issues.length > 0 ? (
                         <div className="space-y-2">
                           {assetAnalysis.issues.slice(0, 60).map((issue, idx) => (
@@ -3480,6 +3784,7 @@ function DesktopStudioWorkspace({
                           { id: "single", label: "单画板" },
                           { id: "states", label: "状态矩阵" },
                           { id: "resolutions", label: "多分辨率" },
+                          { id: "locales", label: "多语言" },
                           { id: "free", label: "自由拼板" },
                         ] as const).map((item) => (
                           <button
@@ -3507,6 +3812,58 @@ function DesktopStudioWorkspace({
                         <span role="separator" aria-orientation="vertical" className="h-5 w-px bg-border" />
                         <RenderStateControls rendered={rendered} session={activeSession} onError={(msg) => pushToast({ tone: "error", message: msg, copyText: msg })} compact />
                         <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant={craftLintCounts && craftLintCounts.errors > 0 ? "destructive" : "outline"}
+                            size="sm"
+                            className="h-8 gap-1 px-2 text-xs"
+                            title="运行 FairyGUI UI 工艺自动体检（中心轴心、关联布局、九宫格、热区与文本溢出）"
+                            onClick={() => setCraftLintOpen(true)}
+                          >
+                            <ShieldCheck className="size-3.5 text-emerald-500" />
+                            <span>工艺体检</span>
+                            {craftLintCounts && (craftLintCounts.errors + craftLintCounts.warnings) > 0 ? (
+                              <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                                {craftLintCounts.errors + craftLintCounts.warnings}
+                              </Badge>
+                            ) : null}
+                          </Button>
+                          <select
+                            aria-label="多语言实时预览"
+                            value={activeLocale}
+                            onChange={(event) => {
+                              const val = event.target.value
+                              if (val === "__manage__") {
+                                setI18nDialogOpen(true)
+                                return
+                              }
+                              void applyLocalePreview(val)
+                            }}
+                            title="切换真实多语言 strings.xml 预览，或管理/AI 翻译语言包"
+                            className={`h-8 max-w-36 rounded-md border px-2 text-xs ${activeLocale ? "border-sky-500/70 bg-sky-500/15 text-sky-800 dark:text-sky-200" : "bg-background"}`}
+                          >
+                            <option value="">语言：原文</option>
+                            {projectLocales.map((loc) => (
+                              <option key={loc.locale} value={loc.locale}>
+                                {loc.locale} ({loc.coveragePercent}%)
+                              </option>
+                            ))}
+                            <option value="__manage__">⚙ 管理多语言 / 翻译…</option>
+                          </select>
+                          {projectBranches.length > 0 ? (
+                            <select
+                              aria-label="FairyGUI UI 分支切换"
+                              value={activeBranch}
+                              onChange={(event) => setActiveBranch(event.target.value)}
+                              title="切换 FairyGUI UI 分支（UIPackage.branch）预览差异资源"
+                              className={`h-8 max-w-32 rounded-md border px-2 text-xs ${activeBranch ? "border-violet-500/70 bg-violet-500/15 text-violet-800 dark:text-violet-200" : "bg-background"}`}
+                            >
+                              <option value="">分支：主干</option>
+                              {projectBranches.map((br) => (
+                                <option key={br} value={br}>分支：{br}</option>
+                              ))}
+                            </select>
+                          ) : null}
                           <select
                             aria-label="多语言与极端数值压力测试"
                             value={stressMode}
@@ -3537,6 +3894,28 @@ function DesktopStudioWorkspace({
                           >
                             {RESOLUTION_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                           </select>
+                          <Button
+                            type="button"
+                            variant={fitMode === "fullscreen" ? "secondary" : "outline"}
+                            size="sm"
+                            className={`h-8 gap-1 px-2 text-xs ${fitMode === "fullscreen" ? "border-sky-500/70 bg-sky-500/15 text-sky-800 dark:text-sky-200" : ""}`}
+                            title={fitMode === "fullscreen" ? "当前为真拉伸模式：根组件随视口尺寸触发 Relations 自适应重排（点击切回等比缩放）" : "当前为等比缩放：点击切至真拉伸模式以测试当前分辨率下的 Relations 自适应"}
+                            onClick={() => setFitMode((prev) => (prev === "fullscreen" ? "contain" : "fullscreen"))}
+                          >
+                            <Maximize2 className="size-3" />
+                            {fitMode === "fullscreen" ? "真拉伸" : "等比"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={stageMuted ? "secondary" : "outline"}
+                            size="icon"
+                            className={`size-8 ${stageMuted ? "border-amber-500/70 bg-amber-500/15 text-amber-800 dark:text-amber-200" : ""}`}
+                            aria-label={stageMuted ? "取消静音画布音效" : "静音画布音效"}
+                            title={stageMuted ? "画布交互音效已静音（点击开启按钮音效试听）" : "画布交互音效已开启（点击静音）"}
+                            onClick={toggleStageMuted}
+                          >
+                            {stageMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
+                          </Button>
                           <Button
                             type="button"
                             variant={refOverlay?.visible ? "secondary" : "outline"}
@@ -3635,6 +4014,26 @@ function DesktopStudioWorkspace({
                     stateControllers={stateBoardControllers.map((ctrl) => ({ name: ctrl.name, pageCount: ctrl.pages.length }))}
                     selectedStateControllerName={effectiveStateController?.name ?? ""}
                     onSelectStateController={(name) => setStateBoardControllerName(name)}
+                    resolutionFitMode={resBoardFitMode}
+                    onChangeResolutionFitMode={(nextFit) => setResBoardFitMode(nextFit)}
+                    onOpenLocalizationManager={() => setI18nDialogOpen(true)}
+                    onFixBoardOverflows={(boardsWithOverflow) => {
+                      const comp = rendered ?? lastRenderedComponent
+                      const label = comp ? `${comp.packageName}/${comp.componentName}` : "当前组件"
+                      const lines = boardsWithOverflow.map((b) => {
+                        const details = (b.overflows ?? [])
+                          .slice(0, 6)
+                          .map((o) => `「${o.name}」("${o.text.slice(0, 16)}" 盒 ${o.width}×${o.height}, 实测 ${o.textWidth}×${o.textHeight})`)
+                          .join("；")
+                        return `- 画板【${b.label}】(${b.width}×${b.height}): ${details}`
+                      })
+                      setRightTab("chat")
+                      setInjectedPrompt({
+                        id: `board_overflow_${Date.now()}`,
+                        text: `在多画板对比「${label}」时发现以下文本溢出问题，请综合调整文本框宽度、autoSize=Shrink 或 Relations 布局（保持原有视觉风格和稳定 ID），修复后刷新预览验证：\n${lines.join("\n")}`,
+                      })
+                      setStatusNotice("已将多画板溢出诊断清单带入右侧 AI 对话框。")
+                    }}
                     freeItems={freeBoardItems}
                     onAddFreeItem={(target, position) => addComponentToFreeBoard(target, position)}
                     onMoveFreeItem={(id, x, y) => {
@@ -3666,6 +4065,8 @@ function DesktopStudioWorkspace({
                       }
                       const preset = RESOLUTION_PRESETS.find((item) => item.width === board.width && item.height === board.height)
                       if (preset) setResolutionId(preset.id)
+                      if (board.fitMode) setFitMode(board.fitMode)
+                      if (board.locale !== undefined) void applyLocalePreview(board.locale)
                       setBoardMode("single")
                     }}
                   />
@@ -4112,6 +4513,55 @@ function DesktopStudioWorkspace({
           setStatusNotice("工程 UI 规范卡已更新，后续 AI 对话将自动遵循。")
         }}
       />
+      <CraftLintDialog
+        open={craftLintOpen}
+        onClose={() => setCraftLintOpen(false)}
+        summary={summary}
+        currentComponent={rendered ? {
+          packageId: rendered.packageId,
+          packageName: rendered.packageName,
+          componentId: rendered.componentId,
+          componentName: rendered.componentName,
+        } : lastRenderedComponent ? {
+          packageId: lastRenderedComponent.packageId,
+          packageName: lastRenderedComponent.packageName,
+          componentId: lastRenderedComponent.componentId,
+          componentName: lastRenderedComponent.componentName,
+        } : null}
+        onLocateIssue={(issue) => {
+          pendingRenderTargetRef.current = { packageId: issue.packageId, componentId: issue.componentId }
+          setBoardMode("single")
+          setStageMode("viewer")
+          if (issue.nodeId) {
+            setSelectedNode({ id: `/${issue.packageId}/${issue.componentId}/${issue.nodeId}`, name: issue.nodeName || issue.nodeId, type: "GObject" })
+          }
+        }}
+        onSendFixPrompt={(prompt) => {
+          setRightTab("chat")
+          setInjectedPrompt({ id: `craft_lint_${Date.now()}`, text: prompt })
+          setStatusNotice("已将 UI 工艺体检修复清单带入右侧 AI 对话框。")
+        }}
+        onReportUpdated={(report) => {
+          setCraftLintCounts({ errors: report.summary.errorCount, warnings: report.summary.warningCount })
+        }}
+      />
+      <LocalizationManagerDialog
+        open={i18nDialogOpen}
+        onClose={() => setI18nDialogOpen(false)}
+        summary={summary}
+        activeLocale={activeLocale}
+        onPreviewLocale={(localeCode) => void applyLocalePreview(localeCode)}
+        onOpenLocaleMatrix={() => {
+          setStageMode("viewer")
+          setBoardMode("locales")
+        }}
+        onSendTranslatePrompt={(prompt) => {
+          setRightTab("chat")
+          setInjectedPrompt({ id: `i18n_${Date.now()}`, text: prompt })
+          setStatusNotice("已将多语言翻译任务带入右侧 AI 对话框。")
+        }}
+        onLocalesChanged={() => void refreshProjectLocales()}
+      />
       <GameExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}
@@ -4120,8 +4570,8 @@ function DesktopStudioWorkspace({
         onExported={(exported) => {
           pushToast({
             tone: "success",
-            message: `已导出 ${exported.exportedPackages.length} 个包（${exported.files.length} 个文件）`,
-            detail: exported.outputDir,
+            message: `已导出 ${exported.exportedPackages.length} 个包（${exported.files.length} 个资源文件${exported.codeFiles ? ` + ${exported.codeFiles.length} 个绑定代码` : ""}）`,
+            detail: exported.codeOutputDir ? `${exported.outputDir} · 代码：${exported.codeOutputDir}` : exported.outputDir,
             actionLabel: "打开导出目录",
             onAction: () => void desktop.openInFolder(exported.outputDir),
           })
@@ -4150,6 +4600,23 @@ function DesktopStudioWorkspace({
             setStatusNotice(`切图已导入草稿：新增 ${applied.added.length} 张，替换 ${applied.replaced.length} 张，跳过 ${applied.skipped.length} 张。`)
           }
         }}
+      />
+      <ConfirmDialog
+        open={Boolean(assetGovConfirm)}
+        title={assetGovConfirm?.kind === "dedupe" ? "确认在草稿事务中合并重复资源？" : "确认在草稿事务中清理未使用资源？"}
+        description={
+          assetGovConfirm?.kind === "dedupe"
+            ? `将把 ${assetGovConfirm.mergedCount} 个字节完全一致的重复副本合并到主资源，安全重定向 ${assetGovConfirm.retargetedReferenceCount} 条引用，预计节省 ${(assetGovConfirm.savedBytes / 1024).toFixed(1)} KB。${assetGovConfirm.skippedCount > 0 ? `（另有 ${assetGovConfirm.skippedCount} 个导出项或九宫格不一致项已自动跳过保留）` : ""}`
+            : assetGovConfirm?.kind === "prune"
+              ? `将移除 ${assetGovConfirm.removedCount} 个未导出且经双重引用核验为零引用的闲置二进制资源，预计释放 ${(assetGovConfirm.savedBytes / 1024).toFixed(1)} KB。`
+              : ""
+        }
+        detail="所有改动仅作为单次原子事务写入当前未保存草稿，不会直接修改磁盘文件；确认无误后再保存，也可随时回退草稿。"
+        confirmLabel={assetGovConfirm?.kind === "dedupe" ? "确认合并到草稿" : "确认清理到草稿"}
+        confirmVariant="default"
+        busy={Boolean(assetGovBusy)}
+        onCancel={() => setAssetGovConfirm(null)}
+        onConfirm={executeAssetGovernance}
       />
       <ConfirmDialog
         open={confirmDiscardOpen}

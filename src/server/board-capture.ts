@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
+import type { ViewerFitMode, ViewerObjectSnapshot, ViewerObservation } from "../viewer-protocol"
 import type { RegisteredProject } from "./host-types"
 import type { RendererTarget, ViewerRenderBroker } from "./viewer"
 
@@ -13,12 +14,28 @@ export const artboardSpecSchema = z.object({
   height: z.number().int().min(64).max(4096),
   zoom: z.number().min(0.1).max(4).optional(),
   background: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  fitMode: z.enum(["contain", "fullscreen"]).optional(),
+  locale: z.string().max(64).optional(),
+  stringsXml: z.string().max(512 * 1024).optional(),
+  branch: z.string().max(128).optional(),
   controllerTargetId: z.string().min(1).max(256).optional(),
   controllerName: z.string().min(1).max(256).optional(),
   pageId: z.string().min(1).max(256).optional(),
 }).strict()
 
 export type ArtboardSpec = z.infer<typeof artboardSpecSchema>
+
+export type ArtboardOverflowSummary = {
+  targetId: string
+  name: string
+  text: string
+  width: number
+  height: number
+  textWidth: number
+  textHeight: number
+  overflowX: number
+  overflowY: number
+}
 
 export type CapturedArtboard = {
   id: string
@@ -27,9 +44,43 @@ export type CapturedArtboard = {
   componentId: string
   width: number
   height: number
+  fitMode?: ViewerFitMode
+  locale?: string
+  branch?: string
   controllerName?: string
   pageId?: string
+  overflowCount?: number
+  overflows?: ArtboardOverflowSummary[]
   dataUrl: string
+}
+
+function collectArtboardOverflows(node: ViewerObjectSnapshot | undefined, out: ArtboardOverflowSummary[] = []): ArtboardOverflowSummary[] {
+  if (!node) return out
+  if (node.visible && typeof node.text === "string" && node.text.trim() && node.id !== "root") {
+    const boxW = Math.max(0, node.width)
+    const boxH = Math.max(0, node.height)
+    const measuredW = typeof node.textWidth === "number" ? node.textWidth : 0
+    const measuredH = typeof node.textHeight === "number" ? node.textHeight : 0
+    const overflowX = boxW > 0 && measuredW > boxW + 2 ? Math.round(measuredW - boxW) : 0
+    const overflowY = boxH > 0 && measuredH > boxH + 2 ? Math.round(measuredH - boxH) : 0
+    if (overflowX > 0 || overflowY > 0) {
+      out.push({
+        targetId: node.id,
+        name: node.name || node.id,
+        text: node.text,
+        width: Math.round(boxW),
+        height: Math.round(boxH),
+        textWidth: Math.round(measuredW),
+        textHeight: Math.round(measuredH),
+        overflowX,
+        overflowY,
+      })
+    }
+  }
+  if (node.children) {
+    for (const child of node.children) collectArtboardOverflows(child, out)
+  }
+  return out
 }
 
 export type CaptureArtboardsInput = {
@@ -64,6 +115,7 @@ export class BoardCaptureService {
     getProject(projectId: string): RegisteredProject | undefined
     renderBroker: ViewerRenderBroker
     ensureRenderer?: (target: RendererTarget) => Promise<boolean>
+    resolveLocaleStrings?: (projectId: string, locale: string) => Promise<string | null>
   }) {}
 
   invalidateProject(projectId: string) {
@@ -161,6 +213,17 @@ export class BoardCaptureService {
           mountedCompId = targetCompId
         }
 
+        let resolvedStringsXml = spec.stringsXml
+        if (resolvedStringsXml === undefined && spec.locale !== undefined) {
+          const trimmedLocale = spec.locale.trim()
+          if (!trimmedLocale) {
+            resolvedStringsXml = ""
+          } else if (this.deps.resolveLocaleStrings) {
+            resolvedStringsXml = (await this.deps.resolveLocaleStrings(project.projectId, trimmedLocale)) ?? ""
+          } else {
+            resolvedStringsXml = ""
+          }
+        }
         const viewResult = await runWithVersionRetry((latest) => this.deps.renderBroker.executeCommand(renderSessionId, {
           kind: "view",
           requestId: randomUUID(),
@@ -170,6 +233,10 @@ export class BoardCaptureService {
             height: spec.height,
             zoom: spec.zoom ?? 1,
             background: spec.background ?? savedView.background,
+            fitMode: spec.fitMode ?? "contain",
+            locale: spec.locale ?? "",
+            stringsXml: resolvedStringsXml ?? "",
+            branch: spec.branch ?? "",
           },
         }))
         if (!viewResult) return { ok: false, error: { code: "board_view_failed", message: "切换画板视口失败。" } }
@@ -207,6 +274,8 @@ export class BoardCaptureService {
         if (!shot) return { ok: false, error: { code: "board_capture_failed", message: `画板 ${spec.label} 截图失败。` } }
         const base64 = String(shot.value.screenshotBase64 ?? "")
         if (!base64) return { ok: false, error: { code: "board_empty_capture", message: `画板 ${spec.label} 未返回有效截图。` } }
+        const observation = shot.value.observation as ViewerObservation | undefined
+        const overflows = collectArtboardOverflows(observation?.objectTree)
         captured.push({
           id: spec.id,
           label: spec.label,
@@ -214,8 +283,13 @@ export class BoardCaptureService {
           componentId: targetCompId,
           width: spec.width,
           height: spec.height,
+          fitMode: spec.fitMode ?? "contain",
+          ...(spec.locale !== undefined ? { locale: spec.locale } : {}),
+          ...(spec.branch !== undefined ? { branch: spec.branch } : {}),
           controllerName: spec.controllerName,
           pageId: spec.pageId,
+          overflowCount: overflows.length,
+          ...(overflows.length > 0 ? { overflows } : {}),
           dataUrl: `data:image/png;base64,${base64}`,
         })
       }
@@ -237,7 +311,16 @@ export class BoardCaptureService {
         kind: "view",
         requestId: randomUUID(),
         expectedViewStateVersion: tail.viewStateVersion,
-        payload: savedView,
+        payload: {
+          width: savedView.width,
+          height: savedView.height,
+          zoom: savedView.zoom,
+          background: savedView.background,
+          fitMode: savedView.fitMode ?? "contain",
+          locale: savedView.locale ?? "",
+          stringsXml: savedView.stringsXml ?? "",
+          branch: savedView.branch ?? "",
+        },
       })).catch(() => undefined)
       if (savedRendered) {
         const tailState = this.deps.renderBroker.getSession(renderSessionId)

@@ -48,6 +48,7 @@ export type ViewerScene = {
   root: { packageId: string; resourceId: string }
   components: ViewerSceneComponent[]
   assets: ViewerSceneAsset[]
+  branches?: string[]
   diagnostics: ViewerDiagnostic[]
 }
 
@@ -72,10 +73,21 @@ export type ViewerCommand = { expectedRuntimeEventSeq?: number } & (
   | { kind: "apply-operations"; requestId: string; operations: ViewerOperation[] }
   | { kind: "sync-source-revision"; requestId: string; sourceRevision: string }
   | { kind: "set-selected-target"; requestId: string; targetId: string | null }
-  | { kind: "set-stage-display"; requestId: string; panX?: number; panY?: number; checkerboard?: boolean }
+  | { kind: "set-stage-display"; requestId: string; panX?: number; panY?: number; checkerboard?: boolean; muted?: boolean }
 )
 
-export type ViewerViewState = { zoom: number; background: string; width: number; height: number }
+export type ViewerFitMode = "contain" | "fullscreen"
+
+export type ViewerViewState = {
+  zoom: number
+  background: string
+  width: number
+  height: number
+  fitMode?: ViewerFitMode
+  locale?: string
+  stringsXml?: string
+  branch?: string
+}
 export type RenderStateVersions = { semanticStateVersion: number; viewStateVersion: number }
 export type RenderCommandResult = RenderStateVersions & {
   renderSessionId: string

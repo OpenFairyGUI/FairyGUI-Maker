@@ -34,7 +34,16 @@ import { DesktopProjectService } from "./desktop-projects"
 import { detectExternalCliEngines, ExternalCliAgentEngine, type ExternalCliEngineId } from "./external-cli-engine"
 import { GameExportService } from "./export-game"
 import { GeneratedAssetStore, registerGeneratedAssetTools } from "./generated-assets"
+import { registerCraftAndI18nTools } from "./craft-and-i18n-tools"
 import { registerExternalMediaTools } from "./external-media-tools"
+import {
+  entriesToCsv,
+  extractProjectStringsFromUam,
+  extractSessionStrings,
+  LocalizationService,
+  parseLocalizationCsv,
+} from "./localization"
+import { lintSessionCraft } from "./ui-craft-linter"
 import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, logger } from "./host-config"
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
@@ -176,6 +185,26 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   })
   const checkpoints = new DesktopCheckpointService(dataDir)
   const projectSpecs = new ProjectSpecService(dataDir)
+  const localization = new LocalizationService(dataDir)
+  const resolveProjectPathForRenderSource = (source: { mode: "viewer" | "player"; sourceId: string }): string | null => {
+    if (source.mode === "viewer") {
+      const project = projects.get(source.sourceId)
+      if (project?.backendSession?.sessionId) {
+        const snap = runtime.getSession({ sessionId: project.backendSession.sessionId })
+        if (snap.ok) return snap.data.canonicalProjectPath
+      }
+      if (project?.fairyPath) return dirname(project.fairyPath)
+      return null
+    }
+    const artifact = artifactStore.get(source.sourceId)
+    const projectPath = (artifact?.source as { projectPath?: string } | undefined)?.projectPath
+    return typeof projectPath === "string" && projectPath ? projectPath : null
+  }
+  const resolveLocaleStringsForRender = async (source: { mode: "viewer" | "player"; sourceId: string; locale: string }): Promise<string | null> => {
+    const projectPath = resolveProjectPathForRenderSource(source)
+    if (!projectPath) return null
+    return localization.getLocaleStringsXml(projectPath, source.locale)
+  }
   let invalidateBoardForProject: ((projectId: string) => void) | null = null
   handleSessionEvent = (event) => {
     if (event.kind === "idleExpired" || event.kind === "closed") {
@@ -412,6 +441,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       () => [...projects.values()],
       (projectId) => assetAnalyses.get(projectId),
       ensureRenderer,
+      resolveLocaleStringsForRender,
     )
     // Baselines live in Maker's data directory, never in projects, so view mode offers them too.
     registerVisualBaselineTools(server, renderBroker, visualBaselines)
@@ -421,6 +451,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       generateImage: options.generateImage,
     })
     registerExternalMediaTools(server, runtime, viewOnly, { dataDir })
+    registerCraftAndI18nTools(server, runtime, localization, viewOnly)
     if (!viewOnly) server.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
       description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
@@ -455,6 +486,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     getProject: (projectId) => projects.get(projectId),
     renderBroker,
     ensureRenderer,
+    resolveLocaleStrings: (projectId, locale) => resolveLocaleStringsForRender({ mode: "viewer", sourceId: projectId, locale }),
   })
   invalidateBoardForProject = (projectId) => boardCapture.invalidateProject(projectId)
   const createTurnCheckpoint = async (ckptInput: {
@@ -698,6 +730,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       getExportProfile: (projectPath: string) => gameExport.getProfile(projectPath),
       saveExportProfile: (input: Parameters<GameExportService["saveProfile"]>[0]) => gameExport.saveProfile(input),
       analyzeProject: (projectId: string) => desktopProjects.analyzeProject(projectId),
+      dedupeDuplicateAssets: (input: Parameters<DesktopProjectService["dedupeDuplicateAssets"]>[0]) => desktopProjects.dedupeDuplicateAssets(input),
+      pruneUnusedAssets: (input: Parameters<DesktopProjectService["pruneUnusedAssets"]>[0]) => desktopProjects.pruneUnusedAssets(input),
       previewSlices: (input: Parameters<DesktopProjectService["previewSlices"]>[0]) => desktopProjects.previewSlices(input),
       applySlices: (input: Parameters<DesktopProjectService["applySlices"]>[0]) => desktopProjects.applySlices(input),
       importMediaFiles: (input: Parameters<DesktopProjectService["importMediaFiles"]>[0]) => desktopProjects.importMediaFiles(input),
@@ -771,6 +805,75 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       getProjectSpec: (projectPath: string) => projectSpecs.getSpec(projectPath),
       saveProjectSpec: (input: Parameters<ProjectSpecService["saveSpec"]>[0]) => projectSpecs.saveSpec(input),
       generateProjectSpecDraft: (sessionId: string, projectPath: string) => projectSpecs.generateDraftFromSession(runtime, sessionId, projectPath),
+      lintComponentCraft: (input: { sessionId: string; packageId?: string; componentId?: string; maxIssues?: number }) =>
+        lintSessionCraft({ runtime, ...input }),
+      listProjectLocales: async (input: { sessionId: string }) => {
+        const session = runtime.getSession({ sessionId: input.sessionId })
+        const state = runtime.readSessionState({ sessionId: input.sessionId })
+        if (!session.ok || !state.ok) {
+          return { ok: false as const, error: "无法读取当前工程会话。" }
+        }
+        const extracted = extractProjectStringsFromUam(state.data.project)
+        const locales = await localization.listLocales(session.data.canonicalProjectPath, extracted.entries)
+        return {
+          ok: true as const,
+          totalTranslatableEntries: extracted.entries.length,
+          branches: extracted.branches,
+          locales,
+        }
+      },
+      extractProjectStrings: (input: { sessionId: string; packageId?: string; componentId?: string; locale?: string; includeNumeric?: boolean }) =>
+        extractSessionStrings({ runtime, localization, ...input }),
+      getLocaleStringsXml: async (input: { projectPath: string; locale: string }) => ({
+        locale: input.locale,
+        stringsXml: (await localization.getLocaleStringsXml(input.projectPath, input.locale)) ?? "",
+      }),
+      saveLocaleStrings: async (input: {
+        sessionId: string
+        projectId?: string
+        locale: string
+        label?: string
+        rtl?: boolean
+        entries?: Record<string, string>
+        stringsXml?: string
+        csvText?: string
+        merge?: boolean
+      }) => {
+        const session = runtime.getSession({ sessionId: input.sessionId })
+        const state = runtime.readSessionState({ sessionId: input.sessionId })
+        if (!session.ok || !state.ok) {
+          return { ok: false as const, error: "无法读取当前工程会话。" }
+        }
+        const extracted = extractProjectStringsFromUam(state.data.project)
+        const csvEntries = input.csvText ? parseLocalizationCsv(input.csvText) : undefined
+        const mergedEntries = csvEntries || input.entries ? { ...(csvEntries ?? {}), ...(input.entries ?? {}) } : undefined
+        const saved = await localization.saveLocaleStrings({
+          projectPath: session.data.canonicalProjectPath,
+          locale: input.locale,
+          label: input.label,
+          rtl: input.rtl,
+          entries: mergedEntries,
+          stringsXml: input.stringsXml,
+          merge: input.merge,
+          projectEntries: extracted.entries,
+        })
+        if (input.projectId) invalidateBoardForProject?.(input.projectId)
+        return { ok: true as const, ...saved }
+      },
+      deleteLocale: async (input: { projectPath: string; projectId?: string; locale: string }) => {
+        const deleted = await localization.deleteLocale(input.projectPath, input.locale)
+        if (input.projectId) invalidateBoardForProject?.(input.projectId)
+        return { ok: true as const, deleted }
+      },
+      exportLocaleCsv: async (input: { sessionId: string; locale?: string }) => {
+        const session = runtime.getSession({ sessionId: input.sessionId })
+        const state = runtime.readSessionState({ sessionId: input.sessionId })
+        if (!session.ok || !state.ok) return { ok: false as const, error: "无法读取当前工程会话。" }
+        const extracted = extractProjectStringsFromUam(state.data.project)
+        const translations = input.locale ? await localization.getLocaleMap(session.data.canonicalProjectPath, input.locale) : {}
+        const csv = entriesToCsv(extracted.entries, translations, input.locale || "translation")
+        return { ok: true as const, csv, stringsXml: extracted.stringsXml }
+      },
       listCheckpoints: (projectPath: string, threadId?: string) => checkpoints.listCheckpoints(projectPath, threadId),
       rollbackTurn: async (input: { sessionId: string; projectPath: string; checkpointId: string }) => {
         const result = await desktopProjects.rollbackToCheckpoint(input)

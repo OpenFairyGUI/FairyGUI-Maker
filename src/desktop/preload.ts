@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 
 import type { DesktopMenuAction, DesktopWindowState, MakerDesktopApi } from "./ipc-contract"
+import type { DesktopUpdateStateSnapshot } from "./updater"
 import type { AgentStreamEvent } from "../server/agent-runner"
 
 const api: MakerDesktopApi = {
@@ -50,6 +51,8 @@ const api: MakerDesktopApi = {
   getExportProfile: (projectPath) => ipcRenderer.invoke("maker:get-export-profile", projectPath),
   saveExportProfile: (input) => ipcRenderer.invoke("maker:save-export-profile", input),
   analyzeProject: (projectId) => ipcRenderer.invoke("maker:analyze-project", projectId),
+  dedupeDuplicateAssets: (input) => ipcRenderer.invoke("maker:dedupe-duplicate-assets", input),
+  pruneUnusedAssets: (input) => ipcRenderer.invoke("maker:prune-unused-assets", input),
   previewSlices: (input) => ipcRenderer.invoke("maker:preview-slices", input),
   applySlices: (input) => ipcRenderer.invoke("maker:apply-slices", input),
   pickMediaFiles: () => ipcRenderer.invoke("maker:pick-media-files"),
@@ -108,11 +111,31 @@ const api: MakerDesktopApi = {
   getProjectSpec: (projectPath) => ipcRenderer.invoke("maker:get-project-spec", projectPath),
   saveProjectSpec: (input) => ipcRenderer.invoke("maker:save-project-spec", input),
   generateProjectSpecDraft: (sessionId, projectPath) => ipcRenderer.invoke("maker:generate-project-spec-draft", { sessionId, projectPath }),
+  lintComponentCraft: (input) => ipcRenderer.invoke("maker:lint-component-craft", input),
+  listProjectLocales: (input) => ipcRenderer.invoke("maker:list-project-locales", input),
+  extractProjectStrings: (input) => ipcRenderer.invoke("maker:extract-project-strings", input),
+  getLocaleStringsXml: (input) => ipcRenderer.invoke("maker:get-locale-strings-xml", input),
+  saveLocaleStrings: (input) => ipcRenderer.invoke("maker:save-locale-strings", input),
+  deleteLocale: (input) => ipcRenderer.invoke("maker:delete-locale", input),
+  exportLocaleFile: (input) => ipcRenderer.invoke("maker:export-locale-file", input),
+  importLocaleFile: (input) => ipcRenderer.invoke("maker:import-locale-file", input),
   listCheckpoints: (projectPath, threadId) => ipcRenderer.invoke("maker:list-checkpoints", { projectPath, threadId }),
   rollbackTurn: (input) => ipcRenderer.invoke("maker:rollback-turn", input),
   detectExternalClis: (customCommands) => ipcRenderer.invoke("maker:detect-external-clis", customCommands),
   getAppVersion: () => ipcRenderer.invoke("maker:get-app-version"),
-  checkForUpdates: (feedUrl) => ipcRenderer.invoke("maker:check-for-updates", feedUrl),
+  checkForUpdates: (input) => ipcRenderer.invoke("maker:check-for-updates", input),
+  getUpdateState: () => ipcRenderer.invoke("maker:get-update-state"),
+  setUpdatePreferences: (patch) => ipcRenderer.invoke("maker:set-update-preferences", patch),
+  downloadUpdate: (input) => ipcRenderer.invoke("maker:download-update", input),
+  cancelUpdateDownload: () => ipcRenderer.invoke("maker:cancel-update-download"),
+  installDownloadedUpdate: (input) => ipcRenderer.invoke("maker:install-downloaded-update", input),
+  onUpdateStateChange: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, snapshot: DesktopUpdateStateSnapshot) => listener(snapshot)
+    ipcRenderer.on("maker:update-state", wrapped)
+    return () => {
+      ipcRenderer.removeListener("maker:update-state", wrapped)
+    }
+  },
   openExternalUrl: (url) => ipcRenderer.invoke("maker:open-external-url", url),
 }
 
