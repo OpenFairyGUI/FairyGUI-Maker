@@ -5,6 +5,7 @@ import test, { type TestContext } from "node:test"
 import { ViewerRenderBroker, rendererInteractionSchema, rendererResultSchema } from "../src/server/viewer"
 import { VIEWER_PROTOCOL_VERSION, type ViewerBrokerCommand, type ViewerInteractionEvent } from "../src/viewer-protocol"
 import { startRendererDelivery } from "../src/web/lib/renderer-delivery"
+import { createRenderSessionClient } from "../src/web/lib/render-session"
 
 const project = { projectId: "delivery", sourceRevision: "revision", viewerUrl: "http://localhost/viewer" }
 const registration = { projectId: project.projectId, sourceRevision: project.sourceRevision, protocolVersion: VIEWER_PROTOCOL_VERSION } as const
@@ -280,4 +281,63 @@ test("unacknowledged command timeout invalidates the whole uncertain session; TT
     broker.pruneExpiredSessions()
     assert.equal(broker.getSession(fresh.renderSessionId), null)
   } finally { broker.close() }
+})
+
+test("renderInitial skips once session advances and silently yields on concurrent 409 without bumping Agent stateVersion", async (t) => {
+  const broker = new ViewerRenderBroker(() => project)
+  const registered = broker.registerRenderer(registration)!
+  const lifetime = new AbortController()
+  const states: number[] = []
+  t.after(() => { lifetime.abort(); broker.close() })
+
+  const postedKinds: string[] = []
+  let getSessions = 0
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
+    const target = new URL(url, "http://localhost")
+    if (target.pathname === `/api/render-sessions/${registered.renderSessionId}` && (!init.method || init.method === "GET")) {
+      getSessions += 1
+      return Response.json({ session: broker.getSession(registered.renderSessionId) })
+    }
+    if (target.pathname === `/api/render-sessions/${registered.renderSessionId}/commands` && init.method === "POST") {
+      const body = JSON.parse(init.body as string) as { kind: "render" | "observe"; expectedStateVersion?: number; payload?: Record<string, unknown>; requestId: string }
+      postedKinds.push(body.kind)
+      if (body.kind !== "render") {
+        return Response.json({ error: "observe skipped in unit mock" }, { status: 503 })
+      }
+      try {
+        const result = await broker.executeForSession(registered.renderSessionId, body.expectedStateVersion!, body.kind, body.payload!, body.requestId)
+        return Response.json({ result, session: broker.getSession(registered.renderSessionId) })
+      } catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 })
+      }
+    }
+    return Response.json({ error: `unexpected fetch ${init.method ?? "GET"} ${target.pathname}` }, { status: 500 })
+  })
+
+  const client = createRenderSessionClient(registered, (next) => states.push(next.semanticStateVersion), lifetime.signal)
+
+  // Simulate an MCP Agent completing render_artifact_component while the page is still at local v0.
+  const agentRender = broker.executeForProject(project.projectId, "render", { packageId: "MAIN", componentId: "ROOT" }, randomUUID())!
+  const batch = await broker.readCommands(registered.renderSessionId, 0, new AbortController().signal)
+  broker.submitResult(registered.renderSessionId, {
+    commandSeq: batch!.commands[0].commandSeq,
+    requestId: batch!.commands[0].requestId,
+    ok: true,
+    value: { runtimeEventSeq: 0, rendered: { packageId: "MAIN", componentId: "ROOT", packageName: "Main", componentName: "Main", width: 200, height: 100, objectTree: { id: "root", name: "Main", kind: "component", x: 0, y: 0, width: 200, height: 100, visible: true, children: [] }, controllers: [], transitions: [], diagnostics: [] } },
+  })
+  assert.equal((await agentRender).semanticStateVersion, 1)
+
+  // Page startup renderInitial fires with stale local v0 -> Broker rejects with 409, client refreshes silently, stateVersion stays 1.
+  const firstAttempt = await client.renderInitial("MAIN", "ROOT")
+  assert.equal(firstAttempt, null)
+  assert.deepEqual(postedKinds.filter((kind) => kind === "render"), ["render"])
+  assert.equal(getSessions, 1)
+  assert.equal(broker.getSession(registered.renderSessionId)?.stateVersion, 1)
+  assert.equal(client.state.semanticStateVersion, 1)
+
+  // Subsequent renderInitial call sees local stateVersion >= 1 and skips without any extra render request.
+  const secondAttempt = await client.renderInitial("MAIN", "ROOT")
+  assert.equal(secondAttempt, null)
+  assert.deepEqual(postedKinds.filter((kind) => kind === "render"), ["render"])
+  assert.equal(states.at(-1), 1)
 })

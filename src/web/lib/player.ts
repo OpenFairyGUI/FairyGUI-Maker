@@ -96,9 +96,12 @@ export async function readArtifactFiles(artifact: ArtifactManifest, lifetime: Ab
 export async function startPlayerRenderer(artifact: ArtifactManifest, iframe: HTMLIFrameElement, onState: (state: RenderSessionState) => void, onError: (error: Error) => void, signal: AbortSignal) {
   const frame = await connectPlayerFrame(iframe, artifact, signal)
   if (signal.aborted) { frame.destroy(); signal.throwIfAborted() }
+  const initialView = { width: Math.max(1, Math.round(iframe.clientWidth)), height: Math.max(1, Math.round(iframe.clientHeight)) }
+  await frame.setView(initialView)
+  if (signal.aborted) { frame.destroy(); signal.throwIfAborted() }
   let client: RenderSessionClient | undefined
   const delivery = await startRendererDelivery(
-    (signal) => registerPlayerRenderer({ artifactId: artifact.artifactId, sourceRevision: artifact.digest, protocolVersion: VIEWER_PROTOCOL_VERSION }, signal),
+    (signal) => registerPlayerRenderer({ artifactId: artifact.artifactId, sourceRevision: artifact.digest, protocolVersion: VIEWER_PROTOCOL_VERSION, view: initialView }, signal),
     frame,
     (command) => executeRendererCommand("Player", frame, command),
     onError,

@@ -1834,7 +1834,7 @@ function DesktopStudioWorkspace({
           ? initialBundle.catalog.packages.find((pkg) => pkg.packageId === previousSelection.packageId && pkg.components.some((c) => c.id === previousSelection.componentId))
           : null
         if (matchingPrev && previousSelection) {
-          await renderer.client.render(previousSelection.packageId, previousSelection.componentId).catch((err) => setStatusNotice(String(err)))
+          await renderer.client.renderInitial(previousSelection.packageId, previousSelection.componentId).catch((err) => setStatusNotice(String(err)))
           const pending = pendingRenderTargetRef.current
           if (pending?.controllerName && pending.pageId) {
             const rootId = renderer.client.state.rendered?.objectTree.id
@@ -1850,7 +1850,7 @@ function DesktopStudioWorkspace({
           pendingRenderTargetRef.current = null
         } else {
           const firstPkg = initialBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
-          if (firstPkg) await renderer.client.render(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
+          if (firstPkg) await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
         }
       } catch (error) {
         if (!disposed) {
@@ -2008,7 +2008,7 @@ function DesktopStudioWorkspace({
         })
         if (!resolution.width) watchRenderViewport(frame, renderer.client, (err) => setStatusNotice(err.message), lifetime.signal)
         const firstPkg = manifest.packages.find((pkg) => pkg.components.length > 0)
-        if (firstPkg) await renderer.client.render(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
+        if (firstPkg) await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
       } catch (error) {
         if (!disposed) {
           lifetime.abort()

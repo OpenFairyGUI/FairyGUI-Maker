@@ -313,6 +313,9 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
   if (signal.aborted) { frame.destroy(); signal.throwIfAborted() }
 
   const bindDelivery = async (targetBundle: ViewerProjectBundle) => {
+    const initialView = { width: Math.max(1, Math.round(iframe.clientWidth)), height: Math.max(1, Math.round(iframe.clientHeight)) }
+    await frame.setView(initialView)
+    if (signal.aborted) signal.throwIfAborted()
     let boundClient: RenderSessionClient | undefined
     const delivery = await startRendererDelivery(
       (deliverySignal) => registerViewerRenderer({
@@ -320,6 +323,7 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
         sourceRevision: targetBundle.sourceRevision,
         protocolVersion: VIEWER_PROTOCOL_VERSION,
         catalog: targetBundle.catalog,
+        view: initialView,
       }, deliverySignal),
       frame,
       (command) => executeRendererCommand("Viewer", frame, command),

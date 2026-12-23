@@ -96,6 +96,10 @@ export function createHeadlessBrowser({
         // "chromium" is Playwright's full Chromium in new headless mode (`npx playwright install chromium`), not the separate headless shell.
         const browser = await chromium.launch({ headless: true, args: LAUNCH_ARGS, channel: candidate })
         const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
+        // Mark Host-owned headless pages so Workbench does not race MCP agents with unsolicited initial view/render commands.
+        await context.addInitScript(() => {
+          (globalThis as Record<string, unknown>).__FAIRYGUI_MAKER_HEADLESS__ = true
+        })
         return { browser, context }
       } catch (error) {
         failures.push(`${candidate}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`)

@@ -7,7 +7,14 @@ import { VIEWER_PROTOCOL_VERSION, type ViewerBrokerCommand } from "../src/viewer
 test("Broker separates semantic/view CAS, rejects queued stale work and stamps the captured state", async () => {
   const project = { projectId: "demo", sourceRevision: "revision", viewerUrl: "http://localhost/viewer" }
   const broker = new ViewerRenderBroker(() => project)
-  const { renderSessionId: id } = broker.registerRenderer({ projectId: project.projectId, sourceRevision: project.sourceRevision, protocolVersion: VIEWER_PROTOCOL_VERSION })!
+  const { renderSessionId: id, view: initialView } = broker.registerRenderer({
+    projectId: project.projectId,
+    sourceRevision: project.sourceRevision,
+    protocolVersion: VIEWER_PROTOCOL_VERSION,
+    view: { width: 938, height: 446 },
+  })!
+  assert.deepEqual(initialView, { zoom: 1, background: "#202226", width: 938, height: 446 })
+  assert.equal(broker.getSession(id)?.viewStateVersion, 0)
   let after = 0
   const next = async () => {
     const batch = await broker.readCommands(id, after, new AbortController().signal)
