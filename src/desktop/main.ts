@@ -69,6 +69,7 @@ if (SMOKE_MODE && (process.env.FAIRYGUI_MAKER_SOFTWARE_GL === "1" || process.arg
   app.commandLine.appendSwitch("use-gl", "angle")
   app.commandLine.appendSwitch("use-angle", "swiftshader")
   app.commandLine.appendSwitch("enable-unsafe-swiftshader")
+  app.commandLine.appendSwitch("disable-gpu-sandbox")
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))

@@ -28,10 +28,10 @@ try {
   await mkdir(projectDir, { recursive: true })
   await new NodeIO().writeProject(document, path.join(projectDir, "SmokeProject.fairy"))
 
-  const useSoftwareGl = args.includes("--software-gl") || process.env.CI === "true" || process.env.FAIRYGUI_MAKER_SOFTWARE_GL === "1"
+  const useSoftwareGl = args.includes("--software-gl") || process.env.FAIRYGUI_MAKER_SOFTWARE_GL === "1"
   const executable = packagedExe ?? (createRequire(import.meta.url)("electron") as unknown as string)
   const glArgs = useSoftwareGl
-    ? ["--software-gl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+    ? ["--software-gl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-sandbox"]
     : []
   const spawnArgs = packagedExe
     ? [...glArgs, "--desktop-smoke", "--smoke-project", projectDir]
