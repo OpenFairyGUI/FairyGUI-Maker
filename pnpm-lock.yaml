@@ -30,7 +30,7 @@ importers:
         specifier: 1.32.1
         version: 1.32.1(zod@4.4.3)
       '@napi-rs/canvas':
-        specifier: ^1.2.1
+        specifier: 1.2.1
         version: 1.2.1
       '@openfairygui/backend':
         specifier: 0.13.1

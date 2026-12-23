@@ -1,0 +1,116 @@
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import path from "node:path"
+import test from "node:test"
+
+const root = process.cwd()
+
+test("macOS entitlements plist exists and declares Hardened Runtime keys required by Electron + native addons", async () => {
+  const plistPath = path.join(root, "build", "entitlements.mac.plist")
+  const xml = await readFile(plistPath, "utf-8")
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/)
+  assert.match(xml, /<plist version="1\.0">/)
+  for (const key of [
+    "com.apple.security.cs.allow-jit",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+    "com.apple.security.cs.disable-library-validation",
+    "com.apple.security.network.client",
+    "com.apple.security.network.server",
+  ]) {
+    assert.ok(xml.includes(`<key>${key}</key>`), `entitlements.mac.plist must include ${key}`)
+  }
+})
+
+test("desktop build icons (.png, .ico, .icns) exist with valid multi-resolution binary containers", async () => {
+  const png = await readFile(path.join(root, "build", "icon.png"))
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "icon.png must have PNG magic header")
+  assert.equal(png.readUInt32BE(16), 1024, "icon.png width must be 1024")
+  assert.equal(png.readUInt32BE(20), 1024, "icon.png height must be 1024")
+
+  const ico = await readFile(path.join(root, "build", "icon.ico"))
+  assert.equal(ico.readUInt16LE(0), 0, "ICO reserved header must be 0")
+  assert.equal(ico.readUInt16LE(2), 1, "ICO type must be 1")
+  const icoCount = ico.readUInt16LE(4)
+  assert.ok(icoCount >= 6, `ICO should embed at least 6 resolutions, got ${icoCount}`)
+  const sizes = new Set<number>()
+  for (let i = 0; i < icoCount; i += 1) {
+    const entryOffset = 6 + i * 16
+    const w = ico.readUInt8(entryOffset) || 256
+    const bytesInRes = ico.readUInt32LE(entryOffset + 8)
+    const imgOffset = ico.readUInt32LE(entryOffset + 12)
+    sizes.add(w)
+    assert.ok(bytesInRes > 0 && imgOffset + bytesInRes <= ico.byteLength, `ICO entry ${i} bounds must be valid`)
+    assert.deepEqual(
+      [...ico.subarray(imgOffset, imgOffset + 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      `ICO entry ${i} (${w}px) must embed valid PNG payload`,
+    )
+  }
+  assert.ok(sizes.has(16) && sizes.has(32) && sizes.has(48) && sizes.has(256), "ICO must cover 16, 32, 48, and 256px")
+
+  const icns = await readFile(path.join(root, "build", "icon.icns"))
+  assert.equal(icns.subarray(0, 4).toString("ascii"), "icns", "ICNS magic header must be 'icns'")
+  assert.equal(icns.readUInt32BE(4), icns.byteLength, "ICNS declared file size must equal actual byte length")
+  const chunkTypes = new Set<string>()
+  let cursor = 8
+  while (cursor < icns.byteLength) {
+    const type = icns.subarray(cursor, cursor + 4).toString("ascii")
+    const len = icns.readUInt32BE(cursor + 4)
+    assert.ok(len >= 16 && cursor + len <= icns.byteLength, `ICNS chunk ${type} length must be valid`)
+    assert.deepEqual(
+      [...icns.subarray(cursor + 8, cursor + 16)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      `ICNS chunk ${type} must contain PNG payload`,
+    )
+    chunkTypes.add(type)
+    cursor += len
+  }
+  assert.equal(cursor, icns.byteLength)
+  for (const required of ["icp4", "icp5", "ic07", "ic08", "ic09", "ic10"]) {
+    assert.ok(chunkTypes.has(required), `ICNS must include chunk ${required}`)
+  }
+})
+
+test("electron-builder.yml, package.json, and release.yml stay aligned for Win x64 & macOS arm64/x64 releases", async () => {
+  const [builderYml, pkgText, releaseYml] = await Promise.all([
+    readFile(path.join(root, "electron-builder.yml"), "utf-8"),
+    readFile(path.join(root, "package.json"), "utf-8"),
+    readFile(path.join(root, ".github", "workflows", "release.yml"), "utf-8"),
+  ])
+  const pkg = JSON.parse(pkgText) as {
+    scripts: Record<string, string>
+    dependencies: Record<string, string>
+  }
+
+  // Every production dependency must stay exact-pinned so desktop staging stays deterministic.
+  for (const [dep, range] of Object.entries(pkg.dependencies)) {
+    assert.ok(!/^[\^~]/.test(range), `Production dependency "${dep}" must use an exact version pin, got "${range}"`)
+  }
+  assert.ok(pkg.scripts["icons:desktop"])
+  assert.ok(pkg.scripts["package:win"])
+  assert.ok(pkg.scripts["package:mac:arm64"])
+  assert.ok(pkg.scripts["package:mac:x64"])
+
+  // electron-builder.yml checks: icons, entitlements, URL-safe artifact names (no spaces), CLI-controlled arch.
+  assert.match(builderYml, /buildResources:\s*build/)
+  assert.match(builderYml, /icon:\s*build\/icon\.ico/)
+  assert.match(builderYml, /icon:\s*build\/icon\.icns/)
+  assert.match(builderYml, /entitlements:\s*build\/entitlements\.mac\.plist/)
+  assert.doesNotMatch(builderYml, /artifactName:\s*"[^"]*\$\{productName\}/, "artifactName must not embed spaces via ${productName}")
+  assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-setup\.\$\{ext\}/)
+  assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-portable\.\$\{ext\}/)
+  assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-mac-\$\{arch\}\.\$\{ext\}/)
+
+  // release.yml checks: Win x64 + macOS arm64 + macOS x64 + packaged smoke + prerelease npm guard + SHA256SUMS.
+  assert.match(releaseYml, /workflow_dispatch:/)
+  assert.match(releaseYml, /windows-latest/)
+  assert.match(releaseYml, /macos-15\b/)
+  assert.match(releaseYml, /macos-15-intel/)
+  assert.match(releaseYml, /package:win/)
+  assert.match(releaseYml, /package:mac:arm64/)
+  assert.match(releaseYml, /package:mac:x64/)
+  assert.match(releaseYml, /scripts\/desktop-smoke\.ts --exe/)
+  assert.match(releaseYml, /!github\.event\.release\.prerelease/)
+  assert.match(releaseYml, /SHA256SUMS\.txt/)
+  assert.match(releaseYml, /gh release upload/)
+})
