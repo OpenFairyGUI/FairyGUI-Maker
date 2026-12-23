@@ -3109,6 +3109,36 @@ function DesktopStudioWorkspace({
                     setSliceTargetPkgId(pkgId ?? rendered?.packageId ?? summary.packages[0]?.id)
                     sliceInputRef.current?.click()
                   }}
+                  onImportMedia={(pkgId) => {
+                    const targetPackageId = pkgId ?? rendered?.packageId ?? summary.packages[0]?.id
+                    if (!targetPackageId) return
+                    void (async () => {
+                      const picked = await desktop.pickMediaFiles()
+                      if (!picked || picked.length === 0) return
+                      setBusyAction("importing-media")
+                      try {
+                        const result = await desktop.importMediaFiles({
+                          sessionId: summary.session.sessionId,
+                          expectedRevision: summary.session.revision,
+                          packageId: targetPackageId,
+                          filePaths: picked,
+                        })
+                        if (result.summary) onSummaryChange(result.summary)
+                        if (result.imported.length > 0 && result.errors.length === 0) {
+                          const detail = result.imported.slice(0, 3).map((item) => `${item.name} (${item.detail})`).join("、")
+                          setStatusNotice(`已导入 ${result.imported.length} 项媒体资源到草稿：${detail}${result.imported.length > 3 ? "…" : ""}`)
+                        } else if (result.imported.length > 0) {
+                          setStatusNotice(`已导入 ${result.imported.length} 项媒体，另有 ${result.errors.length} 项失败：${result.errors[0]?.message ?? ""}`)
+                        } else {
+                          setStatusNotice(`媒体导入失败：${result.errors[0]?.message ?? "未识别到可导入的媒体文件。"}`)
+                        }
+                      } catch (error) {
+                        setStatusNotice(`媒体导入异常：${error instanceof Error ? error.message : String(error)}`)
+                      } finally {
+                        setBusyAction("")
+                      }
+                    })()
+                  }}
                   onRevealPackage={(pkgId) => void handleRevealResource(pkgId)}
                   onRevealPackageXml={(pkgId) => void handleRevealResource(pkgId, undefined, undefined, { preferPackageXml: true })}
                   onRevealResource={(pkgId, resId, resName) => void handleRevealResource(pkgId, resId, resName)}

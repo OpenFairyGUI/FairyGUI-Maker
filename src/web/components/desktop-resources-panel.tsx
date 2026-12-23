@@ -189,6 +189,7 @@ export function DesktopResourcesPanel({
   changedPackages,
   readAssetBytes,
   onImportSlices,
+  onImportMedia,
   onRevealPackage,
   onRevealPackageXml,
   onRevealResource,
@@ -204,6 +205,7 @@ export function DesktopResourcesPanel({
   changedPackages: Set<string>
   readAssetBytes?: (packageId: string, resourceId: string, signal: AbortSignal) => Promise<Uint8Array>
   onImportSlices: (packageId?: string) => void
+  onImportMedia?: (packageId?: string) => void
   onRevealPackage: (packageId: string) => void
   onRevealPackageXml: (packageId: string) => void
   onRevealResource: (packageId: string, resourceId: string, resourceName: string) => void
@@ -342,6 +344,19 @@ export function DesktopResourcesPanel({
         >
           <ImagePlus className="size-3.5" />
         </Button>
+        {onImportMedia ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-8 shrink-0"
+            title="导入外部媒体（音效 .wav/.mp3/.ogg、位图字体 .fnt、序列帧 .jta/多张PNG、Spine .json/.skel）"
+            aria-label="导入外部媒体"
+            onClick={() => onImportMedia(selectedItem?.packageId)}
+          >
+            <Film className="size-3.5" />
+          </Button>
+        ) : null}
       </div>
 
       {/* Kind filter strip */}
@@ -406,6 +421,11 @@ export function DesktopResourcesPanel({
                     <ContextMenuItem onSelect={() => onImportSlices(pkg.packageId)}>
                       <ImagePlus />批量导入切图到此包
                     </ContextMenuItem>
+                    {onImportMedia ? (
+                      <ContextMenuItem onSelect={() => onImportMedia(pkg.packageId)}>
+                        <Film />导入音效 / 字体 / 序列帧 / Spine…
+                      </ContextMenuItem>
+                    ) : null}
                     <ContextMenuSeparator />
                     <ContextMenuItem onSelect={() => onCopyText(pkg.packageName, "包名")}>
                       <Copy />复制包名

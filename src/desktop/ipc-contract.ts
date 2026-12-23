@@ -355,6 +355,20 @@ export type MakerDesktopApi = {
     skipDuplicates?: boolean
     replaceExisting?: boolean
   }): Promise<SliceImportApplyResult & { summary?: DesktopProjectSummary | null }>
+  pickMediaFiles(): Promise<string[] | null>
+  importMediaFiles(input: {
+    sessionId: string
+    expectedRevision: number
+    packageId: string
+    folderPath?: string
+    filePaths: string[]
+  }): Promise<{
+    ok: boolean
+    revision: number
+    imported: Array<{ kind: "sound" | "font" | "movieClip" | "spine"; name: string; uiUrl: string; detail: string }>
+    errors: Array<{ file: string; message: string }>
+    summary: DesktopProjectSummary | null
+  }>
   listDesignPlugins(): Promise<DesignPluginPublicInfo[]>
   setDesignPluginEnabled(pluginId: string, enabled: boolean): Promise<DesignPluginPublicInfo>
   installDesignPlugin(sourceDir: string): Promise<DesignPluginPublicInfo>

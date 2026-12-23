@@ -36,6 +36,10 @@ import type { ProjectSpecService } from "./project-spec"
 import type { createSessionPublisher } from "./publish"
 import type { HostSaveGrants } from "./save-grants"
 import { applySliceImport, previewSliceImport, type SliceInputFile } from "./slice-import"
+import { importBitmapFont } from "./bitmap-font-assets"
+import { importMovieClipAsset } from "./movieclip-assets"
+import { importSoundAssets } from "./sound-assets"
+import { importSpineBundle } from "./spine-assets"
 
 const MAX_RECENT_PROJECTS = 20
 
@@ -720,6 +724,177 @@ export class DesktopProjectService {
     return {
       ...result,
       summary: preview.ok ? this.computeSummary(preview.project, input.sessionId) : null,
+    }
+  }
+
+  async importMediaFiles(input: {
+    sessionId: string
+    expectedRevision: number
+    packageId: string
+    folderPath?: string
+    filePaths: string[]
+  }): Promise<{
+    ok: boolean
+    revision: number
+    imported: Array<{ kind: "sound" | "font" | "movieClip" | "spine"; name: string; uiUrl: string; detail: string }>
+    errors: Array<{ file: string; message: string }>
+    summary: DesktopProjectSummary | null
+  }> {
+    let currentRevision = input.expectedRevision
+    const imported: Array<{ kind: "sound" | "font" | "movieClip" | "spine"; name: string; uiUrl: string; detail: string }> = []
+    const errors: Array<{ file: string; message: string }> = []
+
+    const soundPaths: string[] = []
+    const fontPaths: string[] = []
+    const jtaPaths: string[] = []
+    const spinePaths: string[] = []
+    const imageSeqPaths: string[] = []
+
+    for (const rawPath of input.filePaths) {
+      const lower = rawPath.toLowerCase()
+      if (lower.endsWith(".wav") || lower.endsWith(".mp3") || lower.endsWith(".ogg")) {
+        soundPaths.push(rawPath)
+      } else if (lower.endsWith(".fnt")) {
+        fontPaths.push(rawPath)
+      } else if (lower.endsWith(".jta")) {
+        jtaPaths.push(rawPath)
+      } else if (lower.endsWith(".json") || lower.endsWith(".skel") || lower.endsWith(".skel.bytes")) {
+        spinePaths.push(rawPath)
+      } else if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")) {
+        imageSeqPaths.push(rawPath)
+      } else if (!lower.endsWith(".atlas") && !lower.endsWith(".atlas.txt")) {
+        errors.push({ file: path.basename(rawPath), message: "不支持的外部媒体文件类型。" })
+      }
+    }
+
+    if (soundPaths.length > 0) {
+      const res = await importSoundAssets({
+        runtime: this.deps.runtime,
+        sessionId: input.sessionId,
+        expectedRevision: currentRevision,
+        packageId: input.packageId,
+        folderPath: input.folderPath,
+        dataDir: this.deps.dataDir,
+        items: soundPaths.map((filePath) => ({ filePath })),
+      })
+      if (res.ok) {
+        currentRevision = res.revision
+        for (const item of res.results) {
+          imported.push({
+            kind: "sound",
+            name: item.name,
+            uiUrl: item.uiUrl,
+            detail: item.durationMs ? `${item.format.toUpperCase()} · ${item.durationMs}ms` : item.format.toUpperCase(),
+          })
+        }
+      } else {
+        errors.push({ file: soundPaths.map((p) => path.basename(p)).join(", "), message: res.error.message })
+      }
+    }
+
+    for (const fntPath of fontPaths) {
+      const res = await importBitmapFont({
+        runtime: this.deps.runtime,
+        sessionId: input.sessionId,
+        expectedRevision: currentRevision,
+        packageId: input.packageId,
+        folderPath: input.folderPath,
+        fntPath,
+        dataDir: this.deps.dataDir,
+      })
+      if (res.ok) {
+        currentRevision = res.revision
+        imported.push({
+          kind: "font",
+          name: res.name,
+          uiUrl: res.uiUrl,
+          detail: `${res.glyphCount} 字形 · ${res.fontSize}px`,
+        })
+      } else {
+        errors.push({ file: path.basename(fntPath), message: res.error.message })
+      }
+    }
+
+    for (const jtaPath of jtaPaths) {
+      const res = await importMovieClipAsset({
+        runtime: this.deps.runtime,
+        sessionId: input.sessionId,
+        expectedRevision: currentRevision,
+        packageId: input.packageId,
+        folderPath: input.folderPath,
+        jtaPath,
+        dataDir: this.deps.dataDir,
+      })
+      if (res.ok) {
+        currentRevision = res.revision
+        imported.push({
+          kind: "movieClip",
+          name: res.name,
+          uiUrl: res.uiUrl,
+          detail: `${res.frameCount} 帧 · ${res.fps}fps`,
+        })
+      } else {
+        errors.push({ file: path.basename(jtaPath), message: res.error.message })
+      }
+    }
+
+    for (const skeletonPath of spinePaths) {
+      const res = await importSpineBundle({
+        runtime: this.deps.runtime,
+        sessionId: input.sessionId,
+        expectedRevision: currentRevision,
+        packageId: input.packageId,
+        folderPath: input.folderPath,
+        skeletonPath,
+        dataDir: this.deps.dataDir,
+      })
+      if (res.ok) {
+        currentRevision = res.revision
+        const animInfo = res.animations.length > 0 ? `动画: ${res.animations.slice(0, 3).join("/")}` : `${res.width}×${res.height}`
+        imported.push({
+          kind: "spine",
+          name: res.name,
+          uiUrl: res.uiUrl,
+          detail: `${res.spineVersion ? `Spine ${res.spineVersion} · ` : ""}${animInfo}`,
+        })
+      } else {
+        errors.push({ file: path.basename(skeletonPath), message: res.error.message })
+      }
+    }
+
+    // If the user explicitly selected loose frame images (without a `.fnt` / Spine skeleton companion), pack as MovieClip.
+    if (imageSeqPaths.length >= 2 && fontPaths.length === 0 && spinePaths.length === 0) {
+      const res = await importMovieClipAsset({
+        runtime: this.deps.runtime,
+        sessionId: input.sessionId,
+        expectedRevision: currentRevision,
+        packageId: input.packageId,
+        folderPath: input.folderPath,
+        framePaths: imageSeqPaths,
+        dataDir: this.deps.dataDir,
+      })
+      if (res.ok) {
+        currentRevision = res.revision
+        imported.push({
+          kind: "movieClip",
+          name: res.name,
+          uiUrl: res.uiUrl,
+          detail: `${res.frameCount} 帧序列 · ${res.fps}fps`,
+        })
+      } else {
+        errors.push({ file: `${imageSeqPaths.length} 张序列图`, message: res.error.message })
+      }
+    }
+
+    const preview = imported.length > 0
+      ? this.deps.ensureSessionPreview(input.sessionId, currentRevision)
+      : null
+    return {
+      ok: imported.length > 0 && errors.length === 0,
+      revision: currentRevision,
+      imported,
+      errors,
+      summary: preview?.ok ? this.computeSummary(preview.project, input.sessionId) : null,
     }
   }
 

@@ -534,6 +534,13 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   import_generated_assets: "导入暂存生成素材",
   import_image_assets: "导入本地生成图片到草稿",
   generate_image_asset: "AI 生成界面素材图",
+  import_sound_assets: "导入音效文件到草稿",
+  generate_sfx_asset: "合成 UI 交互音效",
+  import_bitmap_font: "导入 BMFont 位图字体",
+  build_bitmap_font: "打包艺术数字位图字体",
+  import_movieclip_asset: "导入或打包序列帧动画",
+  build_movieclip_asset: "从多帧 SVG 生成序列帧",
+  import_spine_bundle: "导入 Spine 骨骼资源包",
   read_ui_authoring_guide: "查阅 FairyGUI UI 制作规范",
 }
 

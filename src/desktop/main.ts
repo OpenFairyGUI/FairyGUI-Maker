@@ -676,6 +676,23 @@ function registerIpc(
   ipcMain.handle("maker:analyze-project", (_event, projectId: string) => host.desktop.analyzeProject(projectId))
   ipcMain.handle("maker:preview-slices", (_event, input) => host.desktop.previewSlices(input))
   ipcMain.handle("maker:apply-slices", (_event, input) => host.desktop.applySlices(input))
+  ipcMain.handle("maker:pick-media-files", async () => {
+    const win = getWindow()
+    const result = await dialog.showOpenDialog(win ?? ({} as BrowserWindow), {
+      title: "选择外部媒体资源（音效 / 位图字体 / 序列帧 / Spine）",
+      properties: ["openFile", "multiSelections"],
+      filters: [
+        { name: "支持的外部媒体", extensions: ["wav", "mp3", "ogg", "fnt", "jta", "json", "skel", "png", "jpg", "webp"] },
+        { name: "音效 (WAV / MP3 / OGG)", extensions: ["wav", "mp3", "ogg"] },
+        { name: "位图字体 (BMFont .fnt)", extensions: ["fnt"] },
+        { name: "序列帧 (.jta / PNG 序列)", extensions: ["jta", "png", "jpg", "webp"] },
+        { name: "Spine 骨骼 (.json / .skel)", extensions: ["json", "skel"] },
+        { name: "所有文件", extensions: ["*"] },
+      ],
+    })
+    return result.canceled || result.filePaths.length === 0 ? null : result.filePaths
+  })
+  ipcMain.handle("maker:import-media-files", (_event, input) => host.desktop.importMediaFiles(input))
   ipcMain.handle("maker:list-design-plugins", () => host.desktop.listDesignPlugins())
   ipcMain.handle("maker:set-design-plugin-enabled", (_event, input: { pluginId: string; enabled: boolean }) =>
     host.desktop.setDesignPluginEnabled(input.pluginId, input.enabled),
