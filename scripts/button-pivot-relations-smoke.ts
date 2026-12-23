@@ -165,7 +165,13 @@ export async function buttonPivotRelationsSmoke(
     assert.ok(Math.abs((pressedBtn.dispX - initialInfo.btn.dispX) - 14) < 0.5, "dispX must shift right by +14px")
     assert.ok(Math.abs((pressedBtn.dispY - initialInfo.btn.dispY) - 4) < 0.5, "dispY must shift down by +4px")
 
+    const waitInteractionSynced = () => page.waitForResponse(
+      (r) => /\/api\/render-sessions\/[^/]+\/interactions$/.test(r.url()) && r.request().method() === "POST" && r.status() === 200,
+    )
+
+    const playClickSynced = waitInteractionSynced()
     await page.mouse.up()
+    await playClickSynced
     await page.waitForTimeout(80)
     const releasedBtn = await frame.evaluate(() => {
       const btn = (window as any).fgui.GRoot.inst.getChildAt(0).getChild("playBtn")
@@ -183,7 +189,9 @@ export async function buttonPivotRelationsSmoke(
       return { alpha: darkBtn.alpha }
     })
     assert.equal(pressedDark.alpha, 1, "downEffect=dark must not fade alpha")
+    const darkClickSynced = waitInteractionSynced()
     await page.mouse.up()
+    await darkClickSynced
 
     const renderRootBtn = (await call("render_component_preview", {
       projectId: project.projectId,
@@ -230,7 +238,9 @@ export async function buttonPivotRelationsSmoke(
     const rootPressCy = rootPressed.dispY + (rootPressed.height * rootPressed.scaleY) / 2
     assert.ok(Math.abs(rootPressCx - rootRestCx) < 1, `Root button X center drifted: rest=${rootRestCx}, press=${rootPressCx}`)
     assert.ok(Math.abs(rootPressCy - rootRestCy) < 1, `Root button Y center drifted: rest=${rootRestCy}, press=${rootPressCy}`)
+    const rootClickSynced = waitInteractionSynced()
     await page.mouse.up()
+    await rootClickSynced
 
     assert.deepEqual(pageErrors, [])
     return {
