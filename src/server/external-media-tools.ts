@@ -93,7 +93,7 @@ export function registerExternalMediaTools(
 
   server.registerTool("import_bitmap_font", {
     title: "Import an existing BMFont or FairyGUI .fnt bitmap font into session",
-    description: "Import an existing AngelCode BMFont (.fnt + atlas .png) or FairyGUI loose-glyph .fnt (+ character PNGs) into an unsaved Backend session as FontResource + texture ImageResource(s). Returns ui:// font URL ready for GTextField.font / GLabel / GButton title styling.",
+    description: "Import an existing AngelCode BMFont (.fnt + atlas .png) or FairyGUI loose-glyph .fnt (+ character PNGs) into an unsaved Backend session as FontResource + texture ImageResource(s). Automatically marks the atlas ImageResource with disableTrim=true so Publish.json trimImage=true never shifts or clips glyphs in FairyGUI runtimes. Returns ui:// font URL ready for GTextField.font / GLabel / GButton title styling.",
     inputSchema: {
       sessionId: z.string().min(1).max(128),
       expectedRevision: z.number().int().nonnegative(),
@@ -115,7 +115,7 @@ export function registerExternalMediaTools(
 
   server.registerTool("build_bitmap_font", {
     title: "Pack character PNGs, SVGs, or a sprite sheet into a FairyGUI BitmapFont",
-    description: "Build a FairyGUI BitmapFont (.fnt + packed RGBA atlas PNG) from loose character PNG files (e.g. 0.png..9.png), per-character SVG markup (ideal for stylized gold/metallic game numbers and badges), or an equal-cell Sprite Sheet grid (e.g. an AI-generated 0–9 digit sheet with optional solid-background removal). Imports both atlas and FontResource into the unsaved Backend session and returns ui:// font URL immediately previewable in Viewer and Player.",
+    description: "Build a FairyGUI BitmapFont (.fnt + flush-packed RGBA atlas PNG with zero outer transparent margin and disableTrim=true) from loose character PNG files (e.g. 0.png..9.png), per-character SVG markup (supports SVG <text> with system fonts and stylized vector strokes), or an equal-cell Sprite Sheet grid (e.g. an AI-generated 0–9 digit sheet with optional solid-background removal). Automatically baseline-aligns punctuation (comma, period, quotes) and includes xoffset in default xadvance. Imports both atlas and FontResource into the unsaved Backend session and returns ui:// font URL immediately previewable in Viewer and published Player.",
     inputSchema: {
       sessionId: z.string().min(1).max(128),
       expectedRevision: z.number().int().nonnegative(),
@@ -127,7 +127,7 @@ export function registerExternalMediaTools(
         filePath: z.string().min(1).max(4_096).optional(),
         svg: z.string().min(1).max(128 * 1024).optional(),
         xoffset: z.number().int().optional(),
-        yoffset: z.number().int().optional(),
+        yoffset: z.number().int().optional().describe("Optional explicit vertical offset override (e.g. to fine-tune lowercase 'x' or custom symbols)"),
         xadvance: z.number().int().optional(),
       })).max(256).optional().describe("Explicit character-to-SVG or character-to-PNG mappings"),
       filePaths: z.array(z.string().min(1).max(4_096)).max(256).optional().describe("Loose character PNG paths whose filenames encode characters (e.g. 0.png..9.png, plus.png)"),

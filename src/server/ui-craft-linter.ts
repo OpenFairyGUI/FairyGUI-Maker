@@ -1,7 +1,9 @@
 import {
+  parseURL,
   RelationType,
   type UamComponentResource,
   type UamDisplayNode,
+  type UamFontResource,
   type UamImageResource,
   type UamPackage,
   type UamProject,
@@ -195,6 +197,34 @@ function findImageResource(
   return found ?? null
 }
 
+function findFontResourceByUrl(
+  packagesById: Map<string, UamPackage>,
+  packagesByName: Map<string, UamPackage>,
+  fontUrl: string | undefined,
+): { pkg: UamPackage; font: UamFontResource } | null {
+  const raw = fontUrl?.trim()
+  if (!raw || !raw.startsWith("ui://")) return null
+  const body = raw.slice(5)
+  const slashIdx = body.indexOf("/")
+  if (slashIdx > 0) {
+    const pkgKey = body.slice(0, slashIdx)
+    const resName = body.slice(slashIdx + 1)
+    const pkg = packagesByName.get(pkgKey) ?? packagesById.get(pkgKey)
+    if (!pkg) return null
+    const font = pkg.resources.find(
+      (r): r is UamFontResource =>
+        r.kind === "font" && (r.name === resName || r.fileName === resName || r.id === resName),
+    )
+    return font ? { pkg, font } : null
+  }
+  const parsed = parseURL(raw)
+  if (!parsed) return null
+  const pkg = packagesById.get(parsed.packageId)
+  if (!pkg) return null
+  const font = pkg.resources.find((r): r is UamFontResource => r.kind === "font" && r.id === parsed.resourceId)
+  return font ? { pkg, font } : null
+}
+
 export function buildCraftLintFixPrompt(issues: readonly CraftLintIssue[], scopeLabel: string): string {
   if (issues.length === 0) return ""
   const grouped = issues.slice(0, 14)
@@ -212,7 +242,9 @@ export function buildCraftLintFixPrompt(issues: readonly CraftLintIssue[], scope
 export function lintUamProjectCraft(project: UamProject, options: CraftLintOptions = {}): CraftLintReport {
   const maxIssues = Math.max(1, Math.min(500, options.maxIssues ?? DEFAULT_MAX_ISSUES))
   const packagesById = new Map(project.packages.map((pkg) => [pkg.id, pkg]))
+  const packagesByName = new Map(project.packages.map((pkg) => [pkg.name, pkg]))
   const issues: CraftLintIssue[] = []
+  const reportedFontKeys = new Set<string>()
   let checkedComponents = 0
   let checkedNodes = 0
 
@@ -220,8 +252,43 @@ export function lintUamProjectCraft(project: UamProject, options: CraftLintOptio
     issues.push(issue)
   }
 
+  const checkFontAtlasDisableTrim = (
+    fontPkg: UamPackage,
+    fontRes: UamFontResource,
+    context?: { pkg: UamPackage; comp: UamComponentResource; node: UamDisplayNode },
+  ) => {
+    const textureId = fontRes.font?.textureId?.trim()
+    if (!textureId) return
+    const key = `${fontPkg.id}/${fontRes.id}`
+    if (reportedFontKeys.has(key)) return
+    const atlasImg = findImageResource(packagesById, fontPkg.id, undefined, textureId)
+    if (!atlasImg || atlasImg.image?.disableTrim === true) return
+    reportedFontKeys.add(key)
+    const targetPkg = context?.pkg ?? fontPkg
+    const targetCompId = context?.comp.id ?? fontRes.id
+    const targetCompName = context?.comp.name ?? fontRes.name
+    pushIssue({
+      ruleId: "bitmap-font-atlas-trim-enabled",
+      severity: "warning",
+      category: "typography",
+      packageId: targetPkg.id,
+      packageName: targetPkg.name,
+      componentId: targetCompId,
+      componentName: targetCompName,
+      nodeId: context?.node.id ?? atlasImg.id,
+      nodeName: context ? (context.node.name || context.node.id) : atlasImg.name,
+      message: `位图字体「${fontPkg.name}/${fontRes.name}」的图集资源「${atlasImg.name}」（${atlasImg.id}）未开启 disableTrim，在 Publish.json 开启 trimImage: true 发布时会裁去外圈透明边并引入偏移，导致标准 FairyGUI 运行时切掉字形顶部或左侧。`,
+      suggestion: `为图集资源 ${fontPkg.name}/${atlasImg.id} 设置 setImageResourceProps({ disableTrim: true })，或通过 build_bitmap_font / import_bitmap_font 重新导入以自动写入 disableTrim: true 并零外边打包。`,
+    })
+  }
+
   for (const pkg of project.packages) {
     if (options.packageId && pkg.id !== options.packageId) continue
+    if (!options.componentId) {
+      for (const res of pkg.resources) {
+        if (res.kind === "font") checkFontAtlasDisableTrim(pkg, res)
+      }
+    }
     for (const res of pkg.resources) {
       if (res.kind !== "component") continue
       if (options.componentId && res.id !== options.componentId) continue
@@ -558,7 +625,13 @@ export function lintUamProjectCraft(project: UamProject, options: CraftLintOptio
           }
         }
 
-        // 9. Text overflow / localization risk on fixed single-line text
+        // 9. Text overflow / localization risk & referenced BitmapFont atlas trim safety
+        if (node.kind === "text" || node.kind === "richText" || node.kind === "textInput") {
+          const refFont = findFontResourceByUrl(packagesById, packagesByName, node.font)
+          if (refFont) {
+            checkFontAtlasDisableTrim(refFont.pkg, refFont.font, { pkg, comp: res, node })
+          }
+        }
         if ((node.kind === "text" || node.kind === "richText") && node.text.trim().length > 0 && nodeW > 0) {
           const estW = estimateTextPixelWidth(node.text, node.fontSize)
           if (node.singleLine && node.autoSize === 0 && estW > nodeW * 0.98) {

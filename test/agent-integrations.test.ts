@@ -1160,6 +1160,8 @@ test("use-fairygui-maker skills stay synced across .agents and .claude and encod
     assert.match(doc, /downEffect:\s*2/)
     assert.match(doc, /Size\(24\)/)
     assert.match(doc, /Left_Left\(0\),\s*Right_Right\(6\)/)
+    assert.match(doc, /disableTrim:\s*true/)
+    assert.match(doc, /trimImage:\s*true/)
   }
 
   const desktopPrompt = buildDesktopSystemPrompt({
