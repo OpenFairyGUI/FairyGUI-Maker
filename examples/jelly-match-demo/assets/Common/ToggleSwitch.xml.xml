@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="124,62" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="trackOff" name="trackOff" src="wdnulx2z" xy="0,0" size="124,62" touchable="false">
+      <gearDisplay controller="button" pages="0,2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="trackOn" name="trackOn" src="yzhtc9v1" xy="0,0" size="124,62" touchable="false">
+      <gearDisplay controller="button" pages="1,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="knob" name="knob" src="hvppugy0" xy="6,5" size="52,52" touchable="false">
+      <gearXY controller="button" pages="1,3" values="66,5|66,5" default="6,5" tween="true" duration="0.16"/>
+    </image>
+  </displayList>
+  <Button mode="Check" sound="ui://s4vx0zb0rycmagcp"/>
+</component>

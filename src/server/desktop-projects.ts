@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { access, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { access, cp, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
   discardBackendSessionCheckpoint,
@@ -198,6 +198,86 @@ export const createDesktopProjectInputSchema = z.object({
 
 export type CreateDesktopProjectInput = z.input<typeof createDesktopProjectInputSchema>
 
+export type DesktopSampleProjectInfo = {
+  id: string
+  name: string
+  folderName: string
+  fairyFile: string
+  tagline: string
+  description: string
+  designSize: string
+  packageCount: number
+  componentCount: number
+  highlights: string[]
+  psdRelativePath: string | null
+  available: boolean
+  installedPath: string | null
+  alreadyInitialized: boolean
+}
+
+export type OpenDesktopSampleProjectInput = {
+  sampleId?: string
+  targetParentDir?: string
+  reset?: boolean
+}
+
+type BuiltinSampleProjectCatalogItem = {
+  id: string
+  name: string
+  folderName: string
+  fairyFile: string
+  tagline: string
+  description: string
+  designSize: string
+  packageCount: number
+  componentCount: number
+  highlights: string[]
+  psdRelativePath: string | null
+  uiSpec: {
+    commonPackages: string[]
+    componentTemplates: string
+    paletteAndTypography: string
+    layoutRules: string
+    forbiddenPatterns: string
+    extraNotes: string
+  }
+}
+
+const BUILTIN_SAMPLE_PROJECTS: readonly BuiltinSampleProjectCatalogItem[] = [
+  {
+    id: "jelly-match-demo",
+    name: "果冻消消乐（官方示例）",
+    folderName: "JellyMatchDemo",
+    fairyFile: "JellyMatchDemo.fairy",
+    tagline: "7 屏完整休闲游戏 UI · 全链路自举标杆工程",
+    description:
+      "由 FairyGUI Maker 自身完成全链路搭建与原生 Player 验收：覆盖大厅、七日签到、任务成就、商店礼包、排行榜、系统设置与局内战斗 HUD，内置中/英/日三语、en UI Branch、Spine 骨骼、位图字体、音效序列帧与同画风 PSD 设计稿。",
+    designSize: "1920×1080",
+    packageCount: 7,
+    componentCount: 56,
+    highlights: [
+      "7 包 · 56 组件",
+      "中/英/日 + en 分支",
+      "Spine / 位图字体 / 音效",
+      "附带签到 PSD 设计稿",
+    ],
+    psdRelativePath: "design_sources/DailySignInPopup.psd",
+    uiSpec: {
+      commonPackages: ["Common"],
+      componentTemplates:
+        "按钮（BtnPrimary/BtnSecondary/BtnAmber/BtnClose/BtnFeature/BtnUtility）、弹窗框架、ItemSlot 稀有度格子、VolumeSlider、ToggleSwitch 与 ProgressBar 统一沉淀在 Common 包复用。",
+      paletteAndTypography:
+        "柔和糖果休闲风：主文字深可可 #3a2515、暖奶油底板 #fff4d9、青绿主行动 #36d921、海蓝次操作 #1eb8f0、芒果金 #ffaa1c、珊瑚红警告 #ff5e3a；数字统计复用 Common/jelly_num 位图字体。",
+      layoutRules:
+        "设计基准 1920×1080；全屏界面与弹窗均已配置 Relations 居中与四边锚点，请保持居中弹窗 pivot 与安全区留白。",
+      forbiddenPatterns:
+        "禁止直接覆写正式资产；新生成切图统一归入 /ai_generated/，禁止硬编码跨包重复图标。",
+      extraNotes:
+        "官方示例工程《果冻消消乐》；支持 i18n/ 目录下的 zh-CN / en-US / ja-JP 多语言预览与 en UI Branch 切换，design_sources/DailySignInPopup.psd 可直接用于体验 Design Hand-off。",
+    },
+  },
+] as const
+
 function mapCreateTargetToProjectType(target: CreateProjectEngineTarget): ProjectType {
   switch (target) {
     case "unity": return ProjectType.Unity
@@ -297,6 +377,8 @@ export class DesktopProjectService {
     gameExport: GameExportService
     checkpoints?: DesktopCheckpointService
     projectSpecs?: ProjectSpecService
+    sampleProjectsDir?: string
+    sampleWorkspaceDir?: string
     authorizeProjectRoot(canonicalDir: string): void
     ensureSessionPreview(sessionId: string, expectedRevision: number, meta?: { name?: string; directoryName?: string; fairyPath?: string }): { ok: true; project: RegisteredProject } | { ok: false; error: { code: string; message: string } }
   }) {
@@ -322,6 +404,105 @@ export class DesktopProjectService {
 
   listRecent(): RecentDesktopProject[] {
     return this.recent.map((item) => ({ ...item }))
+  }
+
+  private async resolveSampleTemplateDir(sample: BuiltinSampleProjectCatalogItem): Promise<string | null> {
+    const candidates = [
+      this.deps.sampleProjectsDir ? path.join(this.deps.sampleProjectsDir, sample.id) : null,
+      path.resolve(process.cwd(), "examples", sample.id),
+    ].filter((item): item is string => Boolean(item))
+
+    for (const candidate of candidates) {
+      if (await pathExistsOnDisk(path.join(candidate, sample.fairyFile))) {
+        return await realpath(candidate)
+      }
+    }
+    return null
+  }
+
+  private resolveDefaultSampleWorkspaceDir(overrideParentDir?: string): string | null {
+    const raw = overrideParentDir?.trim() || this.deps.sampleWorkspaceDir?.trim()
+    return raw ? path.resolve(raw) : null
+  }
+
+  async listSampleProjects(targetParentDir?: string): Promise<DesktopSampleProjectInfo[]> {
+    const workspaceDir = this.resolveDefaultSampleWorkspaceDir(targetParentDir)
+    const results: DesktopSampleProjectInfo[] = []
+    for (const sample of BUILTIN_SAMPLE_PROJECTS) {
+      const templateDir = await this.resolveSampleTemplateDir(sample)
+      const installedPath = workspaceDir ? path.join(workspaceDir, sample.folderName) : null
+      const alreadyInitialized = installedPath
+        ? await pathExistsOnDisk(path.join(installedPath, sample.fairyFile))
+        : false
+      results.push({
+        id: sample.id,
+        name: sample.name,
+        folderName: sample.folderName,
+        fairyFile: sample.fairyFile,
+        tagline: sample.tagline,
+        description: sample.description,
+        designSize: sample.designSize,
+        packageCount: sample.packageCount,
+        componentCount: sample.componentCount,
+        highlights: [...sample.highlights],
+        psdRelativePath: sample.psdRelativePath,
+        available: templateDir !== null,
+        installedPath,
+        alreadyInitialized,
+      })
+    }
+    return results
+  }
+
+  async openSampleProject(input: OpenDesktopSampleProjectInput = {}): Promise<DesktopProjectSummary> {
+    const sampleId = (input.sampleId ?? "jelly-match-demo").trim()
+    const sample = BUILTIN_SAMPLE_PROJECTS.find((item) => item.id === sampleId)
+    if (!sample) {
+      throw new Error(`未找到内置示例工程：${sampleId}`)
+    }
+    const templateDir = await this.resolveSampleTemplateDir(sample)
+    if (!templateDir) {
+      throw new Error(`当前安装包未附带示例工程模板（${sample.id}），请从 GitHub 仓库 examples/${sample.id} 获取或重新安装完整版。`)
+    }
+    const parentDir = this.resolveDefaultSampleWorkspaceDir(input.targetParentDir)
+    if (!parentDir) {
+      throw new Error("未配置示例工程的可写工作目录，请传入 targetParentDir。")
+    }
+    await mkdir(parentDir, { recursive: true })
+    const canonicalParent = await realpath(parentDir)
+    const targetDir = path.join(canonicalParent, sample.folderName)
+    await assertNotPrivateMakerPath(targetDir, this.deps.dataDir)
+
+    const targetFairyPath = path.join(targetDir, sample.fairyFile)
+    const alreadyExists = await pathExistsOnDisk(targetFairyPath)
+    if (!alreadyExists || input.reset) {
+      if (input.reset && await pathExistsOnDisk(targetDir)) {
+        // Close any active backend session targeting this sample directory before resetting its files.
+        for (const [existingSessionId, meta] of [...this.sessionPaths.entries()]) {
+          if (!samePath(meta.canonicalDir, targetDir)) continue
+          this.deps.runtime.closeSession({ sessionId: existingSessionId })
+          this.sessionPaths.delete(existingSessionId)
+          this.cleanBaselines.delete(existingSessionId)
+        }
+        await rm(targetDir, { recursive: true, force: true })
+      }
+      await cp(templateDir, targetDir, { recursive: true, force: true })
+    }
+
+    const canonicalTarget = await realpath(targetDir)
+    if (this.deps.projectSpecs) {
+      const existingSpec = await this.deps.projectSpecs.getSpec(canonicalTarget).catch(() => null)
+      const hasCustomSpec = Boolean(existingSpec && (existingSpec.componentTemplates || existingSpec.layoutRules))
+      if (!hasCustomSpec || input.reset) {
+        await this.deps.projectSpecs.saveSpec({
+          projectPath: canonicalTarget,
+          enabled: true,
+          ...sample.uiSpec,
+        })
+      }
+    }
+
+    return await this.openProject(canonicalTarget)
   }
 
   async removeRecent(projectPath: string): Promise<RecentDesktopProject[]> {
@@ -1472,7 +1653,9 @@ export class DesktopProjectService {
     const packageXmlPath = path.join(packageDir, "package.xml")
     const rawFileName = resource.kind === "component"
       ? (resource.name.toLowerCase().endsWith(".xml") ? resource.name : `${resource.name}.xml`)
-      : (resource.fileName || ("file" in resource && typeof resource.file === "string" ? resource.file : "") || resource.name)
+      : (("fileName" in resource && resource.fileName ? resource.fileName : "")
+        || ("file" in resource && typeof resource.file === "string" ? resource.file : "")
+        || resource.name)
 
     const primaryPath = resolveSafeProjectPath(canonicalDir, assetsRoot, pkg.name, resource.path || "", rawFileName)
     let filePath = primaryPath ?? packageDir

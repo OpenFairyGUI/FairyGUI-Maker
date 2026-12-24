@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1024,104" bgColor="#333333" designImageAlpha="100" idnum="23" opaque="false" extention="Label">
+  <controller name="rankTier" pages="0,rank1,1,rank2,2,rank3,3,normal" selected="0"/>
+  <displayList>
+    <component id="bg1" name="bg1" src="cmnp0005" pkg="s4vx0zb0" xy="0,0" size="1024,104" touchable="false">
+      <gearDisplay controller="rankTier" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="bg2" name="bg2" src="cmnp0006" pkg="s4vx0zb0" xy="0,0" size="1024,104" touchable="false">
+      <gearDisplay controller="rankTier" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="bg3" name="bg3" src="cmnp0007" pkg="s4vx0zb0" xy="0,0" size="1024,104" touchable="false">
+      <gearDisplay controller="rankTier" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="bgN" name="bgN" src="cmnp0004" pkg="s4vx0zb0" xy="0,0" size="1024,104" touchable="false">
+      <gearDisplay controller="rankTier" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <loader id="medal1" name="medal1" url="ui://s4vx0zb0jjwxn7mz" align="center" vAlign="middle" fill="scale" xy="24,16" size="72,72" touchable="false">
+      <gearDisplay controller="rankTier" pages="0"/>
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <loader id="medal2" name="medal2" url="ui://s4vx0zb05i5hy7k5" align="center" vAlign="middle" fill="scale" xy="24,16" size="72,72" touchable="false">
+      <gearDisplay controller="rankTier" pages="1"/>
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <loader id="medal3" name="medal3" url="ui://s4vx0zb0qaktsanv" align="center" vAlign="middle" fill="scale" xy="24,16" size="72,72" touchable="false">
+      <gearDisplay controller="rankTier" pages="2"/>
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <text id="rankNum" name="rankNum" text="1" font="ui://s4vx0zb00f76yhya" fontSize="36" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="20,24" size="80,56" touchable="false">
+      <gearDisplay controller="rankTier" pages="3"/>
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </text>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0v5b8zu9k" align="center" vAlign="middle" fill="scale" xy="118,14" size="74,74" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="海风橘猫" fontSize="28" color="#4d2308" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="214,16" size="460,40" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <text id="playerStage" name="playerStage" text="已闯至 第 128 关 · 冠军" fontSize="20" color="#1d5d85" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" xy="214,58" size="420,32" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <loader id="starIc" name="starIc" url="ui://s4vx0zb0d94vr1wu" align="center" vAlign="middle" fill="scale" xy="752,24" size="56,56" touchable="false">
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </loader>
+    <text id="starScore" name="starScore" text="3,840" font="ui://s4vx0zb00f76yhya" fontSize="34" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="814,26" size="184,54" touchable="false">
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </text>
+  </displayList>
+  <Label/>
+</component>

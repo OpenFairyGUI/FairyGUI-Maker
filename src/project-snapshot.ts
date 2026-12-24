@@ -171,7 +171,28 @@ async function readSidecars(document: Document, base: string, index: Set<string>
       const file = skeleton.getFile()
       const conventional = resource.propertyType === "SpineResource" ? file.replace(/\.[^.]+$/, ".atlas") : file.replace(/(?:_ske)?\.[^.]+$/, "_tex.json")
       await include(folder, conventional, false)
-      for (const name of skeleton.getAtlasNames()) await include(folder, name)
+      for (const name of skeleton.getAtlasNames()) {
+        if (!name || /^[\/\\]/.test(name) || name.includes(":")) throw new Error("project_dependency_path_not_allowed")
+        const exactPath = projectPath([folder, name].filter(Boolean).join("/"))
+        if (index.has(exactPath)) {
+          await include(folder, name)
+          continue
+        }
+        // FairyGUI Editor & import_spine_bundle store extensionless atlas stems in `atlasNames`
+        // (e.g. `atlasNames="jelly_mascot"` alongside `jelly_mascot.atlas` + `jelly_mascot.png`).
+        const candidates = resource.propertyType === "SpineResource"
+          ? [`${name}.atlas`, `${name}.png`, `${name}.webp`]
+          : [`${name}_tex.json`, `${name}_tex.png`, `${name}.json`, `${name}.png`]
+        let matched = false
+        for (const candidate of candidates) {
+          const candidatePath = projectPath([folder, candidate].filter(Boolean).join("/"))
+          if (index.has(candidatePath)) {
+            await include(folder, candidate)
+            matched = true
+          }
+        }
+        if (!matched) await include(folder, name)
+      }
     }
   }
   for (const [path, data] of files) {

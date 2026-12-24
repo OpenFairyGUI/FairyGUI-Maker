@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { access, readdir, realpath, stat } from "node:fs/promises"
+import { access, realpath, stat } from "node:fs/promises"
 import { basename, dirname, resolve } from "node:path"
 import { serve, type ServerType } from "@hono/node-server"
 import { serveStatic } from "@hono/node-server/serve-static"
@@ -25,7 +25,7 @@ import { UploadError } from "../upload"
 import { registerApi } from "./api"
 import { DesktopAgentService } from "./agent-runner"
 import { ArtifactStore } from "./artifacts"
-import { hostGuard, tokensMatch } from "./auth"
+import { createPublicAssetMatcher, hostGuard, tokensMatch } from "./auth"
 import { createHostBackendFileSystem, assertNotPrivateMakerPath } from "./backend-files"
 import { createTrackedRuntime, trackBackendResult } from "./backend-tracking"
 import { BoardCaptureService } from "./board-capture"
@@ -76,10 +76,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     throw new Error("FairyGUI Maker web assets are missing. Reinstall the package or run `pnpm build`.")
   })
   // Only installed build outputs are anonymous/CORS-readable; never user uploads or APIs.
-  const publicAssets = new Set([
-    ...(await readdir(resolve(webDist, "assets"), { withFileTypes: true })).filter((entry) => entry.isFile()).map(({ name }) => `/assets/${name}`),
-    "/viewer-runtime/laya.core.js", "/viewer-runtime/laya.webgl_2D.js", "/viewer-runtime/fairygui.js",
-  ])
+  // Refresh on miss for safe top-level `/assets/<file>` paths so rebuilding `dist/web/` never breaks CORS.
+  const publicAssets = await createPublicAssetMatcher(webDist)
   const parsed = hostOptionsSchema.parse({
     port: options.port ?? Number(process.env.FAIRYGUI_MAKER_PORT ?? 3847),
     token: options.token ?? process.env.FAIRYGUI_MAKER_TOKEN,
@@ -334,6 +332,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     gameExport,
     checkpoints,
     projectSpecs,
+    sampleProjectsDir: options.sampleProjectsDir,
+    sampleWorkspaceDir: options.sampleWorkspaceDir,
     authorizeProjectRoot,
     ensureSessionPreview,
   })
@@ -423,6 +423,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         version: PACKAGE_VERSION,
         instructions: HOST_INSTRUCTIONS,
         textContentMode: "json",
+        stripClientMetadataKeys: ["toolSummary"],
         toolPolicies: {
           openfairygui_backend_save_session: savePolicy("saveSession"),
           openfairygui_backend_materialize_session: savePolicy("materializeSession"),
@@ -727,6 +728,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       },
       listRecentProjects: () => desktopProjects.listRecent(),
       removeRecentProject: (projectPath: string) => desktopProjects.removeRecent(projectPath),
+      listSampleProjects: (targetParentDir?: string) => desktopProjects.listSampleProjects(targetParentDir),
+      openSampleProject: (input?: Parameters<DesktopProjectService["openSampleProject"]>[0]) =>
+        desktopProjects.openSampleProject(input),
       createProject: (input: Parameters<DesktopProjectService["createProject"]>[0]) => desktopProjects.createProject(input),
       openProject: (projectPath: string) => desktopProjects.openProject(projectPath),
       getProjectSummary: (projectId: string) => desktopProjects.getProjectSummary(projectId),

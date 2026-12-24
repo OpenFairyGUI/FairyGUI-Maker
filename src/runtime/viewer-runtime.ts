@@ -6,6 +6,7 @@ import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
+import { parseStringsXmlToMap } from "./strings-xml"
 import {
   type ViewerControlKind,
   type ViewerCommand,
@@ -61,6 +62,7 @@ type InteractiveControl = {
   sound: string
   soundVolumeScale: number
   wholeNumbers: boolean
+  reverse: boolean
   titleType: number
   relatedController: string
   relatedPage: string
@@ -70,7 +72,20 @@ type InteractiveControl = {
   downAppliedScale: number
   downDarkened: boolean
   downDarkenedColors: Map<any, string | null>
-  visual: { barH?: any; barV?: any; grip?: any; barWidth?: number; barHeight?: number; barY?: number; gripX?: number; gripY?: number } | null
+  visual: {
+    barH?: any
+    barV?: any
+    grip?: any
+    barWidthDelta?: number
+    barHeightDelta?: number
+    barStartX?: number
+    barStartY?: number
+    gripHasBarRelation?: boolean
+    gripOffsetFromBarRight?: number
+    gripOffsetFromBarBottom?: number
+    gripX?: number
+    gripY?: number
+  } | null
   popup: any | null
 }
 
@@ -434,40 +449,6 @@ function translateNodeField(record: ComponentRecord, nodeId: string, suffix?: st
   return compMap.get(suffix ? `${nodeId}-${suffix}` : nodeId)
 }
 
-function decodeXmlEntities(text: string): string {
-  return text
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-}
-
-function parseStringsXmlToMap(xml: string): Map<string, Map<string, string>> {
-  const result = new Map<string, Map<string, string>>()
-  const trimmed = xml.trim()
-  if (!trimmed) return result
-  const tagRe = /<string\b[^>]*\bname\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/string>/gi
-  let match: RegExpExecArray | null
-  while ((match = tagRe.exec(trimmed)) !== null) {
-    const rawKey = decodeXmlEntities(match[1] ?? match[2] ?? "")
-    const sep = rawKey.indexOf("-")
-    if (sep <= 0) continue
-    const compKey = rawKey.slice(0, sep)
-    const entryKey = rawKey.slice(sep + 1)
-    let compMap = result.get(compKey)
-    if (!compMap) {
-      compMap = new Map<string, string>()
-      result.set(compKey, compMap)
-    }
-    compMap.set(entryKey, decodeXmlEntities(match[3] ?? ""))
-  }
-  return result
-}
-
 function validateScene(scene: ViewerScene) {
   if (scene?.schemaVersion !== 1 || !Array.isArray(scene.components) || !Array.isArray(scene.assets)) throw new Error("Viewer Scene 契约无效。")
   if (scene.sourceRevision !== runtime.sourceRevision) throw new Error("Viewer Scene 与当前工程版本不一致，请刷新工程。")
@@ -490,9 +471,13 @@ async function prepareAssets() {
       prepared.frames = await loadMovieClip(entry.data, resource)
     } else if (resource.kind === "spine" || resource.kind === "dragonBones") {
       prepared.skeleton = parseRuntimeSkeletonMetadata(resource, entry.data)
-      prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.fileName || resource.file || resource.name))
+      prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.file || resource.name))
     } else {
-      prepared.url = createBlobUrl(entry.data, mimeType(resource.sourcePath || resource.fileName || resource.file || resource.name))
+      const fileHint = resource.sourcePath
+        || ("fileName" in resource && resource.fileName ? resource.fileName : "")
+        || ("file" in resource && resource.file ? resource.file : "")
+        || resource.name
+      prepared.url = createBlobUrl(entry.data, mimeType(fileHint))
       if (resource.kind === "sound" && prepared.url) {
         const audio = new Audio()
         audio.preload = "auto"
@@ -552,13 +537,13 @@ function movieFrameDelay(resource: UamAssetResource, index: number, fps: number)
 function prepareBitmapFont(key: string, resource: UamAssetResource, data: ArrayBuffer) {
   const parsed = parseFnt(new TextDecoder().decode(data))
   const font = new Laya.BitmapFont()
-  const metadata = resource.kind === "font" ? resource.metadata ?? {} : {}
-  font.tint = metadata.tint !== false
-  font.autoScaleSize = metadata.autoScale === true || parsed.resizable
-  font.fontSize = Math.max(1, parsed.fontSize || numberValue(metadata.fontSize, 12))
-  font.lineHeight = Math.max(font.fontSize, parsed.lineHeight || numberValue(metadata.lineHeight, font.fontSize))
+  const fontProps = resource.kind === "font" ? resource.font : undefined
+  font.tint = fontProps?.tint !== false
+  font.autoScaleSize = fontProps?.autoScale === true || parsed.resizable
+  font.fontSize = Math.max(1, parsed.fontSize || numberValue(fontProps?.fontSize, 12))
+  font.lineHeight = Math.max(font.fontSize, parsed.lineHeight || numberValue(fontProps?.lineHeight, font.fontSize))
   const [packageId, resourceId] = splitResourceKey(key)
-  const mainTextureId = typeof metadata.textureId === "string" ? metadata.textureId : ""
+  const mainTextureId = fontProps?.textureId ?? ""
   const mainTexture = mainTextureId ? runtime.prepared.get(resourceKey(packageId, mainTextureId))?.texture : undefined
 
   for (const glyph of parsed.glyphs) {
@@ -577,7 +562,7 @@ function prepareBitmapFont(key: string, resource: UamAssetResource, data: ArrayB
       y: glyph.yoffset,
       width: glyph.width || texture.width,
       height: glyph.height || texture.height,
-      advance: glyph.xadvance || numberValue(metadata.xAdvance, glyph.width || texture.width),
+      advance: glyph.xadvance || numberValue(fontProps?.xAdvance, glyph.width || texture.width),
       texture,
     }
   }
@@ -586,7 +571,13 @@ function prepareBitmapFont(key: string, resource: UamAssetResource, data: ArrayB
   runtime.bitmapFonts.push(fontName)
 }
 
-async function buildComponent(packageId: string, resourceId: string, path: string, ancestry: Set<string>): Promise<any> {
+async function buildComponent(
+  packageId: string,
+  resourceId: string,
+  path: string,
+  ancestry: Set<string>,
+  options: { deferValueVisual?: boolean } = {},
+): Promise<any> {
   checkBudget(path.length, RUNTIME_LIMITS.stringLength, "object_path")
   checkBudget(path.split("/").length - 2, RUNTIME_LIMITS.depth, "scene_depth")
   runtime.loading.signal.throwIfAborted()
@@ -614,6 +605,12 @@ async function buildComponent(packageId: string, resourceId: string, path: strin
     const homeType = String(controller.homePageType ?? "").toLowerCase()
     if (runtime.branch && (homeType === "branch" || homeType === "2")) {
       const idx = controller.pages.findIndex((p) => p.name === runtime.branch)
+      if (idx >= 0) return idx
+    }
+    if ((homeType === "specific" || homeType === "1") && controller.homePage) {
+      const idx = controller.pages.findIndex(
+        (p) => p.id === controller.homePage || p.name === controller.homePage,
+      )
       if (idx >= 0) return idx
     }
     return controller.selectedIndex
@@ -653,7 +650,7 @@ async function buildComponent(packageId: string, resourceId: string, path: strin
     object.displayObject.scrollRect = new Laya.Rectangle(0, 0, object.width, object.height)
     installScrollArea(path, object, entry.resource.component.properties.scrollType)
   }
-  configureComponentControl(record)
+  configureComponentControl(record, options.deferValueVisual === true)
   return object
 }
 
@@ -665,13 +662,13 @@ async function buildNode(record: ComponentRecord, node: UamDisplayNode, path: st
   let naturalHeight = 0
 
   if (node.kind === "component") {
-    object = await buildComponent(node.resource.packageId || record.packageId, node.resource.resourceId, path, ancestry)
+    object = await buildComponent(node.resource.packageId || record.packageId, node.resource.resourceId, path, ancestry, { deferValueVisual: true })
     naturalWidth = object.width
     naturalHeight = object.height
   } else if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(node.kind)) {
     const derived = node as typeof node & { src: string; packageId: string }
     object = derived.src
-      ? await buildComponent(derived.packageId || record.packageId, derived.src, path, ancestry)
+      ? await buildComponent(derived.packageId || record.packageId, derived.src, path, ancestry, { deferValueVisual: true })
       : newObject(fgui.GComponent)
     naturalWidth = object.width
     naturalHeight = object.height
@@ -865,13 +862,23 @@ async function populateList(record: ComponentRecord, object: any, node: Extract<
     if (!ref || !runtime.components.has(resourceKey(ref.packageId, ref.resourceId))) continue
     const child = await buildComponent(ref.packageId, ref.resourceId, `${path}/item:${index}`, new Set([resourceKey(record.packageId, record.resource.id)]))
     if (item.name) child.name = item.name
+    applyControllerOverrides(child, item.controllers)
     const translatedTitle = translateNodeField(record, node.id, `item_${index}`) ?? item.title
-    setTextTarget(child, translatedTitle)
-    setIconTarget(child, item.icon)
+    if (translatedTitle != null) setTextTarget(child, translatedTitle)
+    if (item.icon != null) setIconTarget(child, item.icon)
+    for (const override of item.propertyOverrides ?? []) {
+      const target = findChildByPath(child, override.target)
+      const translated = override.propertyId === 0
+        ? translateNodeField(record, node.id, `item_${index}-cp-${override.target}`)
+        : undefined
+      if (target?.setProp) target.setProp(override.propertyId, translated ?? override.value)
+    }
     const control = runtime.controls.get(objectPath(child))
     if (control) {
-      control.title = translatedTitle || ""
-      control.icon = item.icon || ""
+      if (translatedTitle != null) control.title = translatedTitle
+      if (item.icon != null) control.icon = item.icon
+      if (item.selectedTitle != null) control.selectedTitle = item.selectedTitle
+      if (item.selectedIcon != null) control.selectedIcon = item.selectedIcon
     }
     object.addChild(child)
   }
@@ -909,12 +916,26 @@ function applyDerivedProperties(record: ComponentRecord, object: any, node: UamD
   if (node.kind === "progressBar" || node.kind === "slider") setValueTarget(object, node.value, node.min, node.max)
 }
 
-function applyComponentInstanceProperties(record: ComponentRecord, object: any, node: Extract<UamDisplayNode, { kind: "component" }>, path: string) {
+function applyControllerOverrides(object: any, raw?: string | null) {
+  if (!raw || typeof raw !== "string") return
+  const targetRecord = runtime.recordByObject.get(object)
+  if (!targetRecord) return
+  const tokens = raw.split(",")
+  for (let index = 0; index + 1 < tokens.length; index += 2) {
+    const ctrlName = tokens[index]?.trim()
+    const pageId = tokens[index + 1]?.trim()
+    if (ctrlName && pageId) setControllerPage(targetRecord, ctrlName, pageId, false)
+  }
+}
+
+function applyComponentInstanceProperties(record: ComponentRecord, object: any, node: Extract<UamDisplayNode, { kind: "component" }>, _path: string) {
+  applyControllerOverrides(object, node.controllerOverrides)
   const properties = node.instanceProperties
-  if (!properties) return
-  if ("title" in properties) setTextTarget(object, translateNodeField(record, node.id) ?? properties.title)
-  if ("icon" in properties) setIconTarget(object, properties.icon)
-  if (properties.extensionType === "ProgressBar" || properties.extensionType === "Slider") setValueTarget(object, properties.value, properties.min, properties.max)
+  if (properties) {
+    if ("title" in properties) setTextTarget(object, translateNodeField(record, node.id) ?? properties.title)
+    if ("icon" in properties) setIconTarget(object, properties.icon)
+    if (properties.extensionType === "ProgressBar" || properties.extensionType === "Slider") setValueTarget(object, properties.value, properties.min, properties.max)
+  }
   for (const override of node.propertyOverrides ?? []) {
     const target = findChildByPath(object, override.target)
     const translated = override.propertyId === 0 ? translateNodeField(record, node.id, `cp-${override.target}`) : undefined
@@ -922,23 +943,32 @@ function applyComponentInstanceProperties(record: ComponentRecord, object: any, 
   }
 }
 
-function configureComponentControl(record: ComponentRecord) {
+function configureComponentControl(record: ComponentRecord, deferValueVisual = false) {
   const kind = extensionControlKind(record.resource.component.properties.extensionType)
-  if (kind) configureControl(record, record, record.object, kind, record.resource.component.properties)
+  if (kind) configureControl(record, record, record.object, kind, record.resource.component.properties, { deferValueVisual })
 }
 
 function configureNodeControl(ownerRecord: ComponentRecord, object: any, node: UamDisplayNode, path: string) {
   const translatedTitle = translateNodeField(ownerRecord, node.id)
   const translatedSelectedTitle = translateNodeField(ownerRecord, node.id, "selectedTitle")
-  if (node.kind === "component" && node.instanceProperties) {
-    const kind = extensionControlKind(node.instanceProperties.extensionType)
-    const record = runtime.recordByObject.get(object) ?? ownerRecord
-    const translatedProps = {
-      ...node.instanceProperties,
-      ...(translatedTitle !== undefined && "title" in node.instanceProperties ? { title: translatedTitle } : {}),
-      ...(translatedSelectedTitle !== undefined && "selectedTitle" in node.instanceProperties ? { selectedTitle: translatedSelectedTitle } : {}),
+  if (node.kind === "component") {
+    if (node.instanceProperties) {
+      const kind = extensionControlKind(node.instanceProperties.extensionType)
+      const record = runtime.recordByObject.get(object) ?? ownerRecord
+      const translatedProps = {
+        ...node.instanceProperties,
+        ...(translatedTitle !== undefined && "title" in node.instanceProperties ? { title: translatedTitle } : {}),
+        ...(translatedSelectedTitle !== undefined && "selectedTitle" in node.instanceProperties ? { selectedTitle: translatedSelectedTitle } : {}),
+      }
+      if (kind) {
+        configureControl(record, ownerRecord, object, kind, translatedProps)
+        return
+      }
     }
-    if (kind) configureControl(record, ownerRecord, object, kind, translatedProps)
+    const existing = runtime.controls.get(path)
+    if (existing && (existing.kind === "slider" || existing.kind === "progressBar" || existing.kind === "scrollBar")) {
+      applyControlVisual(existing)
+    }
     return
   }
   if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(node.kind)) {
@@ -987,7 +1017,7 @@ function configureControl(
   object: any,
   kind: ViewerControlKind,
   source: any,
-  options: { preserveExistingPivot?: boolean } = {},
+  options: { preserveExistingPivot?: boolean; deferValueVisual?: boolean } = {},
 ) {
   const path = objectPath(object)
   if ("opaque" in object) object.opaque = true
@@ -1021,6 +1051,7 @@ function configureControl(
       sound: "",
       soundVolumeScale: 1,
       wholeNumbers: false,
+      reverse: false,
       titleType: 0,
       relatedController: "",
       relatedPage: "",
@@ -1059,6 +1090,7 @@ function configureControl(
   if (typeof source.sound === "string" && source.sound) control.sound = source.sound
   if (typeof source.soundVolumeScale === "number" && Number.isFinite(source.soundVolumeScale)) control.soundVolumeScale = source.soundVolumeScale
   if (typeof source.wholeNumbers === "boolean") control.wholeNumbers = source.wholeNumbers
+  if (typeof source.reverse === "boolean") control.reverse = source.reverse
   if (typeof source.titleType === "number") control.titleType = source.titleType
   if (typeof source.controller === "string") control.relatedController = source.controller
   if (typeof source.page === "string") control.relatedPage = source.page
@@ -1067,7 +1099,10 @@ function configureControl(
   if (kind === "button" && typeof source.downEffect === "number" && source.downEffect === 2 && !options.preserveExistingPivot) {
     object.setPivot(0.5, 0.5, object.pivotAsAnchor === true)
   }
-  if (kind === "slider" || kind === "progressBar" || kind === "scrollBar") control.visual = null
+  if (kind === "slider" || kind === "progressBar" || kind === "scrollBar") {
+    captureValueVisual(control)
+    if (options.deferValueVisual) return control
+  }
   applyControlVisual(control)
   return control
 }
@@ -1320,34 +1355,98 @@ function setControlValue(control: InteractiveControl, value: number) {
   updateValueVisual(control)
 }
 
+function hasRelationToTargets(record: ComponentRecord, childObject: any, targets: Array<any>): boolean {
+  const validTargets = targets.filter(Boolean)
+  if (!childObject || validTargets.length === 0) return false
+  const targetIds = new Set<string>()
+  for (const [nodeId, nodeObj] of record.nodes) {
+    if (validTargets.includes(nodeObj)) targetIds.add(nodeId)
+  }
+  if (targetIds.size === 0) return false
+  for (const node of record.resource.component.displayList) {
+    if (record.nodes.get(node.id) !== childObject) continue
+    if (node.relations.some((rel) => Boolean(rel.targetNodeId) && targetIds.has(rel.targetNodeId))) {
+      return true
+    }
+  }
+  return false
+}
+
+function captureValueVisual(control: InteractiveControl) {
+  if (control.visual) return control.visual
+  const barH = findChildByName(control.object, "bar")
+  const barV = findChildByName(control.object, "bar_v")
+  const grip = findChildByName(control.object, "grip")
+  const compWidth = Number(control.object.width || 0)
+  const compHeight = Number(control.object.height || 0)
+  const gripHasBarRelation = hasRelationToTargets(control.record, grip, [barH, barV])
+  control.visual = {
+    barH,
+    barV,
+    grip,
+    barWidthDelta: barH ? compWidth - Number(barH.width || 0) : undefined,
+    barHeightDelta: barV ? compHeight - Number(barV.height || 0) : undefined,
+    barStartX: barH?.x,
+    barStartY: barV?.y,
+    gripHasBarRelation,
+    gripOffsetFromBarRight: grip && barH && Number(grip.x || 0) >= compWidth * 0.5
+      ? Number(grip.x || 0) - (Number(barH.x || 0) + Number(barH.width || 0))
+      : undefined,
+    gripOffsetFromBarBottom: grip && barV && Number(grip.y || 0) >= compHeight * 0.5
+      ? Number(grip.y || 0) - (Number(barV.y || 0) + Number(barV.height || 0))
+      : undefined,
+    gripX: grip?.x,
+    gripY: grip?.y,
+  }
+  return control.visual
+}
+
+function setBarFillAmount(bar: any, percent: number): boolean {
+  if ((bar instanceof fgui.GImage || bar instanceof fgui.GLoader) && Number(bar.fillMethod ?? 0) !== 0) {
+    bar.fillAmount = percent
+    return true
+  }
+  return false
+}
+
 function updateValueVisual(control: InteractiveControl) {
   const range = Math.max(0.000001, control.max - control.min)
   const ratio = Math.max(0, Math.min(1, (control.value - control.min) / range))
-  if (!control.visual) {
-    const barH = findChildByName(control.object, "bar")
-    const barV = findChildByName(control.object, "bar_v")
-    const grip = findChildByName(control.object, "grip")
-    control.visual = {
-      barH,
-      barV,
-      grip,
-      barWidth: barH?.width,
-      barHeight: barV?.height,
-      barY: barV?.y,
-      gripX: grip?.x,
-      gripY: grip?.y,
+  const visual = captureValueVisual(control)
+  const fullWidth = visual.barWidthDelta != null ? Math.max(0, Number(control.object.width || 0) - visual.barWidthDelta) : undefined
+  const fullHeight = visual.barHeightDelta != null ? Math.max(0, Number(control.object.height || 0) - visual.barHeightDelta) : undefined
+  if (visual.barH && fullWidth != null) {
+    const fillPercent = control.reverse ? 1 - ratio : ratio
+    if (control.kind !== "progressBar" || !setBarFillAmount(visual.barH, fillPercent)) {
+      const nextWidth = Math.round(fullWidth * ratio)
+      visual.barH.width = nextWidth
+      if (control.reverse) {
+        visual.barH.x = (visual.barStartX ?? 0) + (fullWidth - nextWidth)
+      }
     }
   }
-  const visual = control.visual
-  if (visual.barH && visual.barWidth != null) visual.barH.width = visual.barWidth * ratio
-  if (visual.barV && visual.barHeight != null) {
-    const height = visual.barHeight * ratio
-    visual.barV.y = (visual.barY ?? 0) + visual.barHeight - height
-    visual.barV.height = height
+  if (visual.barV && fullHeight != null) {
+    const fillPercent = control.reverse ? 1 - ratio : ratio
+    if (control.kind !== "progressBar" || !setBarFillAmount(visual.barV, fillPercent)) {
+      const nextHeight = Math.round(fullHeight * ratio)
+      visual.barV.height = nextHeight
+      if (control.reverse) {
+        visual.barV.y = (visual.barStartY ?? 0) + (fullHeight - nextHeight)
+      }
+    }
   }
-  if (visual.grip) {
-    if (visual.barV) visual.grip.y = (visual.gripY ?? 0) + (1 - ratio) * Math.max(0, control.object.height - visual.grip.height)
-    else visual.grip.x = (visual.gripX ?? 0) + ratio * Math.max(0, control.object.width - visual.grip.width)
+  if (visual.grip && !visual.gripHasBarRelation) {
+    if (visual.barV) {
+      if (visual.gripOffsetFromBarBottom != null) {
+        visual.grip.y = Number(visual.barV.y || 0) + Number(visual.barV.height || 0) + visual.gripOffsetFromBarBottom
+      } else {
+        visual.grip.y = (visual.gripY ?? 0) + (1 - ratio) * Math.max(0, control.object.height - visual.grip.height)
+      }
+    } else if (visual.barH && visual.gripOffsetFromBarRight != null) {
+      visual.grip.x = Number(visual.barH.x || 0) + Number(visual.barH.width || 0) + visual.gripOffsetFromBarRight
+    } else {
+      visual.grip.x = (visual.gripX ?? 0) + ratio * Math.max(0, control.object.width - visual.grip.width)
+    }
   }
   const title = control.titleType === 1
     ? `${formatControlValue(control.value)}/${formatControlValue(control.max)}`
@@ -2364,18 +2463,25 @@ function parseFnt(text: string) {
 
 function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuffer): PreparedSkeletonInfo {
   const kind: "spine" | "dragonBones" = resource.kind === "dragonBones" ? "dragonBones" : "spine"
-  const metadata = "metadata" in resource && resource.metadata ? resource.metadata : {}
+  const skeletonProps = (resource.kind === "spine" || resource.kind === "dragonBones") ? resource.skeleton : undefined
   const declaredW = "dimensions" in resource && resource.dimensions?.width ? resource.dimensions.width : 0
   const declaredH = "dimensions" in resource && resource.dimensions?.height ? resource.dimensions.height : 0
   let spineVersion: string | null = null
   let width = declaredW
   let height = declaredH
-  let anchorX = typeof metadata.anchorX === "number" && Number.isFinite(metadata.anchorX) ? metadata.anchorX : Math.round(width / 2)
-  let anchorY = typeof metadata.anchorY === "number" && Number.isFinite(metadata.anchorY) ? metadata.anchorY : height
+  const hasExplicitAnchorX = typeof skeletonProps?.anchorX === "number" && Number.isFinite(skeletonProps.anchorX) && (skeletonProps.anchorX !== 0 || declaredW > 0)
+  const hasExplicitAnchorY = typeof skeletonProps?.anchorY === "number" && Number.isFinite(skeletonProps.anchorY) && (skeletonProps.anchorY !== 0 || declaredH > 0)
+  let anchorX = hasExplicitAnchorX ? skeletonProps!.anchorX : Math.round(width / 2)
+  let anchorY = hasExplicitAnchorY ? skeletonProps!.anchorY : height
   let animations: string[] = []
   let skins: string[] = []
 
-  const fileHint = (resource.fileName || ("file" in resource ? resource.file : "") || resource.name || "").toLowerCase()
+  const fileHint = (
+    ("fileName" in resource && resource.fileName ? resource.fileName : "")
+    || ("file" in resource && resource.file ? resource.file : "")
+    || resource.name
+    || ""
+  ).toLowerCase()
   const bytes = new Uint8Array(data)
   if (kind === "spine" && (fileHint.endsWith(".json") || (bytes[0] === 0x7b))) {
     try {
@@ -2397,7 +2503,7 @@ function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuf
         skins = Object.keys(parsed.skins as Record<string, unknown>)
       }
     } catch {
-      // Fall back to declared resource dimensions/metadata.
+      // Fall back to declared resource dimensions/skeleton props.
     }
   } else if (kind === "spine" && bytes.byteLength >= 8) {
     const header = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
@@ -2405,8 +2511,8 @@ function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuf
     if (match) spineVersion = match[1]!
   }
 
-  if (typeof metadata.anchorX !== "number") anchorX = Math.round(width / 2)
-  if (typeof metadata.anchorY !== "number") anchorY = height
+  if (!hasExplicitAnchorX) anchorX = Math.round(width / 2)
+  if (!hasExplicitAnchorY) anchorY = height
   return { kind, spineVersion, width: width || 120, height: height || 120, anchorX, anchorY, animations, skins }
 }
 

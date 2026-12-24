@@ -137,6 +137,7 @@ import type { AgentAttachment, AgentCanvasSyncEvent, AgentContextRef, AgentHando
 import type { ArtboardSpec, CapturedArtboard } from "../server/board-capture"
 import type {
   DesktopProjectSummary,
+  DesktopSampleProjectInfo,
   InspectedDisplayNode,
   PatchDisplayNodeInput,
   RecentDesktopProject,
@@ -421,7 +422,9 @@ export function DesktopStudio() {
   const [updateState, setUpdateState] = useState<DesktopUpdateStateSnapshot | null>(null)
   const [summary, setSummary] = useState<DesktopProjectSummary | null>(null)
   const [recentProjects, setRecentProjects] = useState<RecentDesktopProject[]>([])
+  const [sampleProjects, setSampleProjects] = useState<DesktopSampleProjectInfo[]>([])
   const [openingPath, setOpeningPath] = useState("")
+  const [openingSampleId, setOpeningSampleId] = useState("")
   const [openError, setOpenError] = useState("")
   const [createOpen, setCreateOpen] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
@@ -437,8 +440,18 @@ export function DesktopStudio() {
     setRecentProjects(await desktop.listRecentProjects())
   }
 
+  const refreshSamples = async () => {
+    if (!desktop) return
+    try {
+      setSampleProjects(await desktop.listSampleProjects())
+    } catch {
+      setSampleProjects([])
+    }
+  }
+
   useEffect(() => {
     void refreshRecent()
+    void refreshSamples()
     if (!desktop) return
     void desktop.getAppVersion().then(setAppVersion).catch(() => setAppVersion(""))
     void desktop.getUpdateState().then(setUpdateState).catch(() => undefined)
@@ -482,6 +495,22 @@ export function DesktopStudio() {
     }
   }
 
+  const openSampleProject = async (sampleId?: string, reset = false) => {
+    if (!desktop) return
+    const targetId = sampleId || "jelly-match-demo"
+    setOpeningSampleId(targetId)
+    setOpenError("")
+    try {
+      const opened = await desktop.openSampleProject({ sampleId: targetId, reset })
+      setSummary(opened)
+      await Promise.all([refreshRecent(), refreshSamples()])
+    } catch (error) {
+      setOpenError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setOpeningSampleId("")
+    }
+  }
+
   const pickAndOpen = async () => {
     if (!desktop) return
     const picked = await desktop.pickProjectDirectory()
@@ -508,6 +537,7 @@ export function DesktopStudio() {
             setAiStreaming(false)
             setSummary(null)
             void refreshRecent()
+            void refreshSamples()
           }}
           onCreateProject={() => setCreateOpen(true)}
           onOpenMcp={() => setMcpOpen(true)}
@@ -519,10 +549,13 @@ export function DesktopStudio() {
           windowState={windowState}
           updateState={updateState}
           recentProjects={recentProjects}
+          sampleProjects={sampleProjects}
           openingPath={openingPath}
+          openingSampleId={openingSampleId}
           openError={openError}
           onCreateProject={() => setCreateOpen(true)}
           onPickProject={() => void pickAndOpen()}
+          onOpenSample={(sampleId, reset) => void openSampleProject(sampleId, reset)}
           onOpenPath={(target) => void openProjectPath(target)}
           onRemoveRecent={async (target) => {
             setRecentProjects(await desktop.removeRecentProject(target))
@@ -555,10 +588,13 @@ function DesktopLauncher({
   windowState,
   updateState,
   recentProjects,
+  sampleProjects,
   openingPath,
+  openingSampleId,
   openError,
   onCreateProject,
   onPickProject,
+  onOpenSample,
   onOpenPath,
   onRemoveRecent,
   onOpenMcp,
@@ -568,10 +604,13 @@ function DesktopLauncher({
   windowState: DesktopWindowState
   updateState: DesktopUpdateStateSnapshot | null
   recentProjects: RecentDesktopProject[]
+  sampleProjects: DesktopSampleProjectInfo[]
   openingPath: string
+  openingSampleId: string
   openError: string
   onCreateProject: () => void
   onPickProject: () => void
+  onOpenSample: (sampleId?: string, reset?: boolean) => void
   onOpenPath: (path: string) => void
   onRemoveRecent: (path: string) => Promise<void>
   onOpenMcp: () => void
@@ -581,9 +620,12 @@ function DesktopLauncher({
   const [dragging, setDragging] = useState(false)
   const [missingPaths, setMissingPaths] = useState<Set<string>>(() => new Set())
   const [launcherNotice, setLauncherNotice] = useState("")
+  const [resetSampleConfirm, setResetSampleConfirm] = useState<DesktopSampleProjectInfo | null>(null)
   const [themePref, setThemePref] = useState<ThemePreference>(loadThemePreference)
   const revealLabel = desktop?.platform === "darwin" ? "在 Finder 中显示" : "在资源管理器中显示"
   const pathSep = desktop?.platform === "win32" ? "\\" : "/"
+  const primarySample = sampleProjects.find((item) => item.available) ?? null
+  const isOpeningAny = Boolean(openingPath || openingSampleId)
 
   useEffect(() => {
     const syncTheme = () => setThemePref(loadThemePreference())
@@ -701,17 +743,119 @@ function DesktopLauncher({
             从零新建一个空白 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 工程直接用 AI 搭界面，或选择/拖入已有工程文件夹与 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 文件，即可预览、体检、生图与导出 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fui</code>。
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Button type="button" size="lg" onClick={onCreateProject} disabled={Boolean(openingPath)}>
+            <Button type="button" size="lg" onClick={onCreateProject} disabled={isOpeningAny}>
               <FolderPlus className="size-4" />
               新建空白工程
             </Button>
-            <Button type="button" size="lg" variant="outline" onClick={onPickProject} disabled={Boolean(openingPath)}>
+            <Button type="button" size="lg" variant="outline" onClick={onPickProject} disabled={isOpeningAny}>
               <FolderOpen className="size-4" />
               {openingPath ? "正在打开工程…" : "打开 FairyGUI 工程文件夹"}
             </Button>
+            {primarySample ? (
+              <Button
+                type="button"
+                size="lg"
+                variant="secondary"
+                onClick={() => onOpenSample(primarySample.id, false)}
+                disabled={isOpeningAny}
+              >
+                <Sparkles className="size-4 text-cyan-400" />
+                {openingSampleId === primarySample.id ? "正在准备示例工程…" : "体验官方示例工程"}
+              </Button>
+            ) : null}
           </div>
           {openError ? <p role="alert" className="mt-4 text-sm text-destructive">{openError}</p> : null}
         </section>
+
+        {primarySample ? (
+          <section aria-labelledby="launcher-sample-heading" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="launcher-sample-heading" className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                官方开源示例工程
+              </h2>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                onClick={() => void desktop?.openExternalUrl("https://maker.fairygui.dev/showcase/")}
+              >
+                查看官网 7 屏全貌与在线体验
+                <ExternalLink className="size-3" />
+              </button>
+            </div>
+            <article className="rounded-xl border border-cyan-500/30 bg-card/85 p-4 transition-colors hover:border-cyan-400/50">
+              <header className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Sparkles className="size-4 shrink-0 text-cyan-400" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold">{primarySample.name}</h3>
+                    <Badge variant="secondary" className="text-[10px]">{primarySample.designSize}</Badge>
+                    {primarySample.alreadyInitialized ? (
+                      <Badge variant="outline" className="border-emerald-500/40 text-[10px] text-emerald-400">
+                        已创建本地副本
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-xs font-medium text-foreground/85">{primarySample.tagline}</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isOpeningAny}
+                    onClick={() => onOpenSample(primarySample.id, false)}
+                  >
+                    <Play className="size-3.5" />
+                    {openingSampleId === primarySample.id
+                      ? "正在打开…"
+                      : primarySample.alreadyInitialized
+                        ? "继续打开示例"
+                        : "一键打开示例"}
+                  </Button>
+                  {primarySample.alreadyInitialized ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isOpeningAny}
+                      title="使用内置模板重新初始化一份干净的示例副本"
+                      onClick={() => setResetSampleConfirm(primarySample)}
+                    >
+                      <RotateCcw className="size-3.5" />
+                      重置副本
+                    </Button>
+                  ) : null}
+                </div>
+              </header>
+              <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+                {primarySample.description}
+              </p>
+              <footer className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {primarySample.highlights.map((tag) => (
+                    <Badge key={tag} variant="outline" className="text-[10px] font-normal">
+                      {tag}
+                    </Badge>
+                  ))}
+                </div>
+                {primarySample.alreadyInitialized && primarySample.installedPath && primarySample.psdRelativePath ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                    onClick={() => {
+                      const psdFullPath = `${primarySample.installedPath!.replace(/[\\/]+$/, "")}${pathSep}${primarySample.psdRelativePath!.replace(/\//g, pathSep)}`
+                      void desktop?.revealInFolder(psdFullPath).then((res) => {
+                        if (!res.ok) setLauncherNotice(res.error ?? "无法定位配套 PSD 设计稿")
+                      })
+                    }}
+                  >
+                    <Layers className="size-3" />
+                    定位配套 PSD 设计稿
+                  </button>
+                ) : null}
+              </footer>
+            </article>
+          </section>
+        ) : null}
 
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -806,6 +950,24 @@ function DesktopLauncher({
           )}
         </section>
       </main>
+      <ConfirmDialog
+        open={Boolean(resetSampleConfirm)}
+        title="重置官方示例工程副本"
+        description={
+          resetSampleConfirm
+            ? `将以内置干净模板覆盖 ${resetSampleConfirm.installedPath ?? resetSampleConfirm.folderName}，你此前在该示例副本中保存的改动将被重置。是否继续？`
+            : ""
+        }
+        confirmLabel="重置并打开"
+        confirmVariant="destructive"
+        cancelLabel="取消"
+        onConfirm={() => {
+          const target = resetSampleConfirm
+          setResetSampleConfirm(null)
+          if (target) onOpenSample(target.id, true)
+        }}
+        onCancel={() => setResetSampleConfirm(null)}
+      />
     </div>
   )
 }

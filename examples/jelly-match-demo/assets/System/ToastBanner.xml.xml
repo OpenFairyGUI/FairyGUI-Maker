@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="640,84" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false">
+  <displayList>
+    <component id="bg" name="bg" src="cmnp0008" pkg="s4vx0zb0" xy="0,0" size="640,84" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <loader id="icon" name="icon" url="ui://s4vx0zb04sxwl5pb" align="center" vAlign="middle" fill="scale" xy="28,18" size="48,48" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <text id="message" name="message" text="设置已保存并同步到云端！" fontSize="28" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#8a1c0e" strokeSize="3" xy="88,18" size="520,48" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <transition name="show">
+    <item time="0" type="Alpha" target="bg" duration="6" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="0" type="Alpha" target="message" duration="6" tween="true" startValue="0.00" endValue="1.00"/>
+  </transition>
+</component>

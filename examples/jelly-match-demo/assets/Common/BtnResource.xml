@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="234,86" pivot="0.5,0.5" idnum="4" extention="Button">
+  <controller name="button" pages="0,up,1,down" selected="0"/>
+  <displayList>
+    <image id="track" name="track" src="cw3u7eph" xy="20,8" size="208,72" touchable="false">
+      <relation target="" sidePair="width-width,middle-middle"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0mp9no49q" align="center" vAlign="middle" fill="scale" xy="2,8" size="70,70" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="2,680" font="ui://s4vx0zb00f76yhya" fontSize="21" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="0" bold="true" strokeColor="#0d316c" strokeSize="2" shadowColor="#092d68" shadowOffset="0,2" xy="78,12" size="92,62" touchable="false">
+      <relation target="" sidePair="width-width,middle-middle"/>
+    </text>
+    <image id="add" name="add" src="r9a9j9d9" xy="170,11" size="62,64" touchable="false">
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </image>
+  </displayList>
+  <Button sound="ui://s4vx0zb0zsinh0sk" downEffect="scale" downEffectValue="0.96"/>
+</component>

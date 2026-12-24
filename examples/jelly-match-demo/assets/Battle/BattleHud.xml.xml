@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080" bgColor="#333333" designImageAlpha="100" idnum="41" opaque="false">
+  <controller name="hudState" pages="0,playing,1,paused,2,victory" selected="0"/>
+  <displayList>
+    <graph id="boardHint" name="boardHint" type="rect" lineSize="4" lineColor="#669ce8ff" fillColor="#2609345c" corner="34,34,34,34" xy="540,168" size="840,706" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </graph>
+    <text id="boardWatermark" name="boardWatermark" text="三消棋盘渲染区（8 × 8 实时安全区）" fontSize="30" color="#cceeff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#0a3357" strokeSize="2" xy="620,496" size="680,52" alpha="0.65" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="topBarBg" name="topBarBg" src="cmnp0009" pkg="s4vx0zb0" xy="450,18" size="1020,124" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </component>
+    <text id="movesLabel" name="movesLabel" text="剩余步数" fontSize="22" color="#d6f5ff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#093a6b" strokeSize="2" xy="486,30" size="148,32" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <text id="movesCount" name="movesCount" text="24" font="ui://s4vx0zb00f76yhya" fontSize="52" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="486,58" size="148,68" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <list id="goalList" name="goalList" layout="row" lineGap="12" colGap="12" autoItemSize="false" selectionMode="none" defaultItem="ui://batl0001batc0001" overflow="hidden" scroll="horizontal" scrollItemToViewOnClick="false" xy="668,36" size="432,88">
+      <item title="12" icon="ui://s4vx0zb0v5b8zu9k" url="ui://batl0001batc0001" name="g1"/>
+      <item title="6" icon="ui://s4vx0zb0d94vr1wu" url="ui://batl0001batc0001" name="g2"/>
+      <item title="0" icon="ui://s4vx0zb0prre4ywe" url="ui://batl0001batc0011" name="g3"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </list>
+    <text id="scoreLabel" name="scoreLabel" text="关卡得分" fontSize="20" color="#d6f5ff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#093a6b" strokeSize="2" xy="1126,28" size="144,32" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <text id="scoreValue" name="scoreValue" text="18,450" font="ui://s4vx0zb00f76yhya" fontSize="32" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1254,24" size="184,46" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <component id="starBar" name="starBar" src="cmnc0003" pkg="s4vx0zb0" xy="1126,78" size="310,36">
+      <relation target="" sidePair="center-center,top-top"/>
+      <ProgressBar value="78" max="100"/>
+    </component>
+    <component id="levelPill" name="levelPill" src="cmnp0008" pkg="s4vx0zb0" xy="36,34" size="224,74" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </component>
+    <text id="levelTxt" name="levelTxt" text="第 28 关" fontSize="30" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#8a1c0e" strokeSize="3" xy="50,44" size="196,48" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="btnPause" name="btnPause" src="jlyb0003" pkg="s4vx0zb0" xy="1784,28" size="100,106">
+      <relation target="" sidePair="right-right,top-top"/>
+      <Button icon="ui://s4vx0zb0omhfvdag"/>
+    </component>
+    <component id="dockBg" name="dockBg" src="cmnp0010" pkg="s4vx0zb0" xy="540,896" size="840,164" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <component id="boost1" name="boost1" src="batc0002" xy="604,898" size="156,156">
+      <property target="cntText" propertyId="0" value="3"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+      <Button title="玩具锤" icon="ui://s4vx0zb0wq3vx49d"/>
+    </component>
+    <component id="boost2" name="boost2" src="batc0002" xy="786,898" size="156,156">
+      <property target="cntText" propertyId="0" value="2"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+      <Button title="旋风重排" icon="ui://s4vx0zb0m5p0ktye"/>
+    </component>
+    <component id="boost3" name="boost3" src="batc0002" xy="968,898" size="156,156">
+      <property target="cntText" propertyId="0" value="1"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+      <Button title="彩虹彩球" icon="ui://s4vx0zb08smjbktl"/>
+    </component>
+    <component id="boost4" name="boost4" src="batc0002" xy="1150,898" size="156,156">
+      <property target="cntText" propertyId="0" value="2"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+      <Button title="加五步" icon="ui://s4vx0zb0wutus83y"/>
+    </component>
+    <graph id="overlayDimmer" name="overlayDimmer" type="rect" lineSize="0" fillColor="#b3071e38" xy="0,0" size="1920,1080">
+      <gearDisplay controller="hudState" pages="1,2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="pauseFrame" name="pauseFrame" src="cmnc0001" pkg="s4vx0zb0" xy="630,250" size="660,560">
+      <gearDisplay controller="hudState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="游戏暂停"/>
+    </component>
+    <component id="btnResume" name="btnResume" src="cmnb0001" pkg="s4vx0zb0" xy="780,400" size="360,86">
+      <gearDisplay controller="hudState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="继续消除"/>
+    </component>
+    <component id="btnRestart" name="btnRestart" src="cmnb0003" pkg="s4vx0zb0" xy="780,512" size="360,86">
+      <gearDisplay controller="hudState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="重新挑战"/>
+    </component>
+    <component id="btnBackLobby" name="btnBackLobby" src="cmnb0002" pkg="s4vx0zb0" xy="780,624" size="360,86">
+      <gearDisplay controller="hudState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="返回大厅"/>
+    </component>
+    <component id="victoryFrame" name="victoryFrame" src="cmnc0001" pkg="s4vx0zb0" xy="560,180" size="800,700">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="三星过关！"/>
+    </component>
+    <loader id="vicSparkle" name="vicSparkle" url="ui://s4vx0zb0zbe2stdn" align="center" vAlign="middle" fill="scale" xy="820,266" size="280,280" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <loader id="star1" name="star1" url="ui://s4vx0zb0d94vr1wu" align="center" vAlign="middle" fill="scale" xy="730,326" size="126,126" pivot="0.5,0.5" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <loader id="star2" name="star2" url="ui://s4vx0zb0d94vr1wu" align="center" vAlign="middle" fill="scale" xy="882,286" size="156,156" pivot="0.5,0.5" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <loader id="star3" name="star3" url="ui://s4vx0zb0d94vr1wu" align="center" vAlign="middle" fill="scale" xy="1064,326" size="126,126" pivot="0.5,0.5" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="vicScoreLbl" name="vicScoreLbl" text="最终得分" fontSize="26" color="#5e2806" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="760,472" size="400,38" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="vicScoreNum" name="vicScoreNum" text="24,680" font="ui://s4vx0zb00f76yhya" fontSize="60" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="700,514" size="520,86" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="vicRewardTxt" name="vicRewardTxt" text="过关奖励：金币 +800 · 海星 +3" fontSize="26" color="#155580" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="660,616" size="600,42" touchable="false">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="btnNextLevel" name="btnNextLevel" src="cmnb0001" pkg="s4vx0zb0" xy="770,716" size="380,92">
+      <gearDisplay controller="hudState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="下一关（第 29 关）" sound="ui://s4vx0zb0d10hpz0w"/>
+    </component>
+  </displayList>
+  <transition name="victoryPop">
+    <item time="0" type="Sound" value="ui://s4vx0zb0d10hpz0w,1"/>
+    <item time="0" type="Scale" target="star1" duration="8" tween="true" ease="Back.Out" startValue="0.3,0.3" endValue="1,1"/>
+    <item time="4" type="Scale" target="star2" duration="9" tween="true" ease="Back.Out" startValue="0.3,0.3" endValue="1,1"/>
+    <item time="8" type="Scale" target="star3" duration="8" tween="true" ease="Back.Out" startValue="0.3,0.3" endValue="1,1"/>
+  </transition>
+</component>

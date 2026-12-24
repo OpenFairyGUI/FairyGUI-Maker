@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080">
+  <controller name="langBranch" pages="0,default,1,en" selected="0" homePageType="branch"/>
+  <controller name="eventState" pages="0,normal,1,summerEvent,2,mascotShow" selected="0"/>
+  <displayList>
+    <loader id="island" name="island" url="ui://xt0h6rmch3dpcwcv" align="center" vAlign="middle" fill="scaleNoBorder" xy="0,0" size="1920,1080" locked="true" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </loader>
+    <image id="jellyLogo" name="jellyLogo" src="m32t4kgd" pkg="xt0h6rmc" xy="546,38" size="828,276" pivot="0.5,0.5" touchable="false">
+      <gearDisplay controller="langBranch" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </image>
+    <image id="jellyLogoEn" name="jellyLogoEn" src="jo0gwltg" pkg="xt0h6rmc" xy="560,38" size="800,276" pivot="0.5,0.5" touchable="false">
+      <gearDisplay controller="langBranch" pages="1"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </image>
+    <component id="energy" name="energy" src="jlyb0002" pkg="s4vx0zb0" xy="42,40" size="238,86">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Button title="5/5" icon="ui://s4vx0zb0lj6dx42q"/>
+    </component>
+    <component id="gold" name="gold" src="jlyb0002" pkg="s4vx0zb0" xy="300,40" size="286,86">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Button title="2,680" icon="ui://s4vx0zb0mp9no49q"/>
+    </component>
+    <component id="mail" name="mail" src="jlyb0003" pkg="s4vx0zb0" xy="1649,34" size="100,106">
+      <relation target="" sidePair="right-right,top-top"/>
+      <Button icon="ui://s4vx0zb0ob93p6b8"/>
+    </component>
+    <component id="settings" name="settings" src="jlyb0003" pkg="s4vx0zb0" xy="1771,34" size="100,106">
+      <relation target="" sidePair="right-right,top-top"/>
+      <Button icon="ui://s4vx0zb0ho9lxmoc"/>
+    </component>
+    <component id="dailyGift" name="dailyGift" src="jlyb0001" pkg="s4vx0zb0" xy="63,288" size="186,204">
+      <relation target="" sidePair="left-left,middle-middle"/>
+      <Button title="签到" icon="ui://xt0h6rmcnp2r07xi"/>
+    </component>
+    <component id="tasks" name="tasks" src="jlyb0001" pkg="s4vx0zb0" xy="63,566" size="186,204">
+      <relation target="" sidePair="left-left,middle-middle"/>
+      <Button title="任务" icon="ui://s4vx0zb07t4w3bes"/>
+    </component>
+    <component id="ranking" name="ranking" src="jlyb0001" pkg="s4vx0zb0" xy="1671,288" size="186,204">
+      <relation target="" sidePair="right-right,middle-middle"/>
+      <Button title="排行" icon="ui://s4vx0zb0as1y4nmw"/>
+    </component>
+    <component id="shop" name="shop" src="jlyb0001" pkg="s4vx0zb0" xy="1671,566" size="186,204">
+      <relation target="" sidePair="right-right,middle-middle"/>
+      <Button title="商店" icon="ui://xt0h6rmc00q3m63c"/>
+    </component>
+    <loader id="dailyNotice" name="dailyNotice" url="ui://s4vx0zb0uq6gh6h2" align="center" vAlign="middle" fill="scale" xy="203,295" size="40,42" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <component id="play" name="play" src="jlyb0004" pkg="s4vx0zb0" xy="680,816" size="560,213" pivot="0.5,0.5">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+      <Button title="开始游戏"/>
+    </component>
+    <component id="eventPillBg" name="eventPillBg" src="cmnp0008" pkg="s4vx0zb0" xy="690,320" size="540,78" touchable="false">
+      <gearDisplay controller="eventState" pages="1"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </component>
+    <text id="eventTitle" name="eventTitle" text="夏日海岛狂欢" fontSize="30" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#8a1c0e" strokeSize="3" xy="722,332" size="272,48" touchable="false">
+      <gearDisplay controller="eventState" pages="1"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <text id="eventTimer" name="eventTimer" text="02:14:35" font="ui://s4vx0zb00f76yhya" fontSize="28" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="992,332" size="210,48" touchable="false">
+      <gearDisplay controller="eventState" pages="1"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <loader id="eventSparkle" name="eventSparkle" url="ui://s4vx0zb0zbe2stdn" align="center" vAlign="middle" fill="scale" xy="1142,280" size="136,136" touchable="false">
+      <gearDisplay controller="eventState" pages="1"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </loader>
+    <component id="mascotCompanion" name="mascotCompanion" src="cmnc0010" pkg="s4vx0zb0" xy="1320,760" size="240,260">
+      <gearDisplay controller="eventState" pages="2"/>
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </component>
+  </displayList>
+  <transition name="enter">
+    <item time="0" type="Scale" target="jellyLogo" duration="10" tween="true" ease="Back.Out" startValue="0.82,0.82" endValue="1,1"/>
+    <item time="0" type="Alpha" target="jellyLogo" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="0" type="Scale" target="jellyLogoEn" duration="10" tween="true" ease="Back.Out" startValue="0.82,0.82" endValue="1,1"/>
+    <item time="0" type="Alpha" target="jellyLogoEn" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="4" type="Scale" target="play" duration="10" tween="true" ease="Back.Out" startValue="0.75,0.75" endValue="1,1"/>
+    <item time="4" type="Alpha" target="play" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="2" type="Alpha" target="dailyGift" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="4" type="Alpha" target="tasks" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="2" type="Alpha" target="ranking" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+    <item time="4" type="Alpha" target="shop" duration="8" tween="true" startValue="0.00" endValue="1.00"/>
+  </transition>
+  <transition name="ctaPulse" autoPlayRepeat="-1">
+    <item time="0" type="Scale" target="play" duration="14" tween="true" ease="Sine.InOut" startValue="1,1" endValue="1.04,1.04"/>
+    <item time="14" type="Scale" target="play" duration="14" tween="true" ease="Sine.InOut" startValue="1.04,1.04" endValue="1,1"/>
+  </transition>
+</component>

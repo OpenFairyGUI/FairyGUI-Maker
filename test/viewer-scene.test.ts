@@ -252,7 +252,7 @@ function node(value: Record<string, unknown>) {
   } as unknown as UamDisplayNode
 }
 
-function asset(kind: "image" | "font", id: string, sourceBytes: Uint8Array | null, metadata: Record<string, unknown> = {}) {
+function asset(kind: "image" | "font", id: string, sourceBytes: Uint8Array | null, fontOverrides: Record<string, unknown> = {}) {
   return {
     kind,
     id,
@@ -263,7 +263,22 @@ function asset(kind: "image" | "font", id: string, sourceBytes: Uint8Array | nul
     branch: "",
     branchItemIds: [],
     sourceBytes,
-    metadata,
-    ...(kind === "image" ? { dimensions: { width: 10, height: 10 }, image: { scaleOption: 0 } } : {}),
+    ...(kind === "image"
+      ? { dimensions: { width: 10, height: 10 }, image: { scaleOption: 0 } }
+      : {
+        font: {
+          textureId: "",
+          renderMode: "",
+          samplePointSize: 0,
+          ttf: false,
+          tint: true,
+          autoScale: false,
+          hasChannel: false,
+          fontSize: 16,
+          xAdvance: 0,
+          lineHeight: 16,
+          ...fontOverrides,
+        },
+      }),
   }
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="220,68" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="bgIdle" name="bgIdle" src="ybvja6pd" xy="0,0" size="220,68" touchable="false">
+      <gearDisplay controller="button" pages="0,2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgActive" name="bgActive" src="el77r4ei" xy="0,0" size="220,68" touchable="false">
+      <gearDisplay controller="button" pages="1,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="title" name="title" text="页签" fontSize="28" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#0e4873" strokeSize="3" xy="18,8" size="184,50" touchable="false">
+      <gearColor controller="button" pages="1,3" values="#6e2a00,#fff4b8|#6e2a00,#fff4b8" default="#ffffff,#0e4873" duration="0.25"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <Button mode="Radio" sound="ui://s4vx0zb0rycmagcp" downEffect="scale" downEffectValue="0.96"/>
+</component>

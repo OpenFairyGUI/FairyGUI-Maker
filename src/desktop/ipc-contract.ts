@@ -39,7 +39,9 @@ import type { TurnCheckpointMeta } from "../server/desktop-checkpoints"
 import type {
   CreateDesktopProjectInput,
   DesktopProjectSummary,
+  DesktopSampleProjectInfo,
   InspectedDisplayNode,
+  OpenDesktopSampleProjectInput,
   PatchDisplayNodeInput,
   PatchDisplayNodeResult,
   RecentDesktopProject,
@@ -344,6 +346,8 @@ export type MakerDesktopApi = {
   onMenuAction(listener: (action: DesktopMenuAction) => void): () => void
   listRecentProjects(): Promise<RecentDesktopProject[]>
   removeRecentProject(projectPath: string): Promise<RecentDesktopProject[]>
+  listSampleProjects(): Promise<DesktopSampleProjectInfo[]>
+  openSampleProject(input?: OpenDesktopSampleProjectInput): Promise<DesktopProjectSummary>
   createProject(input: CreateDesktopProjectInput): Promise<DesktopProjectSummary>
   openProject(projectPath: string): Promise<DesktopProjectSummary>
   getProjectSummary(projectId: string): Promise<DesktopProjectSummary | null>

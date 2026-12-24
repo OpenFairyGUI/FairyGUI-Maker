@@ -1,0 +1,40 @@
+jelly_mascot.png
+size: 256, 256
+format: RGBA8888
+filter: Linear, Linear
+repeat: none
+body
+  rotate: false
+  xy: 4, 4
+  size: 140, 140
+  orig: 140, 140
+  offset: 0, 0
+  index: -1
+eyes_open
+  rotate: false
+  xy: 152, 12
+  size: 92, 44
+  orig: 92, 44
+  offset: 0, 0
+  index: -1
+eyes_happy
+  rotate: false
+  xy: 152, 68
+  size: 92, 44
+  orig: 92, 44
+  offset: 0, 0
+  index: -1
+crown
+  rotate: false
+  xy: 152, 124
+  size: 88, 64
+  orig: 88, 64
+  offset: 0, 0
+  index: -1
+hibiscus
+  rotate: false
+  xy: 16, 158
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1

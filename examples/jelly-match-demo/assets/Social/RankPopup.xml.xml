@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080" bgColor="#333333" designImageAlpha="100" idnum="24" showSound="ui://s4vx0zb0r23nn2yp" opaque="false">
+  <controller name="rankTab" pages="0,weekly,1,friends" selected="0"/>
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" fillColor="#a6071e38" xy="0,0" size="1920,1080">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="frame" name="frame" src="cmnc0001" pkg="s4vx0zb0" xy="380,92" size="1160,896">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="海岛排行榜"/>
+    </component>
+    <component id="tabWeekly" name="tabWeekly" src="cmnb0004" pkg="s4vx0zb0" xy="448,204" size="236,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="周赛总榜" controller="rankTab" page="0" checked="true"/>
+    </component>
+    <component id="tabFriends" name="tabFriends" src="cmnb0004" pkg="s4vx0zb0" xy="700,204" size="236,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="好友排行" controller="rankTab" page="1"/>
+    </component>
+    <text id="seasonHint" name="seasonHint" text="本赛季结算剩余 3 天 12 小时" fontSize="22" color="#155580" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1080,216" size="392,40" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <list id="weeklyList" name="weeklyList" lineGap="12" colGap="12" autoItemSize="false" selectionMode="none" defaultItem="ui://socl0001socc0001" overflow="scroll" scrollItemToViewOnClick="false" xy="448,286" size="1024,468">
+      <item title="海风橘猫" icon="ui://s4vx0zb0v5b8zu9k" url="ui://socl0001socc0011" name="r1"/>
+      <item title="椰汁果冻王" icon="ui://s4vx0zb0as1y4nmw" url="ui://socl0001socc0012" name="r2"/>
+      <item title="浪花朵朵" icon="ui://s4vx0zb0d94vr1wu" url="ui://socl0001socc0013" name="r3"/>
+      <item title="阳光珊瑚礁" icon="ui://s4vx0zb0prre4ywe" url="ui://socl0001socc0001" name="r4"/>
+      <gearDisplay controller="rankTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+    <list id="friendList" name="friendList" lineGap="12" colGap="12" autoItemSize="false" selectionMode="none" defaultItem="ui://socl0001socc0001" overflow="scroll" scrollItemToViewOnClick="false" xy="448,286" size="1024,468">
+      <item title="小美 · 好友" icon="ui://s4vx0zb0d94vr1wu" url="ui://socl0001socc0011" name="f1"/>
+      <item title="果冻冒险家（我）" icon="ui://s4vx0zb0v5b8zu9k" url="ui://socl0001socc0012" name="f2"/>
+      <item title="阿杰 · 好友" icon="ui://s4vx0zb0wq3vx49d" url="ui://socl0001socc0013" name="f3"/>
+      <gearDisplay controller="rankTab" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+    <component id="myRankBg" name="myRankBg" src="cmnp0002" pkg="s4vx0zb0" xy="448,786" size="1024,112" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="myRankPos" name="myRankPos" text="18" font="ui://s4vx0zb00f76yhya" fontSize="40" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="468,814" size="92,58" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="myAvatar" name="myAvatar" url="ui://s4vx0zb0v5b8zu9k" align="center" vAlign="middle" fill="scale" xy="568,804" size="76,76" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="myName" name="myName" text="果冻冒险家（我）" fontSize="28" color="#5e2500" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="662,804" size="420,42" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="myStage" name="myStage" text="当前进度：第 28 关 · 再赢 120 星晋级黄金组" fontSize="20" color="#7a3500" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="662,848" size="520,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="myStarIc" name="myStarIc" url="ui://s4vx0zb0d94vr1wu" align="center" vAlign="middle" fill="scale" xy="1200,812" size="58,58" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="myScore" name="myScore" text="1,420" font="ui://s4vx0zb00f76yhya" fontSize="36" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1264,814" size="180,56" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+  </displayList>
+</component>

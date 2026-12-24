@@ -1,4 +1,6 @@
 import { timingSafeEqual } from "node:crypto"
+import { readdir } from "node:fs/promises"
+import { resolve } from "node:path"
 import type { MiddlewareHandler } from "hono"
 import { getCookie, setCookie } from "hono/cookie"
 
@@ -6,6 +8,67 @@ export const COOKIE_NAME = "fairygui_maker_token"
 export const OWNER_COOKIE_NAME = "fairygui_maker_owner"
 export const OWNER_COOKIE_PATH = "/api/save-approvals"
 export const MAX_OWNER_SESSIONS = 32
+
+const STATIC_PUBLIC_RUNTIME_ASSETS = [
+  "/viewer-runtime/laya.core.js",
+  "/viewer-runtime/laya.webgl_2D.js",
+  "/viewer-runtime/fairygui.js",
+] as const
+
+const SAFE_DYNAMIC_PUBLIC_ASSET_RE = /^\/assets\/[A-Za-z0-9._-]+$/
+
+export type PublicAssetMatcher = Set<string> | ((path: string) => boolean | Promise<boolean>)
+
+/**
+ * Tracks anonymous/CORS-readable build assets under `webDist/assets/` plus the fixed runtime scripts.
+ * Refreshes from disk (throttled) on cache miss for safe top-level `/assets/<file>` paths so rebuilding
+ * `dist/web/` while Maker Host is running does not leave new hashed bundles missing CORS headers.
+ */
+export async function createPublicAssetMatcher(
+  webDist: string,
+  options: { refreshIntervalMs?: number } = {},
+): Promise<(path: string) => Promise<boolean>> {
+  const assetsDir = resolve(webDist, "assets")
+  const refreshIntervalMs = Math.max(0, options.refreshIntervalMs ?? 250)
+  const scanAssets = async (): Promise<Set<string>> => {
+    const entries = await readdir(assetsDir, { withFileTypes: true })
+    return new Set([
+      ...entries.filter((entry) => entry.isFile()).map(({ name }) => `/assets/${name}`),
+      ...STATIC_PUBLIC_RUNTIME_ASSETS,
+    ])
+  }
+  let knownAssets = await scanAssets()
+  let lastMissRefreshAt = 0
+  let inflightRefresh: Promise<void> | null = null
+
+  const refreshIfDue = async () => {
+    const now = Date.now()
+    if (now - lastMissRefreshAt < refreshIntervalMs) return
+    if (!inflightRefresh) {
+      inflightRefresh = scanAssets()
+        .then((next) => {
+          knownAssets = next
+          lastMissRefreshAt = Date.now()
+        })
+        .catch(() => {
+          lastMissRefreshAt = Date.now()
+        })
+        .finally(() => {
+          inflightRefresh = null
+        })
+    }
+    await inflightRefresh
+  }
+
+  return async (reqPath: string) => {
+    if (knownAssets.has(reqPath)) return true
+    if (!SAFE_DYNAMIC_PUBLIC_ASSET_RE.test(reqPath) || reqPath === "/assets/." || reqPath === "/assets/..") {
+      return false
+    }
+    await refreshIfDue()
+    return knownAssets.has(reqPath)
+  }
+}
 
 export function tokensMatch(actual: string | undefined | null, expected: string) {
   if (typeof actual !== "string") return false
@@ -17,7 +80,7 @@ export function tokensMatch(actual: string | undefined | null, expected: string)
 // Host binding, Origin and token checks for every request. Hosts and Origins are only known after listen, so they are read per request.
 export function hostGuard({ token, publicAssets, isClosing, allowedHosts, allowedOrigins }: {
   token: string
-  publicAssets: Set<string>
+  publicAssets: PublicAssetMatcher
   isClosing(): boolean
   allowedHosts(): Set<string>
   allowedOrigins(): Set<string>
@@ -34,7 +97,10 @@ export function hostGuard({ token, publicAssets, isClosing, allowedHosts, allowe
       return c.json({ error: "Invalid Host header" }, 403)
     }
     const runtimePage = /^\/(viewer|player)-runtime\.html$/.test(c.req.path)
-    if ((c.req.method === "GET" || c.req.method === "HEAD") && (publicAssets.has(c.req.path) || runtimePage)) {
+    const isPublicAsset = (c.req.method === "GET" || c.req.method === "HEAD") && (
+      runtimePage || (typeof publicAssets === "function" ? await publicAssets(c.req.path) : publicAssets.has(c.req.path))
+    )
+    if (isPublicAsset) {
       if (runtimePage) {
         const assetOrigin = new URL(c.req.url).origin
         c.header("Content-Security-Policy", `default-src 'none'; sandbox allow-scripts; script-src ${assetOrigin}/assets/ ${assetOrigin}/viewer-runtime/; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; font-src blob: data:; connect-src blob:; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`)

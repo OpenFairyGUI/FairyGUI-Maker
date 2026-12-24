@@ -76,6 +76,8 @@ export type StartMakerHostOptions = {
   webDist?: string
   desktopMode?: boolean
   builtinPluginsDir?: string
+  sampleProjectsDir?: string
+  sampleWorkspaceDir?: string
   resolveDesignPluginSecrets?: DesignPluginSecretResolver
   createAgentModel?: (config: AgentModelConfig) => LanguageModel
   imageGenConfig?: ImageGenRuntimeConfig | null

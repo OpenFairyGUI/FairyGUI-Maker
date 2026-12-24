@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="214,214" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false" extention="Label">
+  <controller name="dayState" pages="0,locked,1,claimable,2,claimed,3,makeup" selected="1" homePageType="specific" homePage="1"/>
+  <displayList>
+    <component id="bgNormal" name="bgNormal" src="cmnp0001" pkg="s4vx0zb0" xy="0,0" size="214,214" touchable="false">
+      <gearDisplay controller="dayState" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="bgHighlight" name="bgHighlight" src="cmnp0002" pkg="s4vx0zb0" xy="0,0" size="214,214" touchable="false">
+      <gearDisplay controller="dayState" pages="1,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="bgClaimed" name="bgClaimed" src="cmnp0003" pkg="s4vx0zb0" xy="0,0" size="214,214" touchable="false">
+      <gearDisplay controller="dayState" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <loader id="sparkle" name="sparkle" url="ui://s4vx0zb0zbe2stdn" align="center" vAlign="middle" fill="scale" xy="27,24" size="160,160" touchable="false">
+      <gearDisplay controller="dayState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="第 1 天" fontSize="24" color="#592808" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="16,12" size="182,34" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0mp9no49q" align="center" vAlign="middle" fill="scale" xy="61,50" size="92,92" touchable="false">
+      <gearLook controller="dayState" pages="2" values="0.65,0,1,0" default="1.00,0,0,0" duration="0.25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="amount" name="amount" text="x500" font="ui://s4vx0zb00f76yhya" fontSize="24" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="14,158" size="186,38" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <loader id="checkBadge" name="checkBadge" url="ui://s4vx0zb04sxwl5pb" align="center" vAlign="middle" fill="scale" xy="156,8" size="48,48" touchable="false">
+      <gearDisplay controller="dayState" pages="2"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </loader>
+    <loader id="lockBadge" name="lockBadge" url="ui://s4vx0zb0vo0abs0l" align="center" vAlign="middle" fill="scale" xy="160,10" size="40,40" touchable="false">
+      <gearDisplay controller="dayState" pages="0"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </loader>
+  </displayList>
+  <Label/>
+</component>

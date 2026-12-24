@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="420,56" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false" extention="Slider">
+  <displayList>
+    <image id="track" name="track" src="f7i4nk8q" xy="0,14" size="420,28" touchable="false">
+      <relation target="" sidePair="width-width,middle-middle"/>
+    </image>
+    <image id="bar" name="bar" src="4dogobo6" xy="0,14" size="420,28" touchable="false">
+      <relation target="" sidePair="width-width,middle-middle"/>
+    </image>
+    <component id="grip" name="grip" src="cmnc0005" xy="392,0" size="56,56">
+      <relation target="bar" sidePair="right-right"/>
+      <relation target="" sidePair="middle-middle"/>
+    </component>
+  </displayList>
+  <Slider/>
+</component>

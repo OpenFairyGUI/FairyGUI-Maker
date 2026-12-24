@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="56,56" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over" selected="0"/>
+  <displayList>
+    <image id="thumb" name="thumb" src="rm1zhcti" xy="0,0" size="56,56" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+  </displayList>
+  <Button downEffect="scale" downEffectValue="0.94"/>
+</component>

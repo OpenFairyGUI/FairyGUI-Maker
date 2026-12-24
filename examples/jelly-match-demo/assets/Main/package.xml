@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="xt0h6rmc">
+  <resources>
+    <component id="045rt18j" name="MainPanel.xml" path="" exported="true"/>
+    <image id="h3dpcwcv" name="island_splash.png" path="/ai_generated/" exported="true" width="864" height="486"/>
+    <image id="np2r07xi" name="ic_daily_gift.png" path="/ai_generated/" exported="true" width="256" height="256"/>
+    <image id="m32t4kgd" name="jelly_logo.png" path="/ai_generated/" exported="true" width="1260" height="420"/>
+    <image id="00q3m63c" name="ic_beach_store.png" path="/ai_generated/" exported="true" width="256" height="256"/>
+    <image id="jo0gwltg" name="jelly_logo_en.png" path="/ai_generated/" exported="true" width="960" height="360"/>
+  </resources>
+  <publish name="Main">
+  </publish>
+</packageDescription>

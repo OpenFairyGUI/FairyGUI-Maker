@@ -1,0 +1,28 @@
+{
+	"scaleMode": "scaleWithScreenSize",
+	"screenMathMode": "matchWidthOrHeight",
+	"designResolutionX": 1920,
+	"designResolutionY": 1080,
+	"devices": [
+		{
+			"name": "1080p HD",
+			"width": 1920,
+			"height": 1080
+		},
+		{
+			"name": "Ultrawide 21:9",
+			"width": 2340,
+			"height": 1080
+		},
+		{
+			"name": "720p HD",
+			"width": 1280,
+			"height": 720
+		},
+		{
+			"name": "iPad 4:3",
+			"width": 1024,
+			"height": 768
+		}
+	]
+}

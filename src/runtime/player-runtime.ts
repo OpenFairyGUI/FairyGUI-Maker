@@ -7,6 +7,7 @@ import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
+import { parseStringsXmlToRecord } from "./strings-xml"
 import {
   type ViewerCommand,
   type ViewerControlKind,
@@ -314,7 +315,7 @@ function applyPlayerLocalizationAndBranch() {
   }
   fgui.UIPackage.branch = runtime.branch || ""
   if (runtime.stringsXml.trim()) {
-    fgui.TranslationHelper.loadFromXML(runtime.stringsXml)
+    fgui.TranslationHelper.strings = parseStringsXmlToRecord(runtime.stringsXml)
   } else {
     fgui.TranslationHelper.strings = null
   }

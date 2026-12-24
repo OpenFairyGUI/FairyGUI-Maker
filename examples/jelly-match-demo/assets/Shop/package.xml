@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="shop0001">
+  <resources>
+    <image id="j0u2aeyt" name="shop_banner_summer.png" path="/ai_generated/" exported="true" width="960" height="300"/>
+    <component id="shpc0001" name="ShopCard.xml.xml" path="/" exported="true"/>
+    <component id="shpc0011" name="ShopCardHot6.xml.xml" path="/" exported="true"/>
+    <component id="shpc0012" name="ShopCardHot68.xml.xml" path="/" exported="true"/>
+    <component id="shpc0013" name="ShopCardEnergy.xml.xml" path="/" exported="true"/>
+    <component id="shpc0002" name="ShopPopup.xml.xml" path="/" exported="true"/>
+  </resources>
+  <publish name="Shop" packageCount="2" maxAtlasIndex="0">
+  </publish>
+</packageDescription>

@@ -97,6 +97,30 @@ async function resolveWebDist(): Promise<string> {
   throw new Error(`Unable to locate dist/web/index.html. Checked: ${candidates.join(", ")}`)
 }
 
+async function resolveSampleProjectsDir(): Promise<string | undefined> {
+  const candidates = [
+    path.resolve(process.resourcesPath, "examples"),
+    path.resolve(app.getAppPath(), "examples"),
+    path.resolve(currentDir, "../examples"),
+  ]
+  for (const candidate of candidates) {
+    if (await access(path.join(candidate, "jelly-match-demo", "JellyMatchDemo.fairy")).then(() => true, () => false)) {
+      return candidate
+    }
+  }
+  return undefined
+}
+
+function resolveSampleWorkspaceDir(): string {
+  try {
+    const documents = app.getPath("documents")
+    if (documents) return path.join(documents, "FairyGUI Maker Examples")
+  } catch {
+    // Fall back to a sibling directory beside maker-data under userData.
+  }
+  return path.join(app.getPath("userData"), "sample-projects")
+}
+
 function resolvePreloadPath(): string {
   return path.resolve(currentDir, "preload.cjs")
 }
@@ -682,6 +706,8 @@ function registerIpc(
 
   ipcMain.handle("maker:list-recent-projects", () => host.desktop.listRecentProjects())
   ipcMain.handle("maker:remove-recent-project", (_event, projectPath: string) => host.desktop.removeRecentProject(projectPath))
+  ipcMain.handle("maker:list-sample-projects", () => host.desktop.listSampleProjects())
+  ipcMain.handle("maker:open-sample-project", (_event, input) => host.desktop.openSampleProject(input))
   ipcMain.handle("maker:create-project", (_event, input) => host.desktop.createProject(input))
   ipcMain.handle("maker:open-project", (_event, projectPath: string) => host.desktop.openProject(projectPath))
   ipcMain.handle("maker:get-project-summary", (_event, projectId: string) => host.desktop.getProjectSummary(projectId))
@@ -1360,6 +1386,8 @@ async function bootstrap() {
 
   const dataDir = path.resolve(process.env.FAIRYGUI_MAKER_DATA_DIR ?? path.join(app.getPath("userData"), "maker-data"))
   const webDist = await resolveWebDist()
+  const sampleProjectsDir = await resolveSampleProjectsDir()
+  const sampleWorkspaceDir = resolveSampleWorkspaceDir()
   const secretStore = new DesktopSecretStore(dataDir, safeStorage)
   await secretStore.init()
 
@@ -1388,6 +1416,8 @@ async function bootstrap() {
     dataDir,
     webDist,
     desktopMode: true,
+    sampleProjectsDir,
+    sampleWorkspaceDir,
     checkLinkedMcpClient: async (clientId) => {
       if (!activeHost) return null
       const clients = await inspectMcpClients({ mcpEndpoint: `${activeHost.origin}/mcp`, token: activeHost.token })

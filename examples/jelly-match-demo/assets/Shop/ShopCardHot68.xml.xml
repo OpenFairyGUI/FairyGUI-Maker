@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="328,296" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false" extention="Label">
+  <controller name="featured" pages="0,normal,1,hot" selected="1" homePageType="specific" homePage="1"/>
+  <displayList>
+    <component id="bgNormal" name="bgNormal" src="cmnp0001" pkg="s4vx0zb0" xy="0,0" size="328,296" touchable="false">
+      <gearDisplay controller="featured" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="bgHot" name="bgHot" src="cmnp0002" pkg="s4vx0zb0" xy="0,0" size="328,296" touchable="false">
+      <gearDisplay controller="featured" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <text id="title" name="title" text="海岛宝石袋" fontSize="26" color="#5e2806" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="18,14" size="292,38" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <component id="tagRibbon" name="tagRibbon" src="cmnp0008" pkg="s4vx0zb0" xy="210,56" size="106,36" touchable="false">
+      <gearDisplay controller="featured" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </component>
+    <text id="tagText" name="tagText" text="-50%" font="ui://s4vx0zb00f76yhya" fontSize="22" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="214,58" size="98,32" touchable="false">
+      <gearDisplay controller="featured" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </text>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0prre4ywe" align="center" vAlign="middle" fill="scale" xy="106,56" size="116,116" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="itemDesc" name="itemDesc" text="宝石x1,280 + 彩球x5" fontSize="22" color="#155580" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="18,174" size="292,36" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="btnBuy" name="btnBuy" src="cmnb0003" pkg="s4vx0zb0" xy="44,218" size="240,66">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+      <Button title="超值 ¥68"/>
+    </component>
+  </displayList>
+  <Label/>
+</component>

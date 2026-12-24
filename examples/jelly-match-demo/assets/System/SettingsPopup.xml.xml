@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080" bgColor="#333333" designImageAlpha="100" idnum="32" showSound="ui://s4vx0zb0r23nn2yp" opaque="false">
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" fillColor="#a6071e38" xy="0,0" size="1920,1080">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="frame" name="frame" src="cmnc0001" pkg="s4vx0zb0" xy="470,120" size="980,830">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="游戏设置"/>
+    </component>
+    <component id="audioCard" name="audioCard" src="cmnc0011" controller="style,0" pkg="s4vx0zb0" xy="534,242" size="852,184" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="lblBgm" name="lblBgm" text="背景音乐" fontSize="28" color="#5e2b09" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="572,274" size="180,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="sliderBgm" name="sliderBgm" src="cmnc0006" pkg="s4vx0zb0" xy="786,268" size="540,56">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Slider value="80" max="100"/>
+    </component>
+    <text id="lblSfx" name="lblSfx" text="界面音效" fontSize="28" color="#5e2b09" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="572,348" size="180,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="sliderSfx" name="sliderSfx" src="cmnc0006" pkg="s4vx0zb0" xy="786,342" size="540,56">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Slider value="90" max="100"/>
+    </component>
+    <component id="toggleCard" name="toggleCard" src="cmnc0011" controller="style,0" pkg="s4vx0zb0" xy="534,444" size="852,110" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="lblVib" name="lblVib" text="震动反馈" fontSize="28" color="#5e2b09" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="572,478" size="168,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="toggleVib" name="toggleVib" src="cmnc0004" pkg="s4vx0zb0" xy="760,468" size="124,62">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button checked="true"/>
+    </component>
+    <text id="lblPush" name="lblPush" text="活动推送" fontSize="28" color="#5e2b09" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="986,478" size="168,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="togglePush" name="togglePush" src="cmnc0004" pkg="s4vx0zb0" xy="1178,468" size="124,62">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button/>
+    </component>
+    <component id="langCard" name="langCard" src="cmnc0011" controller="style,0" pkg="s4vx0zb0" xy="534,572" size="852,194" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="lblLang" name="lblLang" text="界面语言" fontSize="28" color="#5e2b09" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="572,604" size="180,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="codeBg" name="codeBg" src="cmnp0011" pkg="s4vx0zb0" xy="786,678" size="360,68" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="comboLang" name="comboLang" src="cmnc0009" pkg="s4vx0zb0" xy="786,592" size="360,68">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <ComboBox title="简体中文" visibleItemCount="6">
+        <item title="简体中文" value="zh-CN"/>
+        <item title="English" value="en-US"/>
+        <item title="日本語" value="ja-JP"/>
+      </ComboBox>
+    </component>
+    <text id="lblCode" name="lblCode" text="礼包兑换码" fontSize="28" color="#5e2b09" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="572,690" size="180,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="inputCode" name="inputCode" text="" fontSize="24" color="#1c4d73" vAlign="middle" autoSize="none" singleLine="true" leading="4" bold="true" input="true" prompt="请输入海岛兑换码..." maxLength="64" xy="806,688" size="320,48">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="btnRedeem" name="btnRedeem" src="cmnb0003" pkg="s4vx0zb0" xy="1166,676" size="184,72">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="兑换"/>
+    </component>
+    <component id="btnSupport" name="btnSupport" src="cmnb0002" pkg="s4vx0zb0" xy="616,788" size="280,80">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="联系客服"/>
+    </component>
+    <component id="btnBind" name="btnBind" src="cmnb0001" pkg="s4vx0zb0" xy="1024,788" size="280,80">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="绑定云端账号"/>
+    </component>
+    <text id="versionLabel" name="versionLabel" text="Jelly Island v0.2.0 · UID 1008642" fontSize="20" color="#7d5533" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" xy="560,886" size="800,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+  </displayList>
+</component>

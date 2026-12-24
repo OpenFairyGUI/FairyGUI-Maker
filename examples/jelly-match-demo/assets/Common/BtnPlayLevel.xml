@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="560,213" pivot="0.5,0.5" idnum="4" extention="Button">
+  <controller name="button" pages="0,up,1,down" selected="0"/>
+  <displayList>
+    <image id="surface" name="surface" src="cz6plig0" xy="0,37" size="560,176" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </image>
+    <movieclip id="sheenFx" name="sheenFx" src="n6egj46s" fileName="ai_generated/fx/fx_sheen.jta" xy="20,48" size="520,140" alpha="0.78" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </movieclip>
+    <image id="stageBadge" name="stageBadge" src="54vadlj4" xy="160,0" size="240,64" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </image>
+    <text id="level" name="level" text="第 28 关" fontSize="32" color="#ffffff" align="center" vAlign="middle" autoSize="none" singleLine="true" leading="0" letterSpacing="1" bold="true" strokeColor="#1a3599" strokeSize="2" shadowColor="#172980" shadowOffset="0,2" xy="183,3" size="194,58" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <text id="title" name="title" text="开始游戏" fontSize="70" color="#ffffff" align="center" vAlign="middle" autoSize="none" singleLine="true" leading="0" letterSpacing="5" bold="true" strokeColor="#117809" strokeSize="5" shadowColor="#036f18" shadowOffset="0,5" xy="46,71" size="468,106" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+  </displayList>
+  <Button sound="ui://s4vx0zb0zsinh0sk" downEffect="scale" downEffectValue="0.96"/>
+</component>
