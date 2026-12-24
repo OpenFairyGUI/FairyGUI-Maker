@@ -2,7 +2,7 @@
 
 > 面向 FairyGUI 的 AI 原生本地工作台与 Agent 工具集：提供零终端门槛桌面端、实时画布预览、设计稿 Hand-off、AI 素材生成、本地 MCP 与原生发布验收。
 
-[简体中文](./README.md) · [English](./README.en.md) · 官网规划：`https://maker.fairygui.dev`（筹建中） · [OpenFairyGUI 生态](https://fairygui.dev/)
+[简体中文](./README.md) · [English](./README.en.md) · [官网与在线示例](https://maker.fairygui.dev/) · [OpenFairyGUI 生态](https://fairygui.dev/)
 
 > [!WARNING]
 > **项目处于开发初期，暂不能用于实际项目开发或生产环境。** 当前仅供实验评估、原型验证与参与开发。功能完整性、兼容性和工作流仍在演进，接口与数据格式可能调整；请仅在测试工程或已备份的工程副本上试用。
@@ -39,7 +39,7 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 - **源码运行**：克隆仓库后执行 `pnpm install --frozen-lockfile && pnpm dev:desktop`（详见 [CONTRIBUTING](./CONTRIBUTING.md)）。
 
 启动后三步开跑：
-1. 在启动页选择本地 `.fairy` 工程目录（或直接新建空工程 / 拖入 `.fairy` 目录）。
+1. 在启动页一键点击 **「体验官方示例工程（《果冻消消乐》）」**（内置于 [`examples/jelly-match-demo/`](./examples/jelly-match-demo/)，含 7 屏 56 组件、三语 `i18n/`、`en` 分支、Spine 与配套签到 PSD），或选择/拖入本地 `.fairy` 工程目录 / 新建空白工程。
 2. 在「设置」配置云端 BYOK 模型（Anthropic / OpenAI / Gemini / DeepSeek / 通义千问 / OpenRouter / 自定义中转）或本地模型（Ollama / LM Studio / vLLM 等），API Key 经系统钥匙串/DPAPI（Electron `safeStorage`）加密保存；也可直接调用本机已安装的 Claude Code / Codex / Antigravity (`agy`) / OpenCode / Cursor Agent CLI。
 3. 使用三栏画布（组件/图层/体检 + 实时编辑预览/发布态/前后对比/多画板 + AI 对话与内联保存审批）完成修改，确认后「保存并发布验证」或一键导出 `.fui` 到游戏客户端目录。
 
@@ -117,7 +117,7 @@ claude mcp add --transport http --scope local fairygui-maker http://127.0.0.1:38
 | 项目 | 当前基线 |
 |---|---|
 | Node.js / pnpm | Node.js `>=22.18`（CI 覆盖 Node 22 / 24）；pnpm `10.14.0` |
-| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1` |
+| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
 | 桌面壳 | Electron 45（内置 Node 24 与 Chromium，打包排除 `playwright-core`） |
 | 渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（Viewer 协议 v7） |
 | 浏览器（Web Workbench 模式） | 稳定版 Chrome / Edge（目录绑定依赖 File System Access API） |

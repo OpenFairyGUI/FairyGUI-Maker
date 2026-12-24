@@ -41,6 +41,8 @@ const api: MakerDesktopApi = {
   },
   listRecentProjects: () => ipcRenderer.invoke("maker:list-recent-projects"),
   removeRecentProject: (projectPath) => ipcRenderer.invoke("maker:remove-recent-project", projectPath),
+  listSampleProjects: () => ipcRenderer.invoke("maker:list-sample-projects"),
+  openSampleProject: (input) => ipcRenderer.invoke("maker:open-sample-project", input),
   createProject: (input) => ipcRenderer.invoke("maker:create-project", input),
   openProject: (projectPath) => ipcRenderer.invoke("maker:open-project", projectPath),
   getProjectSummary: (projectId) => ipcRenderer.invoke("maker:get-project-summary", projectId),

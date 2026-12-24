@@ -4,7 +4,7 @@ import {
   createDefaultUamImageResourceProperties,
   generateId,
   probeRasterImage,
-  type UamGenericAssetResource,
+  type UamFontResource,
   type UamImageResource,
   type UamTransactionOperation,
 } from "@openfairygui/core"
@@ -408,6 +408,13 @@ export async function importBitmapFont(input: {
         selector: { packageId: input.packageId, resourceId: atlasResourceId },
         sourceBytes: Uint8Array.from(atlasBytes),
       })
+      if (existingAtlas.image?.disableTrim !== true) {
+        operations.push({
+          kind: "setImageResourceProps",
+          selector: { packageId: input.packageId, resourceId: atlasResourceId },
+          props: { disableTrim: true },
+        })
+      }
     } else {
       atlasResourceId = nextUniqueId(usedIds)
       const atlasRes: UamImageResource = {
@@ -422,7 +429,7 @@ export async function importBitmapFont(input: {
         fileName: atlasName,
         dimensions: { width: probed.width, height: probed.height },
         sourceBytes: Uint8Array.from(atlasBytes),
-        image: createDefaultUamImageResourceProperties(),
+        image: { ...createDefaultUamImageResourceProperties(), disableTrim: true },
       }
       operations.push({ kind: "addResource", selector: { packageId: input.packageId }, resource: atlasRes })
     }
@@ -505,7 +512,7 @@ export async function importBitmapFont(input: {
   let fontFileName = `${finalStem}.fnt`
   const policy: BitmapFontConflictPolicy = input.conflictPolicy ?? "replace"
   const existingFont = targetPkg.resources.find(
-    (res): res is UamGenericAssetResource =>
+    (res): res is Omit<UamFontResource, "sourceBytes"> =>
       res.kind === "font"
       && normalizeFolderPath(res.path, "/") === folderPath
       && (res.fileName ?? `${res.name}.fnt`).toLowerCase() === fontFileName.toLowerCase(),
@@ -534,7 +541,7 @@ export async function importBitmapFont(input: {
   } else {
     const takenSlots = new Set(
       targetPkg.resources
-        .filter((res): res is UamGenericAssetResource => res.kind === "font")
+        .filter((res): res is Omit<UamFontResource, "sourceBytes"> => res.kind === "font")
         .map((res) => `${normalizeFolderPath(res.path, "/")}::${(res.fileName ?? `${res.name}.fnt`).toLowerCase()}`),
     )
     if (takenSlots.has(`${folderPath}::${fontFileName.toLowerCase()}`)) {
@@ -550,7 +557,7 @@ export async function importBitmapFont(input: {
     }
     fontResourceId = nextUniqueId(usedIds)
     action = "added"
-    const fontRes: UamGenericAssetResource = {
+    const fontRes: UamFontResource = {
       kind: "font",
       id: fontResourceId,
       name: finalStem,
@@ -560,7 +567,7 @@ export async function importBitmapFont(input: {
       branch: "",
       branchItemIds: [],
       fileName: fontFileName,
-      metadata: {
+      font: {
         textureId: atlasResourceId ?? "",
         renderMode: "",
         samplePointSize: 0,
@@ -636,17 +643,50 @@ async function trimAndDecodeGlyph(
   targetHeight?: number,
 ): Promise<{ pngBytes: Uint8Array<ArrayBuffer>; width: number; height: number }> {
   let pipeline = sharp(rawBytes).ensureAlpha()
+  let w = 1
+  let h = 1
   if (trimTransparent) {
-    try {
-      const trimmed = await pipeline.trim({ threshold: 4 }).png().toBuffer()
-      pipeline = sharp(trimmed).ensureAlpha()
-    } catch {
-      // Keep untrimmed buffer (e.g. blank space glyph).
+    // Trim strictly by alpha channel (`alpha > 4`) rather than `sharp.trim()`, which uses pixel
+    // `(0, 0)` as the background color and slices opaque rows off tightly cropped glyphs.
+    const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true })
+    w = info.width
+    h = info.height
+    const channels = info.channels || 4
+    let minX = w
+    let minY = h
+    let maxX = -1
+    let maxY = -1
+    for (let y = 0; y < h; y += 1) {
+      const rowOffset = y * w * channels
+      for (let x = 0; x < w; x += 1) {
+        if ((data[rowOffset + x * channels + 3] ?? 0) > 4) {
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
     }
+    const rawPipeline = sharp(data, { raw: { width: info.width, height: info.height, channels } })
+    if (maxX >= minX && maxY >= minY) {
+      const trimmedW = maxX - minX + 1
+      const trimmedH = maxY - minY + 1
+      pipeline = rawPipeline.extract({
+        left: minX,
+        top: minY,
+        width: trimmedW,
+        height: trimmedH,
+      })
+      w = trimmedW
+      h = trimmedH
+    } else {
+      pipeline = rawPipeline
+    }
+  } else {
+    const meta = await pipeline.metadata()
+    w = meta.width ?? 1
+    h = meta.height ?? 1
   }
-  const meta = await pipeline.metadata()
-  let w = meta.width ?? 1
-  let h = meta.height ?? 1
   if (targetHeight && targetHeight > 0 && h > targetHeight) {
     pipeline = pipeline.resize({ height: targetHeight, fit: "inside", withoutEnlargement: true })
     const resized = await pipeline.png().toBuffer()
@@ -661,6 +701,10 @@ async function trimAndDecodeGlyph(
 
 /**
  * Packs prepared glyph PNGs into a single compact RGBA atlas PNG using simple shelf packing.
+ *
+ * Padding is applied strictly between adjacent glyphs/rows (zero outer transparent margin) so
+ * publishers with `trimImage: true` cannot trim outer edges and shift glyph coordinates relative
+ * to `mainSprite.rect` in standard FairyGUI runtimes (`UIPackage.loadFont`).
  */
 export async function packGlyphAtlas(glyphs: PreparedGlyphBitmap[], padding = GLYPH_PADDING): Promise<{
   atlasPng: Uint8Array<ArrayBuffer>
@@ -674,33 +718,33 @@ export async function packGlyphAtlas(glyphs: PreparedGlyphBitmap[], padding = GL
   const maxGlyphW = Math.max(...glyphs.map((g) => g.width))
   const targetRowWidth = Math.min(
     MAX_ATLAS_EDGE,
-    Math.max(maxGlyphW + padding * 2, Math.ceil(Math.sqrt(totalArea * 1.25))),
+    Math.max(maxGlyphW, Math.ceil(Math.sqrt(totalArea * 1.25))),
   )
 
   const sorted = [...glyphs].sort((a, b) => b.height - a.height || b.width - a.width)
-  let cursorX = padding
-  let cursorY = padding
+  let cursorX = 0
+  let cursorY = 0
   let rowHeight = 0
   let usedW = 0
   const placements: Array<PreparedGlyphBitmap & { x: number; y: number }> = []
 
   for (const glyph of sorted) {
-    if (cursorX + glyph.width + padding > targetRowWidth && cursorX > padding) {
-      cursorX = padding
+    if (cursorX > 0 && cursorX + glyph.width > targetRowWidth) {
+      cursorX = 0
       cursorY += rowHeight + padding
       rowHeight = 0
     }
-    if (cursorX + glyph.width + padding > MAX_ATLAS_EDGE || cursorY + glyph.height + padding > MAX_ATLAS_EDGE) {
+    if (cursorX + glyph.width > MAX_ATLAS_EDGE || cursorY + glyph.height > MAX_ATLAS_EDGE) {
       throw new Error(`位图字体图集尺寸超过 ${MAX_ATLAS_EDGE}×${MAX_ATLAS_EDGE} 上限，请缩小字形尺寸或减少字符数。`)
     }
     placements.push({ ...glyph, x: cursorX, y: cursorY })
-    usedW = Math.max(usedW, cursorX + glyph.width + padding)
+    usedW = Math.max(usedW, cursorX + glyph.width)
     rowHeight = Math.max(rowHeight, glyph.height)
     cursorX += glyph.width + padding
   }
 
-  const atlasWidth = Math.max(8, usedW)
-  const atlasHeight = Math.max(8, cursorY + rowHeight + padding)
+  const atlasWidth = Math.max(1, usedW)
+  const atlasHeight = Math.max(1, cursorY + rowHeight)
   const atlasPng = Uint8Array.from(
     await sharp({
       create: {
@@ -724,6 +768,30 @@ export async function packGlyphAtlas(glyphs: PreparedGlyphBitmap[], padding = GL
   // Restore deterministic codepoint order for `.fnt` output.
   placements.sort((a, b) => a.charId - b.charId)
   return { atlasPng, atlasWidth, atlasHeight, placements }
+}
+
+const DESCENDER_PUNCTUATION = new Set([",", "，", "、", "‚", "„"])
+const BOTTOM_ALIGNED_PUNCTUATION = new Set([".", "_", "。", "…", "．"])
+const TOP_ALIGNED_PUNCTUATION = new Set(["'", '"', "`", "°", "^", "‘", "’", "“", "”", "′", "″"])
+
+export function computeDefaultGlyphYOffset(
+  char: string,
+  glyphHeight: number,
+  lineHeight: number,
+  vAlign: "bottom" | "middle" | "top",
+): number {
+  if (vAlign === "bottom") return Math.max(0, lineHeight - glyphHeight)
+  if (vAlign === "top") return 0
+  if (DESCENDER_PUNCTUATION.has(char)) {
+    return Math.max(0, lineHeight - glyphHeight)
+  }
+  if (BOTTOM_ALIGNED_PUNCTUATION.has(char)) {
+    return Math.max(0, lineHeight - glyphHeight - Math.round(lineHeight * 0.04))
+  }
+  if (TOP_ALIGNED_PUNCTUATION.has(char)) {
+    return Math.max(0, Math.round(lineHeight * 0.08))
+  }
+  return Math.round((lineHeight - glyphHeight) / 2)
 }
 
 /**
@@ -792,6 +860,7 @@ export async function buildBitmapFont(input: {
           category: "icon",
           scale9: "none",
           trimTransparent: false,
+          loadSystemFonts: true,
         })
         if (!rasterized.ok) {
           return {
@@ -969,20 +1038,18 @@ export async function buildBitmapFont(input: {
     tint,
     autoScale,
     glyphs: packed.placements.map((item) => {
-      const defaultYOffset = vAlign === "bottom"
-        ? Math.max(0, lineHeight - item.height)
-        : vAlign === "top"
-          ? 0
-          : Math.round((lineHeight - item.height) / 2)
+      const xoffset = item.xoffset ?? 0
+      const defaultYOffset = computeDefaultGlyphYOffset(item.char, item.height, lineHeight, vAlign)
+      const defaultXAdvance = Math.max(1, xoffset + item.width + letterSpacing)
       return {
         charId: item.charId,
         x: item.x,
         y: item.y,
         width: item.width,
         height: item.height,
-        xoffset: item.xoffset ?? 0,
+        xoffset,
         yoffset: item.yoffset ?? defaultYOffset,
-        xadvance: item.xadvance ?? (item.width + letterSpacing),
+        xadvance: item.xadvance ?? defaultXAdvance,
       }
     }),
   })

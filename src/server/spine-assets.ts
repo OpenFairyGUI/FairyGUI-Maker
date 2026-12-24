@@ -6,6 +6,7 @@ import {
   probeRasterImage,
   type UamGenericAssetResource,
   type UamImageResource,
+  type UamSpineResource,
   type UamTransactionOperation,
 } from "@openfairygui/core"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
@@ -616,10 +617,10 @@ export async function importSpineBundle(input: {
   let finalName = safeStem
 
   const existingSpine = targetPkg.resources.find(
-    (res): res is UamGenericAssetResource =>
+    (res): res is Omit<UamSpineResource, "sourceBytes"> =>
       res.kind === "spine"
       && normalizeFolderPath(res.path, "/") === folderPath
-      && (res.file ?? res.fileName ?? res.name).toLowerCase() === finalFile.toLowerCase(),
+      && (res.file ?? res.name).toLowerCase() === finalFile.toLowerCase(),
   )
 
   let resourceId: string
@@ -635,11 +636,22 @@ export async function importSpineBundle(input: {
       selector: { packageId: input.packageId, resourceId },
       sourceBytes: Uint8Array.from(skeletonBytes),
     })
+    operations.push({
+      kind: "setSkeletonResourceProps",
+      selector: { packageId: input.packageId, resourceId },
+      props: {
+        dimensions: { width: finalWidth, height: finalHeight },
+        anchorX: finalAnchorX,
+        anchorY: finalAnchorY,
+        requireIds,
+        atlasNames: [atlasBaseName],
+      },
+    })
   } else {
     const takenSlots = new Set(
       targetPkg.resources
-        .filter((res): res is UamGenericAssetResource => res.kind === "spine")
-        .map((res) => `${normalizeFolderPath(res.path, "/")}::${(res.file ?? res.fileName ?? res.name).toLowerCase()}`),
+        .filter((res): res is Omit<UamSpineResource, "sourceBytes"> => res.kind === "spine")
+        .map((res) => `${normalizeFolderPath(res.path, "/")}::${(res.file ?? res.name).toLowerCase()}`),
     )
     if (takenSlots.has(`${folderPath}::${finalFile.toLowerCase()}`)) {
       for (let suffix = 2; suffix < 1000; suffix += 1) {
@@ -654,7 +666,7 @@ export async function importSpineBundle(input: {
     }
     resourceId = nextUniqueId(usedIds)
     action = "added"
-    const spineRes: UamGenericAssetResource = {
+    const spineRes: UamSpineResource = {
       kind: "spine",
       id: resourceId,
       name: finalName,
@@ -665,7 +677,7 @@ export async function importSpineBundle(input: {
       branchItemIds: [],
       file: finalFile,
       dimensions: { width: finalWidth, height: finalHeight },
-      metadata: {
+      skeleton: {
         requireIds,
         atlasNames: [atlasBaseName],
         anchorX: finalAnchorX,

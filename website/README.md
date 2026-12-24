@@ -25,6 +25,11 @@ pnpm preview  # 本地预览生产静态构建
 - `studio-image-gen.png`：设置 → AI 图像生成配置页
 - `studio-mcp.png`：外部 MCP 客户端与 Agent Skill 一键接入弹窗
 
+## 官方示例工程与原生 Player 实拍图
+
+- `website/src/assets/showcase/player_*.png`：由 `examples/jelly-match-demo/` 经原生 LayaAir `3.4.4` Player 采集的 9 张高清实拍图（大厅中/英 + `en` Branch、七日签到、任务成就、商店礼包、排行榜、系统设置、局内战斗 HUD 对局态/胜利态），在首页与 `/showcase/` 专题页展示。
+- `website/public/demos/jelly-match-demo.zip`：标准 POSIX 路径离线示例包（可直接下载并拖入 `https://editor.fairygui.dev/` 在线导入）。
+
 ## Cloudflare Pages 部署（`maker.fairygui.dev`）
 
 推荐与 `editor.fairygui.dev` 一致，托管于 Cloudflare Pages：

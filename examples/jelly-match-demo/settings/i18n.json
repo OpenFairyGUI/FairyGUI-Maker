@@ -1,0 +1,16 @@
+{
+	"langFiles": [
+		{
+			"name": "zh-CN",
+			"path": "i18n/zh-CN.xml"
+		},
+		{
+			"name": "en-US",
+			"path": "i18n/en-US.xml"
+		},
+		{
+			"name": "ja-JP",
+			"path": "i18n/ja-JP.xml"
+		}
+	]
+}

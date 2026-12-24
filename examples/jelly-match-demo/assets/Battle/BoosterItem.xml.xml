@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="156,156" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over" selected="0"/>
+  <controller name="usable" pages="0,ready,1,empty" selected="0"/>
+  <displayList>
+    <component id="slotBg" name="slotBg" src="cmnp0001" pkg="s4vx0zb0" xy="6,10" size="144,142" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0wq3vx49d" align="center" vAlign="middle" fill="scale" xy="34,22" size="88,88" touchable="false">
+      <gearLook controller="usable" pages="1" values="0.55,0,1,0" default="1.00,0,0,0" duration="0.25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="玩具锤" fontSize="20" color="#5e2806" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="14,112" size="128,32" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="cntPill" name="cntPill" src="cmnp0008" pkg="s4vx0zb0" xy="100,12" size="48,38" touchable="false">
+      <relation target="" sidePair="right-right,top-top"/>
+    </component>
+    <text id="cntText" name="cntText" text="3" font="ui://s4vx0zb00f76yhya" fontSize="22" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="102,14" size="44,34" touchable="false">
+      <gearText controller="usable" pages="1" values="+" duration="0.25"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </text>
+  </displayList>
+  <Button sound="ui://s4vx0zb0zsinh0sk" downEffect="scale" downEffectValue="0.93"/>
+</component>

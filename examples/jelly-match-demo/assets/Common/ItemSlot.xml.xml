@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="148,148" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false">
+  <controller name="rarity" pages="0,common,1,rare,2,epic" selected="0"/>
+  <controller name="state" pages="0,normal,1,claimable,2,claimed,3,locked" selected="0"/>
+  <displayList>
+    <image id="bgCommon" name="bgCommon" src="5z0fwkjp" xy="0,0" size="148,148" touchable="false">
+      <gearDisplay controller="rarity" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgRare" name="bgRare" src="1x5q7iwf" xy="0,0" size="148,148" touchable="false">
+      <gearDisplay controller="rarity" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgEpic" name="bgEpic" src="21wgb1jy" xy="0,0" size="148,148" touchable="false">
+      <gearDisplay controller="rarity" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <movieclip id="sparkleFx" name="sparkleFx" src="zbe2stdn" fileName="ai_generated/fx/fx_sparkle.jta" xy="-6,-6" size="160,160" touchable="false">
+      <gearDisplay controller="state" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </movieclip>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0mp9no49q" align="center" vAlign="middle" fill="scale" xy="24,18" size="100,100" touchable="false">
+      <gearLook controller="state" pages="2,3" values="0.65,0,1,0|0.55,0,1,0" default="1.00,0,0,0" duration="0.25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="count" name="count" text="x500" font="ui://s4vx0zb00f76yhya" fontSize="28" color="#ffffff" align="right" vAlign="bottom" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="10,102" size="126,38" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <image id="checkMark" name="checkMark" src="4sxwl5pb" xy="92,6" size="48,48" touchable="false">
+      <gearDisplay controller="state" pages="2"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+    <image id="lockMark" name="lockMark" src="vo0abs0l" xy="42,42" size="64,64" touchable="false">
+      <gearDisplay controller="state" pages="3"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </image>
+  </displayList>
+</component>

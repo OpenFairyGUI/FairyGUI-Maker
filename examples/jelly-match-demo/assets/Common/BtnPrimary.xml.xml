@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="260,84" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver,4,disabled" selected="0"/>
+  <displayList>
+    <image id="bg" name="bg" src="2ygwr9z8" xy="0,0" size="260,84" touchable="false">
+      <gearLook controller="button" pages="4" values="0.65,0,1,0" default="1,0,0,1" duration="0.25"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="title" name="title" text="确定" fontSize="32" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#0a4f07" strokeSize="4" shadowColor="#053304" shadowOffset="0,2" xy="24,10" size="212,62" touchable="false">
+      <gearLook controller="button" pages="4" values="0.78,0,1,0" default="1,0,0,1" duration="0.25"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <Button sound="ui://s4vx0zb0zsinh0sk" downEffect="scale" downEffectValue="0.95"/>
+</component>

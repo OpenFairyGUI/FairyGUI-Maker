@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080" bgColor="#333333" designImageAlpha="100" idnum="26" showSound="ui://s4vx0zb0r23nn2yp" opaque="false">
+  <controller name="shopTab" pages="0,bundles,1,boosters,2,coins" selected="0"/>
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" fillColor="#a6071e38" xy="0,0" size="1920,1080">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="frame" name="frame" src="cmnc0001" pkg="s4vx0zb0" xy="370,92" size="1180,896">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="海岛商店"/>
+    </component>
+    <component id="tabBundles" name="tabBundles" src="cmnb0004" pkg="s4vx0zb0" xy="438,204" size="174,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="超值礼包" controller="shopTab" page="0" checked="true"/>
+    </component>
+    <component id="tabBoosters" name="tabBoosters" src="cmnb0004" pkg="s4vx0zb0" xy="622,204" size="174,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="局内道具" controller="shopTab" page="1"/>
+    </component>
+    <component id="tabCoins" name="tabCoins" src="cmnb0004" pkg="s4vx0zb0" xy="806,204" size="174,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="金币宝石" controller="shopTab" page="2"/>
+    </component>
+    <component id="resGold" name="resGold" src="jlyb0002" pkg="s4vx0zb0" xy="1004,196" size="244,78">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="2,680" icon="ui://s4vx0zb0mp9no49q"/>
+    </component>
+    <component id="resGem" name="resGem" src="jlyb0002" pkg="s4vx0zb0" xy="1260,196" size="222,78">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="480" icon="ui://s4vx0zb0prre4ywe"/>
+    </component>
+    <image id="promoBanner" name="promoBanner" src="j0u2aeyt" xy="444,286" size="1032,276" touchable="false">
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </image>
+    <graph id="promoScrim" name="promoScrim" type="rect" lineSize="0" fillColor="#cc07264d" corner="22,22,22,22" xy="904,300" size="556,248" touchable="false">
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </graph>
+    <text id="promoTitle" name="promoTitle" text="夏日海岛限定大礼包" fontSize="36" color="#fff8a8" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#062040" strokeSize="4" xy="926,318" size="512,52" touchable="false">
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="promoSub" name="promoSub" text="含宝石 x1,280 · 彩虹炸弹 x5 · 限时 400% 超值" fontSize="22" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#051b38" strokeSize="3" xy="926,376" size="512,40" touchable="false">
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="promoTimer" name="promoTimer" text="11:58:42" font="ui://s4vx0zb00f76yhya" fontSize="32" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="926,454" size="230,56" touchable="false">
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="btnPromoBuy" name="btnPromoBuy" src="cmnb0003" pkg="s4vx0zb0" xy="1178,444" size="252,78">
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="限时 ¥68"/>
+    </component>
+    <list id="bundleList" name="bundleList" layout="flow_hz" lineGap="18" colGap="24" lineItemCount="3" selectionMode="none" defaultItem="ui://shop0001shpc0001" overflow="scroll" scrollItemToViewOnClick="false" xy="444,582" size="1032,340">
+      <item title="新手启航礼盒" icon="ui://s4vx0zb03691krtf" url="ui://shop0001shpc0011" name="b1"/>
+      <item title="海岛黄金宝藏" icon="ui://s4vx0zb01cm81y6v" url="ui://shop0001shpc0012" name="b2"/>
+      <item title="周末体力补给" icon="ui://s4vx0zb0lj6dx42q" url="ui://shop0001shpc0013" name="b3"/>
+      <gearDisplay controller="shopTab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+    <list id="boosterList" name="boosterList" layout="flow_hz" lineGap="22" colGap="24" lineItemCount="3" selectionMode="none" defaultItem="ui://shop0001shpc0001" overflow="scroll" scrollItemToViewOnClick="false" xy="444,292" size="1032,632">
+      <item title="糖果玩具锤 x5" icon="ui://s4vx0zb0wq3vx49d" url="ui://shop0001shpc0011" name="p1"/>
+      <item title="旋风重排卡 x5" icon="ui://s4vx0zb0m5p0ktye" url="ui://shop0001shpc0013" name="p2"/>
+      <item title="彩虹魔力球 x3" icon="ui://s4vx0zb08smjbktl" url="ui://shop0001shpc0012" name="p3"/>
+      <item title="幸运加五步 x3" icon="ui://s4vx0zb0wutus83y" url="ui://shop0001shpc0013" name="p4"/>
+      <item title="海岛星芒包 x2" icon="ui://s4vx0zb0d94vr1wu" url="ui://shop0001shpc0001" name="p5"/>
+      <item title="超级体力盒 x5" icon="ui://s4vx0zb0lj6dx42q" url="ui://shop0001shpc0011" name="p6"/>
+      <gearDisplay controller="shopTab" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+    <list id="coinList" name="coinList" layout="flow_hz" lineGap="22" colGap="24" lineItemCount="3" selectionMode="none" defaultItem="ui://shop0001shpc0001" overflow="scroll" scrollItemToViewOnClick="false" xy="444,292" size="1032,632">
+      <item title="海岛金币 5,000" icon="ui://s4vx0zb0mp9no49q" url="ui://shop0001shpc0013" name="c1"/>
+      <item title="璀璨宝石 1,680" icon="ui://s4vx0zb0prre4ywe" url="ui://shop0001shpc0001" name="c2"/>
+      <item title="岛主金库 1,280,000" icon="ui://s4vx0zb01cm81y6v" url="ui://shop0001shpc0012" name="c3"/>
+      <gearDisplay controller="shopTab" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+  </displayList>
+</component>

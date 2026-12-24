@@ -405,6 +405,7 @@ export async function rasterizeSvgAsset(input: {
   category: GeneratedAssetCategory
   scale9?: GeneratedAssetScale9Option
   trimTransparent?: boolean
+  loadSystemFonts?: boolean
 }): Promise<
   | {
     ok: true
@@ -442,7 +443,7 @@ export async function rasterizeSvgAsset(input: {
   try {
     const renderer = new Resvg(validated.svg, {
       fitTo: { mode: "width", value: input.width },
-      font: { loadSystemFonts: false },
+      font: { loadSystemFonts: input.loadSystemFonts ?? false },
     })
     rawPng = new Uint8Array(renderer.render().asPng())
   } catch (error) {

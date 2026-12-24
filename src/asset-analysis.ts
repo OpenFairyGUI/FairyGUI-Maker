@@ -307,7 +307,7 @@ function collectComponentReferences(
 function collectAssetReferences(packageId: string, resource: UamAssetResource, add: AddReference) {
   const path = `resource:${packageId}/${resource.id}`
   if (resource.kind === "font") {
-    const textureId = typeof resource.metadata?.textureId === "string" ? resource.metadata.textureId : ""
+    const textureId = resource.font?.textureId ?? ""
     if (textureId) add(packageId, textureId, `${path}/font-texture`)
     if (resource.sourceBytes?.byteLength) {
       const source = new TextDecoder().decode(resource.sourceBytes)
@@ -317,7 +317,7 @@ function collectAssetReferences(packageId: string, resource: UamAssetResource, a
     }
   }
   if (resource.kind === "spine" || resource.kind === "dragonBones") {
-    const requireIds = Array.isArray(resource.metadata?.requireIds) ? resource.metadata.requireIds : []
+    const requireIds = resource.skeleton?.requireIds ?? []
     for (const id of requireIds) if (typeof id === "string") add(packageId, id, `${path}/skeleton-dependency`)
   }
 }

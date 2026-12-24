@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="300,120" bgColor="#333333" designImageAlpha="100" idnum="21" opaque="false">
+  <controller name="style" pages="0,cream,1,highlight,2,locked,3,row,4,rowGold,5,rowSilver,6,rowBronze,7,ribbon,8,hudTop,9,hudDock,10,inputBg" selected="0"/>
+  <displayList>
+    <image id="s_cream" name="s_cream" src="k52wbvs4" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_highlight" name="s_highlight" src="k5q2bryy" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_locked" name="s_locked" src="nxjvavuj" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_row" name="s_row" src="41n3uj5q" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_rowGold" name="s_rowGold" src="tx0oh3fx" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="4"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_rowSilver" name="s_rowSilver" src="yo2i0g46" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="5"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_rowBronze" name="s_rowBronze" src="lauig71r" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="6"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_ribbon" name="s_ribbon" src="p9m8mja1" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="7"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_hudTop" name="s_hudTop" src="ll8e6tx5" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="8"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_hudDock" name="s_hudDock" src="esxcuajk" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="9"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="s_inputBg" name="s_inputBg" src="glo6anh0" xy="0,0" size="300,120" touchable="false">
+      <gearDisplay controller="style" pages="10"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+  </displayList>
+</component>

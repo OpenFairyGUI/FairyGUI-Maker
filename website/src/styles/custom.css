@@ -343,3 +343,226 @@
     transition: none;
   }
 }
+
+/* Official Demo Showcase (Modern Web Guidance: Grid + Subgrid + Container Queries) */
+.fgm-showcase {
+  margin-block: 1.5rem 2.75rem;
+  display: grid;
+  gap: 1.15rem;
+}
+
+.fgm-showcase-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--fgm-border);
+  background: var(--fgm-surface-1);
+}
+
+.fgm-badge-row--tight {
+  margin-top: 0;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+}
+
+.fgm-showcase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.fgm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.48rem 0.92rem;
+  border-radius: 0.55rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.fgm-btn:focus-visible {
+  outline: 2px solid var(--fgm-accent);
+  outline-offset: 2px;
+}
+
+.fgm-btn--primary {
+  background: var(--fgm-accent);
+  color: #06131f;
+}
+
+:root[data-theme='light'] .fgm-btn--primary {
+  color: #ffffff;
+}
+
+.fgm-btn--primary:hover {
+  filter: brightness(1.08);
+}
+
+.fgm-btn--secondary {
+  border-color: var(--fgm-border-strong);
+  background: var(--fgm-surface-2);
+  color: var(--fgm-text);
+}
+
+.fgm-btn--secondary:hover {
+  border-color: var(--fgm-accent);
+}
+
+.fgm-btn--ghost {
+  border-color: var(--fgm-border);
+  background: transparent;
+  color: var(--fgm-text);
+}
+
+.fgm-btn--ghost:hover {
+  background: var(--fgm-surface-2);
+}
+
+.fgm-tabs--showcase {
+  margin: 0;
+}
+
+.fgm-showcase-stage {
+  margin: 0;
+  border-radius: 0.9rem;
+  border: 1px solid var(--fgm-border);
+  background: var(--fgm-surface-1);
+  overflow: clip;
+}
+
+.fgm-showcase-stage-frame {
+  background: var(--fgm-surface-0);
+  border-bottom: 1px solid var(--fgm-border);
+}
+
+.fgm-showcase-stage-img {
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: var(--fgm-surface-0);
+}
+
+.fgm-showcase-stage-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 0.95rem 1.2rem;
+}
+
+.fgm-showcase-stage-copy {
+  flex: 1 1 320px;
+  min-inline-size: 0;
+}
+
+.fgm-showcase-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.25rem;
+}
+
+.fgm-showcase-stage-head code {
+  font-size: 0.76rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 0.35rem;
+  background: var(--fgm-surface-2);
+  color: var(--fgm-accent);
+}
+
+.fgm-showcase-stage-copy p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--fgm-text-muted);
+  line-height: 1.55;
+}
+
+.fgm-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-block-start: 0.5rem;
+}
+
+.fgm-demo-card {
+  container: demo-card / inline-size;
+  grid-row: span 4;
+  display: grid;
+  /* Same-cascade fallback before subgrid */
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: subgrid;
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--fgm-border);
+  background: var(--fgm-surface-1);
+}
+
+.fgm-demo-card-media {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.55rem;
+  border: 1px solid var(--fgm-border);
+  background: var(--fgm-surface-0);
+}
+
+.fgm-demo-card > header {
+  display: grid;
+  gap: 0.2rem;
+  min-inline-size: 0;
+}
+
+.fgm-demo-card > header h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.35;
+}
+
+.fgm-demo-card > header code {
+  justify-self: start;
+  font-size: 0.72rem;
+  color: var(--fgm-accent);
+}
+
+.fgm-demo-card > p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--fgm-text-muted);
+}
+
+.fgm-demo-card > footer {
+  display: flex;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+  gap: 0.35rem;
+  padding-block-start: 0.45rem;
+  border-top: 1px solid var(--fgm-border);
+}
+
+.fgm-showcase-tip {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--fgm-text-muted);
+  line-height: 1.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fgm-btn {
+    transition: none;
+  }
+}

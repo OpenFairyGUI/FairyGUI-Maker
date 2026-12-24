@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="100,106" pivot="0.5,0.5" idnum="2" extention="Button">
+  <controller name="button" pages="0,up,1,down" selected="0"/>
+  <displayList>
+    <image id="base" name="base" src="or0b4yk4" xy="0,0" size="100,106" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0ho9lxmoc" align="center" vAlign="middle" fill="scale" xy="18,16" size="64,64" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+  </displayList>
+  <Button sound="ui://s4vx0zb0zsinh0sk" downEffect="scale" downEffectValue="0.93"/>
+</component>

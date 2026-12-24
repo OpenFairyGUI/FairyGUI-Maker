@@ -36,7 +36,7 @@ CLI 或 Electron 主进程启动单个只绑定 `127.0.0.1` 的 Node 服务，�
 
 Host 校验 Host、Origin 和不少于 24 字符的 bearer token。CLI 完整模式下 Backend 只能访问启动目录及其子目录；桌面端支持用户通过系统原生目录选择器动态授权工程根目录（统一经过真实路径与 `dataDir` 隔离检查）；`view <project-path>` 模式只保存指定目录的不可变快照，完全不注册任何写工具。
 
-持久数据默认位于启动目录的 `.fairygui-maker`（桌面端默认为 Electron `userData/maker-data`），也可用 `--data-dir` 或 `FAIRYGUI_MAKER_DATA_DIR` 指定，相对路径以 Host 启动目录为基准。配置文件统一收拢在 `<dataDir>/config/`；工程会话锁默认沿用 `@openfairygui/backend` `0.13.1` 的操作系统级每用户本地锁目录（`lockStrategy: "user-local"`，支持 `OPENFAIRYGUI_LOCK_DIR` 覆盖），既不污染工程父目录，又与独立 `@openfairygui/mcp` / CLI 工具保持跨进程锁互通；另有私有暂存区 `design-handoffs/`、`generated-assets/`、`chat-sessions/`、`visual-baselines/` 与 `artifacts/`。默认 Node Backend 在打开工程和每次写回时，以真实路径排除 data dir、其后代以及包含它的祖先工程（Node 保存会替换整个工程目录）；符号链接/Junction 别名不能绕过，相似前缀的兄弟目录不受影响。被拒绝的打开返回 `project_open_failed`，底层策略错误为 `maker_private_path_forbidden`。通过 `StartMakerHostOptions.runtime` 注入的自定义 Runtime 需自行提供等价策略。
+持久数据默认位于启动目录的 `.fairygui-maker`（桌面端默认为 Electron `userData/maker-data`），也可用 `--data-dir` 或 `FAIRYGUI_MAKER_DATA_DIR` 指定，相对路径以 Host 启动目录为基准。配置文件统一收拢在 `<dataDir>/config/`；工程会话锁默认沿用 `@openfairygui/backend` `0.14.0` 的操作系统级每用户本地锁目录（`lockStrategy: "user-local"`，支持 `OPENFAIRYGUI_LOCK_DIR` 覆盖），既不污染工程父目录，又与独立 `@openfairygui/mcp` / CLI 工具保持跨进程锁互通；另有私有暂存区 `design-handoffs/`、`generated-assets/`、`chat-sessions/`、`visual-baselines/` 与 `artifacts/`。默认 Node Backend 在打开工程和每次写回时，以真实路径排除 data dir、其后代以及包含它的祖先工程（Node 保存会替换整个工程目录）；符号链接/Junction 别名不能绕过，相似前缀的兄弟目录不受影响。被拒绝的打开返回 `project_open_failed`，底层策略错误为 `maker_private_path_forbidden`。通过 `StartMakerHostOptions.runtime` 注入的自定义 Runtime 需自行提供等价策略。
 
 会话上限：
 

@@ -8,10 +8,14 @@ hero:
     - text: Download Desktop
       link: /en/download/
       icon: right-arrow
+    - text: 7-Screen Demo Project
+      link: /en/showcase/
+      icon: rocket
+      variant: secondary
     - text: Quick Start / MCP
       link: /en/guides/getting-started/
       icon: open-book
-      variant: secondary
+      variant: minimal
     - text: GitHub
       link: https://github.com/OpenFairyGUI/FairyGUI-Maker
       icon: external
@@ -19,6 +23,7 @@ hero:
 ---
 
 import StudioPreview from '../../../components/StudioPreview.astro';
+import DemoShowcase from '../../../components/DemoShowcase.astro';
 import WorkflowTabs from '../../../components/WorkflowTabs.astro';
 import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
 import shotMultiboard from '../../../assets/screenshots/studio-multiboard.png';
@@ -105,6 +110,12 @@ Both the built-in Desktop Studio Agent and external MCP clients share the exact 
     }
   ]}
 />
+
+## Official Open-Source Demo: Jelly Match UI
+
+100% bootstrapped and verified with FairyGUI Maker itself—7 complete game UI screens, shared `Common` kit, `zh-CN`/`en-US`/`ja-JP` localization + `en` UI Branch, Spine placeholder, BitmapFont, WAV SFX, and a matching `DailySignInPopup.psd`. Launch it in one click from Desktop Studio or import the ZIP directly into [FairyGUI Editor Online](https://editor.fairygui.dev/).
+
+<DemoShowcase lang="en" mode="compact" />
 
 ## Ecosystem Overview
 

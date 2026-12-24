@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1024,108" bgColor="#333333" designImageAlpha="100" idnum="21" opaque="false" extention="Label">
+  <controller name="taskState" pages="0,ongoing,1,claimable,2,claimed" selected="0"/>
+  <displayList>
+    <component id="rowBg" name="rowBg" src="cmnp0004" pkg="s4vx0zb0" xy="0,0" size="1024,108" touchable="false">
+      <gearDisplay controller="taskState" pages="0,2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="rowBgReady" name="rowBgReady" src="cmnp0005" pkg="s4vx0zb0" xy="0,0" size="1024,108" touchable="false">
+      <gearDisplay controller="taskState" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="slotBg" name="slotBg" src="cmnp0001" pkg="s4vx0zb0" xy="18,12" size="84,84" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </component>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0mp9no49q" align="center" vAlign="middle" fill="scale" xy="26,20" size="68,68" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="消除 120 个草莓果冻" fontSize="26" color="#4a2107" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="122,14" size="580,38" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <component id="prog" name="prog" src="cmnc0003" pkg="s4vx0zb0" xy="122,58" size="380,34">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+      <ProgressBar value="65" max="100"/>
+    </component>
+    <text id="activePts" name="activePts" text="+30 活跃" fontSize="22" color="#8f3f00" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="520,58" size="180,34" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <component id="btnGo" name="btnGo" src="cmnb0002" pkg="s4vx0zb0" xy="794,20" size="200,68">
+      <gearDisplay controller="taskState" pages="0"/>
+      <relation target="" sidePair="right-right,middle-middle"/>
+      <Button title="前往"/>
+    </component>
+    <component id="btnClaim" name="btnClaim" src="cmnb0001" pkg="s4vx0zb0" xy="794,20" size="200,68">
+      <gearDisplay controller="taskState" pages="1"/>
+      <relation target="" sidePair="right-right,middle-middle"/>
+      <Button title="领取" sound="ui://s4vx0zb0d10hpz0w"/>
+    </component>
+    <loader id="doneCheck" name="doneCheck" url="ui://s4vx0zb04sxwl5pb" align="center" vAlign="middle" fill="scale" xy="814,30" size="46,46" touchable="false">
+      <gearDisplay controller="taskState" pages="2"/>
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </loader>
+    <text id="doneLabel" name="doneLabel" text="已完成" fontSize="26" color="#1c7514" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="866,34" size="120,40" touchable="false">
+      <gearDisplay controller="taskState" pages="2"/>
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </text>
+  </displayList>
+  <Label/>
+</component>

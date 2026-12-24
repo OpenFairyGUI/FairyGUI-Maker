@@ -24,6 +24,9 @@ files:
   - node_modules/**
   - "!node_modules/playwright-core/**"
   - "!node_modules/.cache/**"
+extraResources:
+  - from: examples/jelly-match-demo
+    to: examples/jelly-match-demo
 win:
   icon: build/icon.ico
   target:

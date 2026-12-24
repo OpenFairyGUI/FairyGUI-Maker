@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080" bgColor="#333333" designImageAlpha="100" idnum="25" showSound="ui://s4vx0zb0r23nn2yp" opaque="false">
+  <controller name="tab" pages="0,daily,1,achievement" selected="0"/>
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" fillColor="#a6071e38" xy="0,0" size="1920,1080">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="frame" name="frame" src="cmnc0001" pkg="s4vx0zb0" xy="380,92" size="1160,896">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="任务与成就"/>
+    </component>
+    <component id="tabDaily" name="tabDaily" src="cmnb0004" pkg="s4vx0zb0" xy="448,204" size="236,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="每日任务" controller="tab" page="0" checked="true"/>
+    </component>
+    <component id="tabAch" name="tabAch" src="cmnb0004" pkg="s4vx0zb0" xy="700,204" size="236,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="成长成就" controller="tab" page="1"/>
+    </component>
+    <text id="refreshHint" name="refreshHint" text="每日 05:00 重置" fontSize="22" color="#1a567d" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1172,216" size="300,40" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="milestoneBg" name="milestoneBg" src="cmnp0001" pkg="s4vx0zb0" xy="448,282" size="1024,128" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="activeLabel" name="activeLabel" text="今日活跃度" fontSize="22" color="#592808" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="472,294" size="170,34" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="activeScore" name="activeScore" text="80" font="ui://s4vx0zb00f76yhya" fontSize="40" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="482,332" size="130,56" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="activeBar" name="activeBar" src="cmnc0003" pkg="s4vx0zb0" xy="646,326" size="540,44">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <ProgressBar value="80" max="100"/>
+    </component>
+    <loader id="chest1" name="chest1" url="ui://s4vx0zb03691krtf" align="center" vAlign="middle" fill="scale" xy="1214,294" size="68,68" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <loader id="chest2" name="chest2" url="ui://s4vx0zb0prre4ywe" align="center" vAlign="middle" fill="scale" xy="1296,294" size="68,68" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <loader id="chest3" name="chest3" url="ui://s4vx0zb01cm81y6v" align="center" vAlign="middle" fill="scale" xy="1378,290" size="76,76" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="chestLbl" name="chestLbl" text="30       60       100" fontSize="20" color="#6e3306" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1212,368" size="248,30" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <list id="taskList" name="taskList" lineGap="12" colGap="12" autoItemSize="false" selectionMode="none" defaultItem="ui://actv0001actc0003" overflow="scroll" scrollItemToViewOnClick="false" xy="448,428" size="1024,484">
+      <item title="每日登录海岛并领取签到好礼" icon="ui://s4vx0zb0mp9no49q" url="ui://actv0001actc0013" name="t1"/>
+      <item title="消除 120 个草莓果冻方块" icon="ui://s4vx0zb0v5b8zu9k" url="ui://actv0001actc0013" name="t2"/>
+      <item title="通关任意 3 个主线海岛关卡" icon="ui://s4vx0zb0d94vr1wu" url="ui://actv0001actc0003" name="t3"/>
+      <item title="在海岛商店浏览今日特惠礼包" icon="ui://s4vx0zb03691krtf" url="ui://actv0001actc0014" name="t4"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+    <list id="achList" name="achList" lineGap="14" colGap="12" autoItemSize="false" selectionMode="none" defaultItem="ui://actv0001actc0003" overflow="scroll" scrollItemToViewOnClick="false" xy="448,288" size="1024,620">
+      <item title="三星通关前 25 关（黄金星徽）" icon="ui://s4vx0zb0as1y4nmw" url="ui://actv0001actc0013" name="a1"/>
+      <item title="累计获得 50,000 枚海岛金币" icon="ui://s4vx0zb01cm81y6v" url="ui://actv0001actc0003" name="a2"/>
+      <item title="首次触发 5 连超级果冻大爆炸" icon="ui://s4vx0zb08smjbktl" url="ui://actv0001actc0014" name="a3"/>
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </list>
+  </displayList>
+</component>

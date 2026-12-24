@@ -1,0 +1,27 @@
+{
+	"path": "release/fui",
+	"branchPath": "release/fui_branches",
+	"fileExtension": "bytes",
+	"packageCount": 2,
+	"compressDesc": true,
+	"binaryFormat": true,
+	"atlasSetting": {
+		"maxSize": 2048,
+		"paging": true,
+		"sizeOption": "npot",
+		"forceSquare": false,
+		"allowRotation": false,
+		"trimImage": true,
+		"extractAlpha": false
+	},
+	"codeGeneration": {
+		"allowGenCode": false,
+		"codePath": "",
+		"classNamePrefix": "UI_",
+		"memberNamePrefix": "m_",
+		"packageName": "",
+		"ignoreNoname": true,
+		"getMemberByName": true,
+		"codeType": ""
+	}
+}

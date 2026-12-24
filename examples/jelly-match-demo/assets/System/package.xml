@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="syst0001">
+  <resources>
+    <component id="sysc0001" name="ToastBanner.xml.xml" path="/" exported="true"/>
+    <component id="sysc0002" name="SettingsPopup.xml.xml" path="/" exported="true"/>
+  </resources>
+  <publish name="System" packageCount="2" maxAtlasIndex="0">
+  </publish>
+</packageDescription>

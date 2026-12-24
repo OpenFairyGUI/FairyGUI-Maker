@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1920,1080" bgColor="#333333" designImageAlpha="100" idnum="31" showSound="ui://s4vx0zb0r23nn2yp" opaque="false">
+  <controller name="signState" pages="0,locked,1,claimable,2,claimed,3,makeup" selected="1" homePageType="specific" homePage="1">
+    <action type="change_page" fromPage="" toPage="0" objectId="day3" controller="dayState" targetPage="0"/>
+    <action type="change_page" fromPage="" toPage="1" objectId="day3" controller="dayState" targetPage="1"/>
+    <action type="change_page" fromPage="" toPage="2" objectId="day3" controller="dayState" targetPage="2"/>
+    <action type="change_page" fromPage="" toPage="3" objectId="day3" controller="dayState" targetPage="3"/>
+  </controller>
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" fillColor="#a6071e38" xy="0,0" size="1920,1080">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="frame" name="frame" src="cmnc0001" pkg="s4vx0zb0" xy="380,112" size="1160,846">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="七日海岛签到"/>
+    </component>
+    <image id="palmEmblem" name="palmEmblem" src="17xc1cmx" xy="326,98" size="158,158" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </image>
+    <text id="subtitle" name="subtitle" text="每日登录领好礼，第 7 天解锁海岛金色宝箱！" fontSize="24" color="#592a08" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="470,218" size="980,42" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="day1" name="day1" src="actc0011" xy="434,282" size="214,214">
+      <property target="amount" propertyId="0" value="x500"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="第 1 天" icon="ui://s4vx0zb0mp9no49q"/>
+    </component>
+    <component id="day2" name="day2" src="actc0011" xy="666,282" size="214,214">
+      <property target="amount" propertyId="0" value="x3"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="第 2 天" icon="ui://s4vx0zb0lj6dx42q"/>
+    </component>
+    <component id="day3" name="day3" src="actc0012" xy="898,282" size="214,214">
+      <property target="amount" propertyId="0" value="x30"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="第 3 天" icon="ui://s4vx0zb0prre4ywe"/>
+    </component>
+    <component id="day4" name="day4" src="actc0001" xy="434,514" size="214,214">
+      <property target="amount" propertyId="0" value="x2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="第 4 天" icon="ui://s4vx0zb0wq3vx49d"/>
+    </component>
+    <component id="day5" name="day5" src="actc0001" xy="666,514" size="214,214">
+      <property target="amount" propertyId="0" value="x1,200"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="第 5 天" icon="ui://s4vx0zb0mp9no49q"/>
+    </component>
+    <component id="day6" name="day6" src="actc0001" xy="898,514" size="214,214">
+      <property target="amount" propertyId="0" value="x1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="第 6 天" icon="ui://s4vx0zb08smjbktl"/>
+    </component>
+    <component id="day7Bg" name="day7Bg" src="cmnp0002" pkg="s4vx0zb0" xy="1136,282" size="350,446" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <image id="day7Banner" name="day7Banner" src="6tqenwry" xy="1156,298" size="310,62" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </image>
+    <text id="day7Tag" name="day7Tag" text="第 7 天 · 终极大奖" fontSize="25" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#8a1c0e" strokeSize="3" xy="1170,304" size="282,46" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="day7Sparkle" name="day7Sparkle" url="ui://s4vx0zb0zbe2stdn" align="center" vAlign="middle" fill="scale" xy="1196,372" size="230,230" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <loader id="day7Chest" name="day7Chest" url="ui://s4vx0zb01cm81y6v" align="center" vAlign="middle" fill="scale" xy="1209,386" size="204,204" pivot="0.5,0.5" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="day7Name" name="day7Name" text="海岛黄金宝箱" fontSize="30" color="#5e2200" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1160,604" size="302,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="day7Sub" name="day7Sub" text="金币x5,000 + 宝石x120" fontSize="22" color="#6e3306" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="1156,656" size="310,38" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="statusHint" name="statusHint" text="已累计签到 2/7 天 · 第 3 天宝石奖励可领取！" fontSize="24" color="#155580" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="470,748" size="980,40" touchable="false">
+      <gearText controller="signState" pages="0,1,2,3" values="活动未开启 · 明日 00:00 解锁第 3 天海岛奖励|已累计签到 2/7 天 · 第 3 天宝石奖励可领取！|今日已领取 · 明日登录继续领强力道具锤子|检测到漏签 1 天 · 消耗 20 宝石可立即补签" default="已累计签到 2/7 天 · 第 3 天宝石奖励可领取！" duration="0.25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="btnClaim" name="btnClaim" src="cmnb0001" pkg="s4vx0zb0" xy="780,804" size="360,86" pivot="0.5,0.5">
+      <gearDisplay controller="signState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="立即领取" sound="ui://s4vx0zb0d10hpz0w"/>
+    </component>
+    <component id="btnMakeup" name="btnMakeup" src="cmnb0003" pkg="s4vx0zb0" xy="760,804" size="400,86" pivot="0.5,0.5">
+      <gearDisplay controller="signState" pages="3"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="补签领取 (20宝石)" sound="ui://s4vx0zb0d10hpz0w"/>
+    </component>
+    <component id="btnDone" name="btnDone" src="cmnb0002" controller="button,4" pkg="s4vx0zb0" xy="780,804" size="360,86" touchable="false">
+      <gearDisplay controller="signState" pages="0,2"/>
+      <gearText controller="signState" pages="0,2" values="暂未解锁|今日已领取" default="今日已领取" duration="0.25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="今日已领取"/>
+    </component>
+  </displayList>
+  <transition name="rewardPop">
+    <item time="0" type="Sound" value="ui://s4vx0zb0d10hpz0w,1"/>
+    <item time="0" type="Scale" target="day7Chest" duration="8" tween="true" ease="Back.Out" startValue="1,1" endValue="1.14,1.14"/>
+    <item time="8" type="Scale" target="day7Chest" duration="8" tween="true" startValue="1.14,1.14" endValue="1,1"/>
+  </transition>
+</component>

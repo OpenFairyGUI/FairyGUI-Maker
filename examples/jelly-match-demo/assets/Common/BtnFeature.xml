@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="186,204" pivot="0.5,0.5" idnum="4" extention="Button">
+  <controller name="button" pages="0,up,1,down" selected="0"/>
+  <displayList>
+    <image id="bubble" name="bubble" src="wll2j53o" xy="6,6" size="174,178" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0as1y4nmw" align="center" vAlign="middle" fill="scale" xy="18,0" size="150,154" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <image id="caption" name="caption" src="d1esg7nl" xy="11,139" size="164,62" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </image>
+    <text id="title" name="title" text="排行" fontSize="34" color="#ffffff" align="center" vAlign="middle" autoSize="none" singleLine="true" leading="0" letterSpacing="2" bold="true" strokeColor="#103992" strokeSize="3" shadowColor="#0d3084" shadowOffset="0,2" xy="11,144" size="164,56" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+  </displayList>
+  <Button sound="ui://s4vx0zb0zsinh0sk" downEffect="scale" downEffectValue="0.93"/>
+</component>

@@ -10,8 +10,8 @@ FairyGUI Maker 同时覆盖 **桌面端可视化工作台（设计师 / 策划 /
 ## 路径一：使用桌面端 Studio
 
 <Steps>
-1. **打开本地 `.fairy` 工程**  
-   启动桌面端后，在启动页点击「打开 FairyGUI 工程文件夹」（或直接拖入工程目录），也可以通过「新建工程向导」创建测试工程。
+1. **一键体验官方示例或打开本地 `.fairy` 工程**  
+   启动桌面端后，可直接在启动页点击 **「体验官方示例工程（《果冻消消乐》）」** 一键复制并打开 7 屏完整示例（含三语、`en` 分支、Spine 与配套 PSD）；也可以选择/拖入已有 `.fairy` 工程目录，或使用「新建空白工程」向导从零开始。
 
 2. **配置模型或本机 CLI 引擎**  
    点击右上角「设置」：
@@ -47,8 +47,8 @@ npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data
 常用启动开关：
 
 ```powershell
-# 只读预览模式：仅暴露 14 个只读/预览/基线工具，不注册任何工程写工具
-npx @openfairygui/fairygui-maker@0.1.2 view E:\Projects\MyFairyGUI
+# 只读预览官方示例或任意本地工程（仅暴露 14 个只读/预览/基线工具，不注册任何工程写工具）
+npx @openfairygui/fairygui-maker@0.1.2 view ./examples/jelly-match-demo
 
 # 无人值守评估时，为指定工程预授权普通保存（force / targetPath 仍须单次审批）
 npx @openfairygui/fairygui-maker@0.1.2 --allow-save E:\Projects\MyFairyGUI

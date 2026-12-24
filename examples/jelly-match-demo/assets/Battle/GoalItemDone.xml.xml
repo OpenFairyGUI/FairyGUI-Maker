@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="132,86" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false" extention="Label">
+  <controller name="done" pages="0,pending,1,completed" selected="1" homePageType="specific" homePage="1"/>
+  <displayList>
+    <loader id="icon" name="icon" url="ui://s4vx0zb0prre4ywe" align="center" vAlign="middle" fill="scale" xy="6,9" size="68,68" touchable="false">
+      <relation target="" sidePair="left-left,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="0" font="ui://s4vx0zb00f76yhya" fontSize="32" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="78,20" size="54,48" touchable="false">
+      <gearDisplay controller="done" pages="0"/>
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </text>
+    <loader id="doneCheck" name="doneCheck" url="ui://s4vx0zb04sxwl5pb" align="center" vAlign="middle" fill="scale" xy="78,20" size="46,46" touchable="false">
+      <gearDisplay controller="done" pages="1"/>
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </loader>
+  </displayList>
+  <Label/>
+</component>

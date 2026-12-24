@@ -2,7 +2,7 @@
 
 > An AI-native local studio and Agent toolkit for FairyGUI: zero-CLI desktop app, live canvas preview, PSD/Figma Design Hand-off, AI UI asset generation, Streamable HTTP MCP, and native published-artifact verification.
 
-[简体中文](./README.md) · [English](./README.en.md) · Website: `https://maker.fairygui.dev` (planned) · [OpenFairyGUI Ecosystem](https://fairygui.dev/en/)
+[简体中文](./README.md) · [English](./README.en.md) · [Website & Live Demo](https://maker.fairygui.dev/en/) · [OpenFairyGUI Ecosystem](https://fairygui.dev/en/)
 
 > [!WARNING]
 > **Early-stage experimental software — not yet suitable for production or real-world project development.** Use only on test projects or backed-up copies. Workflows, schemas, and storage formats may change as the project matures.
@@ -37,7 +37,7 @@ The Electron desktop shell embeds Maker Host and a hidden Chromium renderer—no
 - **From source**: Run `pnpm install --frozen-lockfile && pnpm dev:desktop` (see [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
 Three steps after launch:
-1. Open a local `.fairy` project folder (or create a new project from the launcher).
+1. Click **"体验官方示例工程"** on the launcher to open a writable copy of the bundled 7-screen **Jelly Match UI** demo ([`examples/jelly-match-demo/`](./examples/jelly-match-demo/), 56 components, 3-locale i18n, `en` UI Branch, Spine, and layered `DailySignInPopup.psd`), or open/create any local `.fairy` project folder.
 2. Configure a cloud BYOK provider (Anthropic, OpenAI, Gemini, DeepSeek, Qwen, OpenRouter, custom gateway) or a local model server (Ollama, LM Studio, vLLM, llama.cpp) in Settings—keys are encrypted via Electron `safeStorage` (DPAPI / Keychain). You can also drive local CLI engines (Claude Code, Codex, Antigravity `agy`, OpenCode, Cursor Agent).
 3. Iterate in the three-pane Studio (components/layers/health + live Viewer/Player/Diff/Multi-Artboard canvas + AI chat & inline save approvals), then **Save & Publish Verify** or export `.fui` directly to your game client directory.
 
@@ -68,7 +68,7 @@ Full mode registers **23** Maker MCP tools alongside OpenFairyGUI Backend tools 
 | Component | Baseline |
 |---|---|
 | Node.js / pnpm | Node.js `>=22.18` (CI covers 22 & 24); pnpm `10.14.0` |
-| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1` |
+| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
 | Desktop Shell | Electron 45 (bundled Node 24 & Chromium; `playwright-core` excluded from desktop builds) |
 | Browser Runtime | Frozen LayaAir `3.4.4` + FairyGUI Web Runtime (Viewer protocol v7) |
 

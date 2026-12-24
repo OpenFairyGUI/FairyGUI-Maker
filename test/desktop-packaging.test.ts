@@ -97,6 +97,7 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   assert.match(builderYml, /icon:\s*build\/icon\.icns/)
   assert.match(builderYml, /entitlements:\s*build\/entitlements\.mac\.plist/)
   assert.match(builderYml, /filesystem:\s*APFS/)
+  assert.match(builderYml, /extraResources:[\s\S]*from:\s*examples\/jelly-match-demo[\s\S]*to:\s*examples\/jelly-match-demo/)
   assert.doesNotMatch(builderYml, /artifactName:\s*"[^"]*\$\{productName\}/, "artifactName must not embed spaces via ${productName}")
   assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-setup\.\$\{ext\}/)
   assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-portable\.\$\{ext\}/)

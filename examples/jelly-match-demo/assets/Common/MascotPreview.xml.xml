@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="240,260" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" opaque="false">
+  <controller name="mood" pages="0,idle,1,happy,2,summer" selected="0"/>
+  <displayList>
+    <loader3D id="spineMascot" name="spineMascot" url="ui://s4vx0zb0hyh5dnak" align="center" vAlign="middle" fill="scale" animation="idle" skin="default" loop="true" xy="30,20" size="180,196" touchable="false">
+      <gearAni controller="mood" pages="0,1,2" values="0,p,idle,default|0,p,happy,default|0,p,jump,summer" default="0,p,idle,default" duration="0.25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader3D>
+    <text id="caption" name="caption" text="果冻团长" fontSize="24" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#144b7d" strokeSize="3" xy="20,218" size="200,36" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+  </displayList>
+</component>

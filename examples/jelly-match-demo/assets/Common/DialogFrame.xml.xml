@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="1120,740" pivot="0.5,0.5" bgColor="#333333" designImageAlpha="100" idnum="20" showSound="ui://s4vx0zb0r23nn2yp" extention="Label">
+  <displayList>
+    <image id="frameBg" name="frameBg" src="mi5gztpp" xy="0,26" size="1120,714" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="ribbon" name="ribbon" src="p9m8mja1" xy="300,0" size="520,92" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </image>
+    <text id="title" name="title" text="活动弹窗" fontSize="40" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#8a1c0e" strokeSize="4" shadowColor="#5e0f07" shadowOffset="0,3" xy="332,12" size="456,62" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <component id="closeButton" name="closeButton" src="cmnb0005" xy="1030,12" size="76,76">
+      <relation target="" sidePair="right-right,top-top"/>
+    </component>
+  </displayList>
+  <Label/>
+</component>

@@ -244,7 +244,9 @@ export function DesktopResourcesPanel({
         if (res.kind === "component") continue
         const trimmedPath = (res.path || "/").replace(/^\/+|\/+$/g, "")
         const displayPath = trimmedPath ? `${trimmedPath}/${res.name}` : res.name
-        const fileName = res.fileName || ("file" in res && typeof res.file === "string" ? res.file : "") || res.name
+        const fileName = ("fileName" in res && res.fileName ? res.fileName : "")
+          || ("file" in res && typeof res.file === "string" ? res.file : "")
+          || res.name
         items.push({
           packageId: pkg.id,
           packageName: pkg.name,
@@ -446,7 +448,7 @@ export function DesktopResourcesPanel({
                 {!collapsed ? pkg.items.map((item) => {
                   const key = `${item.packageId}:${item.resource.id}`
                   const active = selectedKey === key
-                  const dims = item.resource.dimensions
+                  const dims = "dimensions" in item.resource ? item.resource.dimensions : undefined
                   const hasScale9 = item.resource.kind === "image" && item.resource.image.scaleOption === 1
                   return (
                     <ContextMenu key={key}>

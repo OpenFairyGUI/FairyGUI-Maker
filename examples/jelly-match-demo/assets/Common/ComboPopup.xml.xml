@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="328,200" bgColor="#333333" designImageAlpha="100" idnum="20">
+  <displayList>
+    <image id="bg" name="bg" src="glo6anh0" xy="0,0" size="328,200" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <list id="list" name="list" lineGap="2" colGap="12" autoItemSize="false" selectionMode="none" defaultItem="ui://s4vx0zb0cmnc0007" overflow="scroll" scrollItemToViewOnClick="false" xy="4,6" size="320,188">
+      <relation target="" sidePair="width-width,height-height"/>
+    </list>
+  </displayList>
+</component>
