@@ -279,6 +279,149 @@ test("UI Craft Linter catches pivot, Relations stretch trap, cycle, modal dimmer
   assert.equal(goodReport.suggestedFixPrompt, "")
 })
 
+test("UI Craft Linter flags atlas BitmapFonts missing disableTrim (project-wide and cross-package component-scoped)", () => {
+  const project = {
+    projectId: "font-trim-lint",
+    version: "5.0",
+    branches: [],
+    packages: [
+      {
+        id: "COMMON01",
+        name: "Common",
+        resources: [
+          {
+            kind: "image",
+            id: "ATL_BAD1",
+            name: "legacy_num_atlas.png",
+            path: "/fonts/",
+            exported: false,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            dimensions: { width: 256, height: 256 },
+            image: { smoothing: true, duplicatePadding: false, scaleOption: 0, scale9Grid: null, tileGridIndice: 0 },
+          },
+          {
+            kind: "font",
+            id: "FNT_BAD1",
+            name: "legacy_num",
+            path: "/fonts/",
+            exported: true,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            fileName: "legacy_num.fnt",
+            font: { textureId: "ATL_BAD1", ttf: true, tint: false, autoScale: true, hasChannel: false, fontSize: 48, xAdvance: 0, lineHeight: 56, renderMode: "", samplePointSize: 0 },
+          },
+          {
+            kind: "image",
+            id: "ATL_OK01",
+            name: "safe_num_atlas.png",
+            path: "/fonts/",
+            exported: false,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            dimensions: { width: 256, height: 256 },
+            image: { smoothing: true, duplicatePadding: false, disableTrim: true, scaleOption: 0, scale9Grid: null, tileGridIndice: 0 },
+          },
+          {
+            kind: "font",
+            id: "FNT_OK01",
+            name: "safe_num",
+            path: "/fonts/",
+            exported: true,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            fileName: "safe_num.fnt",
+            font: { textureId: "ATL_OK01", ttf: true, tint: false, autoScale: true, hasChannel: false, fontSize: 48, xAdvance: 0, lineHeight: 56, renderMode: "", samplePointSize: 0 },
+          },
+          {
+            kind: "font",
+            id: "FNT_LOOS",
+            name: "loose_num",
+            path: "/fonts/",
+            exported: true,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            fileName: "loose_num.fnt",
+            font: { textureId: "", ttf: false, tint: false, autoScale: true, hasChannel: false, fontSize: 48, xAdvance: 0, lineHeight: 56, renderMode: "", samplePointSize: 0 },
+          },
+        ],
+      },
+      {
+        id: "BATTLE01",
+        name: "Battle",
+        resources: [
+          {
+            kind: "component",
+            id: "HUD_BAD1",
+            name: "BattleHudLegacy",
+            path: "/",
+            exported: true,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            component: {
+              size: { width: 400, height: 120 },
+              customData: "",
+              properties: { extensionType: "", pivot: { x: 0, y: 0 }, pivotAsAnchor: false, opaque: false },
+              displayList: [
+                makeBaseNode({ kind: "text", id: "n1", name: "scoreA", font: "ui://COMMON01FNT_BAD1", text: "24,680", fontSize: 32, size: { width: 180, height: 48 }, singleLine: true, autoSize: 3 }),
+                makeBaseNode({ kind: "text", id: "n2", name: "scoreB", font: "ui://COMMON01FNT_BAD1", text: "18,450", fontSize: 32, size: { width: 180, height: 48 }, singleLine: true, autoSize: 3 }),
+              ],
+              controllers: [],
+              transitions: [],
+            },
+          },
+          {
+            kind: "component",
+            id: "HUD_OK01",
+            name: "BattleHudSafe",
+            path: "/",
+            exported: true,
+            favorite: false,
+            branch: "",
+            branchItemIds: [],
+            component: {
+              size: { width: 400, height: 120 },
+              customData: "",
+              properties: { extensionType: "", pivot: { x: 0, y: 0 }, pivotAsAnchor: false, opaque: false },
+              displayList: [
+                makeBaseNode({ kind: "text", id: "n1", name: "scoreSafe", font: "ui://COMMON01FNT_OK01", text: "24,680", fontSize: 32, size: { width: 180, height: 48 }, singleLine: true, autoSize: 3 }),
+                makeBaseNode({ kind: "text", id: "n2", name: "scoreLoose", font: "ui://COMMON01FNT_LOOS", text: "99", fontSize: 32, size: { width: 120, height: 48 }, singleLine: true, autoSize: 3 }),
+              ],
+              controllers: [],
+              transitions: [],
+            },
+          },
+        ],
+      },
+    ],
+  } as unknown as UamProject
+
+  // Full project scan reports the untrimmed atlas font exactly once (deduplicated) and ignores disableTrim=true & loose fonts.
+  const fullReport = lintUamProjectCraft(project)
+  const fontIssues = fullReport.issues.filter((i) => i.ruleId === "bitmap-font-atlas-trim-enabled")
+  assert.equal(fontIssues.length, 1)
+  assert.equal(fontIssues[0]?.packageName, "Common")
+  assert.equal(fontIssues[0]?.componentId, "FNT_BAD1")
+  assert.equal(fontIssues[0]?.nodeId, "ATL_BAD1")
+
+  // Cross-package component-scoped scan on BattleHudLegacy catches the untrimmed Common font once.
+  const scopedBad = lintUamProjectCraft(project, { packageId: "BATTLE01", componentId: "HUD_BAD1" })
+  const scopedFontIssues = scopedBad.issues.filter((i) => i.ruleId === "bitmap-font-atlas-trim-enabled")
+  assert.equal(scopedFontIssues.length, 1)
+  assert.equal(scopedFontIssues[0]?.componentId, "HUD_BAD1")
+
+  // Safe component referencing disableTrim=true font + loose font scores 100 with zero issues.
+  const scopedSafe = lintUamProjectCraft(project, { packageId: "BATTLE01", componentId: "HUD_OK01" })
+  assert.equal(scopedSafe.summary.totalIssues, 0)
+  assert.equal(scopedSafe.summary.score, 100)
+})
+
 test("Localization extracts FairyGUI strings.xml keys, round-trips XML & CSV, and persists per-project locales safely", async () => {
   const project = {
     projectId: "i18n-test",
