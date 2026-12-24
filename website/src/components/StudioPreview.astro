@@ -11,14 +11,14 @@ const { lang = 'zh' } = Astro.props;
 const isEn = lang === 'en';
 ---
 
-<figure class="fgm-hero-shot">
+<figure class="fgm-hero-shot not-content">
   <div class="fgm-hero-frame">
     <Image
       src={studioHeroDark}
       alt={
         isEn
-          ? 'FairyGUI Maker Desktop Studio in dark mode showing a live 1920×1080 Match-3 game lobby generated from one prompt alongside the component tree and Codex CLI chat'
-          : 'FairyGUI Maker 桌面端 Studio 深色模式实拍：一句话驱动 Codex CLI 生成的 1920×1080 三消游戏首页与 LayaAir 3.4.4 实时画布'
+          ? 'FairyGUI Maker Desktop Studio in dark mode showing the official 7-package Jelly Match UI demo (Main/MainPanel 1920×1080) on the live LayaAir 3.4.4 canvas'
+          : 'FairyGUI Maker 桌面端 Studio 深色模式实拍：7 包 56 组件官方示例工程《果冻消消乐》（Main/MainPanel 1920×1080）与 LayaAir 3.4.4 实时画布'
       }
       widths={[960, 1440, 1680]}
       sizes="(max-width: 960px) 100vw, 1200px"
@@ -30,8 +30,8 @@ const isEn = lang === 'en';
       src={studioHeroLight}
       alt={
         isEn
-          ? 'FairyGUI Maker Desktop Studio in light mode showing a live 1920×1080 Match-3 game lobby generated from one prompt alongside the component tree and Codex CLI chat'
-          : 'FairyGUI Maker 桌面端 Studio 浅色模式实拍：一句话驱动 Codex CLI 生成的 1920×1080 三消游戏首页与 LayaAir 3.4.4 实时画布'
+          ? 'FairyGUI Maker Desktop Studio in light mode showing the official 7-package Jelly Match UI demo (Main/MainPanel 1920×1080) on the live LayaAir 3.4.4 canvas'
+          : 'FairyGUI Maker 桌面端 Studio 浅色模式实拍：7 包 56 组件官方示例工程《果冻消消乐》（Main/MainPanel 1920×1080）与 LayaAir 3.4.4 实时画布'
       }
       widths={[960, 1440, 1680]}
       sizes="(max-width: 960px) 100vw, 1200px"
@@ -43,8 +43,8 @@ const isEn = lang === 'en';
   <figcaption class="fgm-hero-caption">
     <span>
       {isEn
-        ? 'Real Desktop Studio capture — one prompt to a 1920×1080 Match-3 lobby in LayaAir 3.4.4 (Common reuse + /ai_generated/ assets)'
-        : '真实桌面端 Studio 实拍：一句话从零生成 1920×1080 三消游戏首页（Common 按钮复用 + /ai_generated/ 素材 + 实时画布自检）'}
+        ? 'Real Desktop Studio capture — official 7-package Jelly Match UI demo (Main/MainPanel 1920×1080) live in LayaAir 3.4.4 with component tree, craft linter, and AI workbench'
+        : '真实桌面端 Studio 实拍：7 包 56 组件官方示例工程《果冻消消乐》（Main/MainPanel 1920×1080，实时画布、工艺体检与 AI 协作工作台）'}
     </span>
     <span class="fgm-hero-caption-hint">
       {isEn ? 'Follows page dark / light theme' : '随页面深色 / 浅色主题自动切换'}

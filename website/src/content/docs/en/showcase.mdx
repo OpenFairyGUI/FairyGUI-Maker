@@ -5,6 +5,7 @@ description: A 7-screen casual game UI sample project 100% bootstrapped with Fai
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 import DemoShowcase from '../../../components/DemoShowcase.astro';
+import { DEMO_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
 
 **Jelly Match UI (`JellyMatchDemo`)** is the official open-source sample project shipping with FairyGUI Maker `v0.2`. Every package, component, localization table, Spine placeholder, audio cue, and native **LayaAir 3.4.4 Player** check was bootstrapped end-to-end through FairyGUI Maker.
 
@@ -28,8 +29,8 @@ import DemoShowcase from '../../../components/DemoShowcase.astro';
 1. **One-Click Launch in Desktop Studio (Recommended)**  
    Install [FairyGUI Maker Desktop](/en/download/) and click **"体验官方示例工程"** on the welcome launcher. Maker copies a writable workspace into `Documents/FairyGUI Maker Examples/JellyMatchDemo`, seeds its `ProjectUiSpec`, and opens the live 3-pane Studio immediately. You can reset back to a clean copy anytime from the launcher.
 
-2. **Open in FairyGUI Editor Online**  
-   Download [`jelly-match-demo.zip`](/demos/jelly-match-demo.zip) (5 MB, POSIX paths, all 7 packages + `i18n/` + `en` UI Branch) and drop it directly into [FairyGUI Editor Online](https://editor.fairygui.dev/) for instant browser editing.
+2. **Inspect Live in FairyGUI Editor Online (One Click)**  
+   Click **"Launch Live Editor"** above to explore all 7 packages and 56 components inside a wide-screen modal with instant screen switching, launch the direct remote deep-link in <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online ↗</a>, or download [`jelly-match-demo.zip`](/demos/jelly-match-demo.zip) (5 MB, POSIX paths, all 7 packages + `i18n/` + `en` UI Branch) for offline import.
 
 3. **Test PSD Design Hand-off & CLI Read-Only Preview**  
    - **Design Hand-off**: Drag `design_sources/DailySignInPopup.psd` (included in both the Desktop copy and [GitHub](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)) into Desktop Studio to try the isolated PSD preflight drawer and onion-skin overlay.

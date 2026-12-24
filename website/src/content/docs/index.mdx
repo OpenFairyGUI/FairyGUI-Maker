@@ -25,12 +25,13 @@ hero:
 import StudioPreview from '../../components/StudioPreview.astro';
 import DemoShowcase from '../../components/DemoShowcase.astro';
 import WorkflowTabs from '../../components/WorkflowTabs.astro';
+import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 import shotHandoff from '../../assets/screenshots/studio-handoff.png';
 import shotMultiboard from '../../assets/screenshots/studio-multiboard.png';
 import shotResources from '../../assets/screenshots/studio-resources.png';
 import shotMcp from '../../assets/screenshots/studio-mcp.png';
 
-<div class="fgm-notice">
+<div class="fgm-notice not-content">
   <strong>早期实验阶段提醒：</strong>FairyGUI Maker 处于开发初期，暂不建议直接用于生产环境；请先在测试工程或已备份副本上试用。FairyGUI Maker 基于 <a href="https://fairygui.dev/">OpenFairyGUI</a> 构建，不是 FairyGUI 官方产品；官方产品与信息请访问 <a href="https://fairygui.com/">fairygui.com</a>。
 </div>
 
@@ -56,9 +57,9 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
       ],
       badges: ['Design Hand-off', '独立子进程隔离', 'Common 复用优先'],
       image: shotHandoff,
-      imageAlt: 'FairyGUI Maker 桌面端 Design Hand-off 抽屉实拍：展示 PSD 原生合成真图与图层保真标签',
-      imageCaption: 'Design Hand-off 预检抽屉：PS 原生合成真图 + 图层结构与保真标注',
-      code: `# CLI 或桌面端直接拖入 .psd / .fig\nfairygui-maker handoff extract StarlightEventPopup.psd\n-> inspect_design_handoff(handoffId, sessionId)\n-> import_handoff_assets(conflictPolicy: "reuse-exact")`
+      imageAlt: 'FairyGUI Maker 桌面端 Design Hand-off 抽屉实拍：展示《果冻消消乐》DailySignInPopup.psd 原生合成真图与 53 个图层保真结构',
+      imageCaption: 'Design Hand-off 预检抽屉：DailySignInPopup.psd 原生合成真图 + 图层结构与零保真告警标注',
+      code: `# CLI 或桌面端直接拖入 .psd / .fig\nfairygui-maker handoff extract DailySignInPopup.psd\n-> inspect_design_handoff(handoffId, sessionId)\n-> import_handoff_assets(conflictPolicy: "reuse-exact")`
     },
     {
       id: 'studio',
@@ -72,8 +73,8 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
       ],
       badges: ['Electron 45 薄壳', '状态矩阵多画板', 'BYOK + 本地模型'],
       image: shotMultiboard,
-      imageAlt: 'FairyGUI Maker 桌面端多分辨率自适应矩阵实拍：同时平铺展示 1920×1080、2340×1080 全面屏、1280×720 与 750×1334 竖屏画板',
-      imageCaption: '多分辨率自适应矩阵：单离屏上下文同时核对 16:9、全面屏、HD 与竖屏布局',
+      imageAlt: 'FairyGUI Maker 桌面端多分辨率自适应矩阵实拍：以《果冻消消乐》MainPanel 同时平铺 1920×1080、2340×1080 全面屏、1280×720、1024×768 与 750×1334 五种分辨率画板',
+      imageCaption: '多分辨率自适应矩阵：单离屏上下文同步核对 5 种常见分辨率真拉伸 Relations（全部零溢出）',
       code: `打开工程 -> 选元素 @RewardPanel -> AI 未保存 UAM 事务\n        -> 状态矩阵 / 多分辨率多画板一次审阅\n        -> 保存并发布验证 -> 一键导出 .fui（保护 .meta）`
     },
     {
@@ -88,8 +89,8 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
       ],
       badges: ['自动九宫格', '双模式入包审批', '同名保留 resourceId'],
       image: shotResources,
-      imageAlt: 'FairyGUI Maker 桌面端资源面板实拍：展示三消首页 /ai_generated/ 图标、主视觉与 Common 通用按钮切图缩略图',
-      imageCaption: '资源库面板：/ai_generated/ 精绘图标、主视觉与 Common 按钮切图一目了然',
+      imageAlt: 'FairyGUI Maker 桌面端资源面板实拍：展示《果冻消消乐》78 项工程资产（69 张图片、位图字体、4 音效与序列帧/Spine）及右侧实时画布',
+      imageCaption: '资源库面板：《果冻消消乐》78 项切图、位图字体、音效与动效资产一目了然',
       code: `-> generate_svg_asset(name: "btn_primary.png", scale9: "auto")\n-> generate_image_asset(items: [{ name: "icon_chest.png", transparent: true }])\n-> import_image_assets(...)  # 桥接宿主自带生图能力`
     },
     {
@@ -113,7 +114,7 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
 
 ## 官方开源示例工程：《果冻消消乐》
 
-由 FairyGUI Maker 自身 100% 自举完成的 7 屏休闲游戏 UI 标杆工程：内置 `Common` 复用组件库、中/英/日三语 `strings.xml` 与 `en` UI Branch、Spine 骨骼、位图字体、音效序列帧与同画风 `DailySignInPopup.psd` 设计稿。桌面端启动页可一键体验，也可下载 ZIP 直接拖入 [FairyGUI Editor Online](https://editor.fairygui.dev/) 在线浏览。
+由 FairyGUI Maker 自身 100% 自举完成的 7 屏休闲游戏 UI 标杆工程：内置 `Common` 复用组件库、中/英/日三语 `strings.xml` 与 `en` UI Branch、Spine 骨骼、位图字体、音效序列帧与同画风 `DailySignInPopup.psd` 设计稿。支持点击直接通过 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online</a> 在线交互浏览，或在桌面端启动页一键生成本地可编辑副本。
 
 <DemoShowcase lang="zh" mode="compact" />
 
@@ -154,7 +155,7 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
 
 ## 安全边界与本地优先设计
 
-<div class="fgm-grid-cards">
+<div class="fgm-grid-cards not-content">
   <div class="fgm-feature-card">
     <h3>严格本地绑定</h3>
     <p>Host 仅监听 <code>127.0.0.1</code> 并校验 Host / Origin / Bearer Token；所有 API Key 与持久 MCP 令牌由 Electron <code>safeStorage</code> 系统级加密落盘。</p>

@@ -18,17 +18,18 @@ pnpm preview  # 本地预览生产静态构建
 
 `website/src/assets/screenshots/` 存放从真实 Electron 桌面端 Studio 采集的高清实拍图（均由 Astro `<Image />` 自动转为响应式 WebP）：
 
-- `studio-hero-dark.png` / `studio-hero-light.png`：三栏桌面工作台实拍（深色 / 浅色模式，一句话生成的 1920×1080 三消游戏首页，随站点主题自动切换）
-- `studio-multiboard.png`：多分辨率自适应矩阵实拍（`1920×1080` / `2340×1080` / `1280×720` / `750×1334` 2×2 四画板平铺）
-- `studio-resources.png`：左侧资源库面板实拍（`/ai_generated/` 生成的精绘图标、主视觉与 `Common` 切图缩略图）
-- `studio-handoff.png`：Design Hand-off PSD 预检抽屉
+- `studio-hero-dark.png` / `studio-hero-light.png`：三栏桌面工作台实拍（深色 / 浅色模式，7 包 56 组件官方示例工程《果冻消消乐》`Main/MainPanel` 1920×1080，随站点主题自动切换）
+- `studio-multiboard.png`：多分辨率自适应矩阵实拍（《果冻消消乐》`MainPanel` 在 `1920×1080` / `2340×1080` / `1280×720` / `1024×768` / `750×1334` 5 块真拉伸 Relations 画板平铺，零溢出）
+- `studio-resources.png`：左侧资源库面板实拍（《果冻消消乐》78 项资产缩略图与右侧 `MainPanel` 实时画布）
+- `studio-handoff.png`：Design Hand-off PSD 预检抽屉实拍（加载同画风 `DailySignInPopup.psd` 原生合成真图与 53 节点图层树）
 - `studio-image-gen.png`：设置 → AI 图像生成配置页
-- `studio-mcp.png`：外部 MCP 客户端与 Agent Skill 一键接入弹窗
+- `studio-mcp.png`：外部 MCP 客户端（9 款）与 Agent Skill 一键接入弹窗
 
 ## 官方示例工程与原生 Player 实拍图
 
-- `website/src/assets/showcase/player_*.png`：由 `examples/jelly-match-demo/` 经原生 LayaAir `3.4.4` Player 采集的 9 张高清实拍图（大厅中/英 + `en` Branch、七日签到、任务成就、商店礼包、排行榜、系统设置、局内战斗 HUD 对局态/胜利态），在首页与 `/showcase/` 专题页展示。
-- `website/public/demos/jelly-match-demo.zip`：标准 POSIX 路径离线示例包（可直接下载并拖入 `https://editor.fairygui.dev/` 在线导入）。
+- `website/src/assets/showcase/player_*.png`：由 `examples/jelly-match-demo/` 经原生 LayaAir `3.4.4` Player 采集的 9 张高清实拍图（大厅中/英 + `en` Branch、七日签到、任务成就、商店礼包、排行榜、系统设置叠加大厅底图，以及局内战斗 HUD 对局态/胜利态叠加海岛暗海背景），在首页与 `/showcase/` 专题页展示。
+- `website/public/demos/jelly-match-demo.zip`：标准 POSIX 路径离线示例包，已配合 `website/public/_headers` 为 `/demos/*` 开放 `Access-Control-Allow-Origin: *`，支持 `https://editor.fairygui.dev/?asset=...&format=zip&name=JellyMatchDemo&projectKey=fairygui-maker-jelly-match-demo-v02&pkg=...&com=...` 远程深链一键导入及官网宽屏 `<dialog>` 懒加载在线交互预览。
+  - 若在 `FairyGUI-Editor-Online` 部署环境变量中补充 `VITE_TRUSTED_ASSET_ORIGINS=https://maker.fairygui.dev`，还可跳过首次跨源导入确认弹窗。
 
 ## Cloudflare Pages 部署（`maker.fairygui.dev`）
 

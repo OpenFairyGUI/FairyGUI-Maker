@@ -5,7 +5,7 @@ description: FairyGUI Maker 的系统架构、Viewer 与 Player 双渲染链路�
 
 ## 与 OpenFairyGUI 的职责划分
 
-FairyGUI Maker 构建在 [OpenFairyGUI](https://fairygui.dev/)（`@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1`）之上，不复制其 UAM、事务或发布内核：
+FairyGUI Maker 构建在 [OpenFairyGUI](https://fairygui.dev/)（`@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0`）之上，不复制其 UAM、事务或发布内核：
 
 - **OpenFairyGUI** 负责无头工程读写、UAM 模型、revision 事务、二进制协议、发布与底层 Backend MCP。
 - **FairyGUI Maker** 负责桌面端 Studio、本地 Host、高层任务型 MCP、Artifact 存储、隔离渲染（Viewer / Player）、Design Hand-off、AI 素材生成、Skill 与用户保存授权流程。

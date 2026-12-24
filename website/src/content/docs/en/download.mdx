@@ -4,6 +4,7 @@ description: Download FairyGUI Maker Desktop builds for Windows and macOS or run
 ---
 
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+import { DEMO_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
 
 <Aside type="caution" title="Early-Stage Preview">
   FairyGUI Maker is currently intended for local evaluation, prototyping, and development. Always test on backed-up `.fairy` project copies.
@@ -60,7 +61,7 @@ pnpm package:mac:x64    # macOS Intel (x64) DMG + ZIP
 
 ## Official Sample Project Archive
 
-Want to explore the sample project directly in your browser? Download **[`jelly-match-demo.zip` (5 MB)](/demos/jelly-match-demo.zip)** and drop it into [FairyGUI Editor Online](https://editor.fairygui.dev/), or browse all 9 native Player captures on the [Official Demo Showcase](/en/showcase/).
+Want to explore the sample project directly in your browser? Launch it in one click via <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online ↗</a> (remote URL import), download **[`jelly-match-demo.zip` (5 MB)](/demos/jelly-match-demo.zip)**, or visit the [Official Demo Showcase](/en/showcase/) for the interactive Live Editor modal and all 9 native Player captures.
 
 ## npm CLI & Headless MCP Host
 

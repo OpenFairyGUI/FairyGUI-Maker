@@ -4,6 +4,7 @@ description: 获取 FairyGUI Maker 桌面端安装包（Windows / macOS）或通
 ---
 
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 
 <Aside type="caution" title="早期实验版本">
   当前版本仅供本地实验评估、原型验证与参与开发，暂不建议用于正式商业项目生产环境；试用前请先备份 `.fairy` 工程副本。
@@ -81,7 +82,7 @@ npm uninstall --global @openfairygui/fairygui-maker
 
 ## 官方开源示例工程包（离线 ZIP）
 
-如果想先在浏览器中体验，或离线查阅完整示例工程结构，可直接下载 **[`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip)** 并拖入 [FairyGUI Editor Online](https://editor.fairygui.dev/)，或前往 [官方示例工程专题](/showcase/) 查看全部 9 张原生 Player 实拍图与配套 PSD 说明。
+如果想先在浏览器中体验，或离线查阅完整示例工程结构，可直接点击 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">在 FairyGUI Editor Online 一键在线打开 ↗</a>（自动远程加载 5 MB 示例包），也可下载离线包 **[`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip)**，或前往 [官方示例工程专题](/showcase/) 体验宽屏在线交互编辑器与全部 9 张原生 Player 实拍图。
 
 ## 系统与兼容基线
 
@@ -89,6 +90,6 @@ npm uninstall --global @openfairygui/fairygui-maker
 |---|---|
 | 桌面端运行时 | 内置 Node 24 与 Chromium（无需额外安装） |
 | CLI 运行时 | Node.js `>=22.18`（CI 覆盖 Node 22 / 24） |
-| OpenFairyGUI 内核 | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.13.1` |
+| OpenFairyGUI 内核 | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
 | 内嵌渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（协议 v7） |
 | 浏览器（纯 Web Workbench 模式） | 当前稳定版 Chrome / Edge（交互目录授权依赖 File System Access API） |

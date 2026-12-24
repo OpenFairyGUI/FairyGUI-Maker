@@ -10,8 +10,8 @@ import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
 
 <ScreenshotFigure
   src={shotHandoff}
-  alt="FairyGUI Maker 设计稿选区与预检（Design Hand-off）抽屉实拍"
-  caption="Design Hand-off 预检抽屉实拍：左侧展示 PS 原生合成真图，右侧呈现图层结构、保真等级与合并/跳过覆写控制"
+  alt="FairyGUI Maker 设计稿选区与预检（Design Hand-off）抽屉实拍：展示《果冻消消乐》DailySignInPopup.psd 原生合成图与图层树"
+  caption="Design Hand-off 预检抽屉实拍：左侧展示 DailySignInPopup.psd 原生合成真图，右侧呈现 53 个节点的图层结构、零保真告警状态与合并/跳过覆写控制"
 />
 
 ## 为什么采用 Design Hand-off
@@ -33,10 +33,10 @@ import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
 
 ```powershell
 # 1. 轻扫描画板列表与保真诊断
-fairygui-maker handoff inspect E:\Design\SignInPopup.psd --data-dir E:\MakerData
+fairygui-maker handoff inspect E:\Design\DailySignInPopup.psd --data-dir E:\MakerData
 
 # 2. 按画板提取 Hand-off Pack 至私有暂存区
-fairygui-maker handoff extract E:\Design\SignInPopup.psd --board psd:1001 --data-dir E:\MakerData
+fairygui-maker handoff extract E:\Design\DailySignInPopup.psd --board psd:1001 --data-dir E:\MakerData
 
 # 3. 列出已有暂存交付包与插件状态
 fairygui-maker handoff list --data-dir E:\MakerData

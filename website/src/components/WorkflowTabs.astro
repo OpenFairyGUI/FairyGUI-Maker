@@ -24,7 +24,7 @@ interface Props {
 const { groupId, ariaLabel, items } = Astro.props;
 ---
 
-<div class="fgm-tabs" data-fgm-tabs={groupId}>
+<div class="fgm-tabs not-content" data-fgm-tabs={groupId}>
   <div class="fgm-tablist" role="tablist" aria-label={ariaLabel}>
     {items.map((item, idx) => (
       <button

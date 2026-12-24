@@ -1,6 +1,15 @@
 ---
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
+import {
+  buildEditorOnlineUrl,
+  CANONICAL_SITE_ORIGIN,
+  DEMO_ARCHIVE_PATH,
+  DEMO_DEFAULT_EDITOR_URL,
+  DEMO_PROJECT_KEY,
+  DEMO_PROJECT_NAME,
+  EDITOR_ONLINE_ORIGIN,
+} from '../lib/editor-links';
 
 import shotLobbyZh from '../assets/showcase/player_01_MainPanel_zh.png';
 import shotLobbyEn from '../assets/showcase/player_01b_MainPanel_enUS_branchEn.png';
@@ -22,16 +31,26 @@ interface DemoScreen {
   tabLabel: string;
   title: string;
   pkg: string;
+  editorPkg: string;
+  editorCom: string;
   summary: string;
   tags: string[];
   image: ImageMetadata;
   alt: string;
 }
 
+interface EditorQuickTarget {
+  label: string;
+  pkgLabel: string;
+  pkg: string;
+  com: string;
+}
+
 const { lang = 'zh', mode = 'compact' } = Astro.props;
 const isEn = lang === 'en';
 const isFull = mode === 'full';
 const groupId = `jelly-demo-${mode}-${lang}`;
+const dialogId = `${groupId}-editor-dialog`;
 
 const screens: DemoScreen[] = isEn
   ? [
@@ -40,6 +59,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: 'Lobby (zh-CN)',
         title: 'Main Lobby — MainPanel (zh-CN)',
         pkg: 'Main / MainPanel',
+        editorPkg: 'Main',
+        editorCom: '045rt18j',
         summary: '1920×1080 hero stage with Common resource reuse, jelly_num BitmapFont counters, fx_sheen MovieClip, Spine mascot preview, and responsive Relations.',
         tags: ['BMFont', 'MovieClip', 'Spine GLoader3D', '9-Slice'],
         image: shotLobbyZh,
@@ -50,6 +71,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: 'Lobby (en-US + Branch)',
         title: 'Main Lobby — Live en-US strings.xml + en UI Branch',
         pkg: 'Main / MainPanel (branch=en)',
+        editorPkg: 'Main',
+        editorCom: '045rt18j',
         summary: 'Real-time native LayaAir Player localization switching via i18n/en-US.xml and homePageType="branch" (en) logo swap—zero manual relayout required.',
         tags: ['strings.xml i18n', 'UI Branch (en)', 'Native Player'],
         image: shotLobbyEn,
@@ -60,16 +83,20 @@ const screens: DemoScreen[] = isEn
         tabLabel: '7-Day Sign-In',
         title: 'Daily Sign-In Popup + Matching Layered PSD',
         pkg: 'Activity / DailySignInPopup',
+        editorPkg: 'Activity',
+        editorCom: 'actc0002',
         summary: '7-day reward grid with claimed/claimable/locked Controller states and a companion design_sources/DailySignInPopup.psd for testing Design Hand-off.',
         tags: ['Controller Matrix', 'Matching PSD', 'ItemSlot Reuse'],
         image: shotSignIn,
-        alt: 'Native Player capture of 7-Day Daily Sign-In Popup with claimable highlight and reward slots',
+        alt: 'Native Player capture of 7-Day Daily Sign-In Popup overlaid on the MainPanel lobby with claimable highlight and reward slots',
       },
       {
         id: 'task',
         tabLabel: 'Quests & Progress',
         title: 'Daily Quests & Achievements Popup',
         pkg: 'Activity / TaskPopup',
+        editorPkg: 'Activity',
+        editorCom: 'actc0004',
         summary: 'Tab-switched GList with nested action buttons, live GProgressBar milestone chests, and per-item Controller state overrides.',
         tags: ['GList', 'GProgressBar', 'Tab Controller'],
         image: shotTask,
@@ -80,6 +107,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: 'Shop & Bundles',
         title: 'Shop & Promo Bundles Popup',
         pkg: 'Shop / ShopPopup',
+        editorPkg: 'Shop',
+        editorCom: 'shpc0002',
         summary: 'Featured summer hero banner, category tabs, tiered rarity ItemSlots, and pricing badges composed from shared Common templates.',
         tags: ['Hero Banner', 'Rarity Slots', 'Common Templates'],
         image: shotShop,
@@ -90,6 +119,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: 'Leaderboard',
         title: 'Weekly & Friends Leaderboard Popup',
         pkg: 'Social / RankPopup',
+        editorPkg: 'Social',
+        editorCom: 'socc0002',
         summary: 'Top-3 gold/silver/bronze podium cards with crown badges, scrollable player list, and pinned personal rank footer bar.',
         tags: ['Top-3 Podium', 'Scrollable GList', 'Self Rank Bar'],
         image: shotRank,
@@ -100,6 +131,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: 'Settings',
         title: 'Audio, Language & Account Settings Popup',
         pkg: 'System / SettingsPopup',
+        editorPkg: 'System',
+        editorCom: 'sysc0002',
         summary: 'Interactive BGM/SFX GSliders with bar-anchored grips, ToggleSwitch controls, language GComboBox, and WAV click/toggle feedback.',
         tags: ['GSlider', 'ToggleSwitch', 'GComboBox', 'WAV SFX'],
         image: shotSettings,
@@ -110,20 +143,24 @@ const screens: DemoScreen[] = isEn
         tabLabel: 'Battle HUD',
         title: 'In-Game Match-3 Battle HUD (Playing State)',
         pkg: 'Battle / BattleHud',
+        editorPkg: 'Battle',
+        editorCom: 'batc0003',
         summary: 'Top level target & move counter bar, bottom booster dock with quantity badges, and non-blocking board safe zone for live gameplay.',
         tags: ['Safe Area', 'BMFont Counters', 'Booster Dock'],
         image: shotBattlePlay,
-        alt: 'Native Player capture of BattleHud in active match gameplay state',
+        alt: 'Native Player capture of BattleHud in active match gameplay state over the tropical ocean backdrop',
       },
       {
         id: 'battle-win',
         tabLabel: 'Victory Overlay',
         title: 'In-Game Battle HUD (Victory State)',
         pkg: 'Battle / BattleHud (state=victory)',
+        editorPkg: 'Battle',
+        editorCom: 'batc0003',
         summary: 'Controller-driven victory celebration modal with star rating, reward summary, and Next Level / Replay controls inside the same component.',
         tags: ['Controller State', 'Modal Overlay', 'Reward Summary'],
         image: shotBattleWin,
-        alt: 'Native Player capture of BattleHud switched to the Victory celebration state',
+        alt: 'Native Player capture of BattleHud switched to the Victory celebration state over the tropical ocean backdrop',
       },
     ]
   : [
@@ -132,6 +169,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: '大厅主页',
         title: '主大厅界面 — MainPanel（简体中文）',
         pkg: 'Main / MainPanel',
+        editorPkg: 'Main',
+        editorCom: '045rt18j',
         summary: '1920×1080 主视觉大厅：复用 Common 按钮与底板、jelly_num 位图字体计数、fx_sheen 序列帧高光、Spine 吉祥物占位与四边 Relations 自适应。',
         tags: ['位图字体', 'MovieClip 序列帧', 'Spine GLoader3D', '九宫格'],
         image: shotLobbyZh,
@@ -142,6 +181,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: '英文 + UI Branch',
         title: '主大厅界面 — 原生 en-US 多语言 + en 分支实拍',
         pkg: 'Main / MainPanel (branch=en)',
+        editorPkg: 'Main',
+        editorCom: '045rt18j',
         summary: '在原生 LayaAir 3.4.4 Player 中直接加载 i18n/en-US.xml 并通过 homePageType="branch" 切换至 en 分支，Logo 资产与全部文案无损实时切换。',
         tags: ['strings.xml 多语言', 'UI Branch (en)', '原生 Player 实拍'],
         image: shotLobbyEn,
@@ -152,16 +193,20 @@ const screens: DemoScreen[] = isEn
         tabLabel: '七日签到 (+PSD)',
         title: '七日签到弹窗 + 同画风分层 PSD 设计稿',
         pkg: 'Activity / DailySignInPopup',
+        editorPkg: 'Activity',
+        editorCom: 'actc0002',
         summary: '覆盖已领取 / 可领取 / 未解锁三态 Controller，仓库同步附带同画风 design_sources/DailySignInPopup.psd，可直接拖入桌面端体验 Design Hand-off。',
         tags: ['三态 Controller', '配套 PSD 设计稿', 'ItemSlot 复用'],
         image: shotSignIn,
-        alt: '《果冻消消乐》七日签到弹窗在原生 Player 中的实拍图',
+        alt: '《果冻消消乐》七日签到弹窗叠加主大厅在原生 Player 中的实拍图',
       },
       {
         id: 'task',
         tabLabel: '任务与成就',
         title: '每日任务与成长成就弹窗',
         pkg: 'Activity / TaskPopup',
+        editorPkg: 'Activity',
+        editorCom: 'actc0004',
         summary: '双页签切换 GList 任务列表，嵌套按钮与 ItemSlot 复用、顶部活跃度 GProgressBar 与阶段宝箱进度完整联动。',
         tags: ['GList 列表', 'GProgressBar', '页签 Controller'],
         image: shotTask,
@@ -172,6 +217,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: '商店礼包',
         title: '商店与限时特惠礼包弹窗',
         pkg: 'Shop / ShopPopup',
+        editorPkg: 'Shop',
+        editorCom: 'shpc0002',
         summary: '夏日主题活动 Banner、热卖/宝石/道具分类页签与多档稀有度道具卡，全部基于 Common 通用模板增量拼装。',
         tags: ['活动 Banner', '稀有度卡槽', 'Common 模板复用'],
         image: shotShop,
@@ -182,6 +229,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: '排行榜',
         title: '周榜与好友排行榜弹窗',
         pkg: 'Social / RankPopup',
+        editorPkg: 'Social',
+        editorCom: 'socc0002',
         summary: '金/银/铜前三名皇冠卡片、可滚动榜单列表与底部个人排名常驻条，演示复杂嵌套列表与视觉层级。',
         tags: ['前三名勋章', '滚动 GList', '底部常驻条'],
         image: shotRank,
@@ -192,6 +241,8 @@ const screens: DemoScreen[] = isEn
         tabLabel: '系统设置',
         title: '音效、多语言与账号设置弹窗',
         pkg: 'System / SettingsPopup',
+        editorPkg: 'System',
+        editorCom: 'sysc0002',
         summary: '完整覆盖 BGM/SFX 音量 GSlider 滑块、ToggleSwitch 开关、语言选择 GComboBox 与 4 种内置 WAV 交互音效。',
         tags: ['GSlider 滑块', 'ToggleSwitch', 'GComboBox', 'WAV 音效'],
         image: shotSettings,
@@ -202,16 +253,20 @@ const screens: DemoScreen[] = isEn
         tabLabel: '战斗 HUD',
         title: '局内三消战斗 HUD（对局态）',
         pkg: 'Battle / BattleHud',
+        editorPkg: 'Battle',
+        editorCom: 'batc0003',
         summary: '顶部通关目标与步数位图字体 HUD、底部道具栏与角标计数、中央棋盘安全区完全留白不遮挡操作。',
         tags: ['安全区留白', '位图字体步数', '道具栏'],
         image: shotBattlePlay,
-        alt: '《果冻消消乐》局内战斗 HUD 对局态在原生 Player 中的实拍图',
+        alt: '《果冻消消乐》局内战斗 HUD 对局态在原生 Player 中的海岛背景实拍图',
       },
       {
         id: 'battle-win',
         tabLabel: '过关胜利态',
         title: '局内战斗 HUD（过关胜利结算态）',
         pkg: 'Battle / BattleHud (state=victory)',
+        editorPkg: 'Battle',
+        editorCom: 'batc0003',
         summary: '同一组件内由 Controller 一键切换至三星过关结算弹层，串联星级奖励展示、重玩与下一关交互状态。',
         tags: ['Controller 状态切换', '结算弹层', '奖励汇总'],
         image: shotBattleWin,
@@ -219,27 +274,69 @@ const screens: DemoScreen[] = isEn
       },
     ];
 
+const editorTargets: EditorQuickTarget[] = isEn
+  ? [
+      { label: 'Lobby', pkgLabel: 'Main / MainPanel', pkg: 'Main', com: '045rt18j' },
+      { label: 'Sign-In', pkgLabel: 'Activity / DailySignInPopup', pkg: 'Activity', com: 'actc0002' },
+      { label: 'Quests', pkgLabel: 'Activity / TaskPopup', pkg: 'Activity', com: 'actc0004' },
+      { label: 'Shop', pkgLabel: 'Shop / ShopPopup', pkg: 'Shop', com: 'shpc0002' },
+      { label: 'Rank', pkgLabel: 'Social / RankPopup', pkg: 'Social', com: 'socc0002' },
+      { label: 'Settings', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sysc0002' },
+      { label: 'Battle HUD', pkgLabel: 'Battle / BattleHud', pkg: 'Battle', com: 'batc0003' },
+    ]
+  : [
+      { label: '大厅主页', pkgLabel: 'Main / MainPanel', pkg: 'Main', com: '045rt18j' },
+      { label: '七日签到', pkgLabel: 'Activity / DailySignInPopup', pkg: 'Activity', com: 'actc0002' },
+      { label: '任务成就', pkgLabel: 'Activity / TaskPopup', pkg: 'Activity', com: 'actc0004' },
+      { label: '海岛商店', pkgLabel: 'Shop / ShopPopup', pkg: 'Shop', com: 'shpc0002' },
+      { label: '排行榜', pkgLabel: 'Social / RankPopup', pkg: 'Social', com: 'socc0002' },
+      { label: '系统设置', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sysc0002' },
+      { label: '战斗 HUD', pkgLabel: 'Battle / BattleHud', pkg: 'Battle', com: 'batc0003' },
+    ];
+
 const stats = isEn
   ? ['7 Packages · 56 Components · 373 Nodes', '100% zh-CN / en-US / ja-JP + en Branch', 'Spine · BMFont · MovieClip · 4 WAV SFX', 'Companion DailySignInPopup.psd']
   : ['7 包 · 56 组件 · 373 节点', '100% 中/英/日三语 + en 分支', 'Spine · 位图字体 · 序列帧 · 4 音效', '附带同画风 DailySignInPopup.psd'];
 ---
 
-<section class="fgm-showcase" aria-label={isEn ? 'Jelly Match UI official sample showcase' : '《果冻消消乐》官方示例工程展示'}>
+<section
+  class="fgm-showcase not-content"
+  aria-label={isEn ? 'Jelly Match UI official sample showcase' : '《果冻消消乐》官方示例工程展示'}
+  data-fgm-showcase={groupId}
+  data-editor-origin={EDITOR_ONLINE_ORIGIN}
+  data-canonical-origin={CANONICAL_SITE_ORIGIN}
+  data-demo-archive-path={DEMO_ARCHIVE_PATH}
+  data-demo-project-name={DEMO_PROJECT_NAME}
+  data-demo-project-key={DEMO_PROJECT_KEY}
+>
   <div class="fgm-showcase-meta">
     <div class="fgm-badge-row fgm-badge-row--tight">
       {stats.map((item) => <span class="fgm-pill">{item}</span>)}
     </div>
     <div class="fgm-showcase-actions">
-      <a class="fgm-btn fgm-btn--primary" href="/demos/jelly-match-demo.zip" download="jelly-match-demo.zip">
-        {isEn ? 'Download Demo ZIP (5 MB)' : '下载示例工程 ZIP（5 MB）'}
-      </a>
+      <button
+        type="button"
+        class="fgm-btn fgm-btn--primary"
+        data-live-editor-launch="active"
+        aria-haspopup="dialog"
+        aria-controls={dialogId}
+      >
+        <svg class="fgm-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M5.25 3.75L12.25 8L5.25 12.25V3.75Z" fill="currentColor" />
+        </svg>
+        {isEn ? 'Launch Live Editor' : '在线交互预览工程'}
+      </button>
       <a
         class="fgm-btn fgm-btn--secondary"
-        href="https://editor.fairygui.dev/"
+        href={DEMO_DEFAULT_EDITOR_URL}
         target="_blank"
         rel="noopener noreferrer"
+        data-editor-external-link="active"
       >
-        {isEn ? 'Import in FairyGUI Editor Online ↗' : '去 FairyGUI Editor Online 导入体验 ↗'}
+        {isEn ? 'Open in Editor Online ↗' : '新窗口直开 Editor Online ↗'}
+      </a>
+      <a class="fgm-btn fgm-btn--ghost" href="/demos/jelly-match-demo.zip" download="jelly-match-demo.zip">
+        {isEn ? 'Download ZIP (5 MB)' : '下载 ZIP（5 MB）'}
       </a>
       {!isFull && (
         <a class="fgm-btn fgm-btn--ghost" href={isEn ? '/en/showcase/' : '/showcase/'}>
@@ -252,7 +349,7 @@ const stats = isEn
         target="_blank"
         rel="noopener noreferrer"
       >
-        {isEn ? 'Source on GitHub ↗' : 'GitHub 示例源码 ↗'}
+        {isEn ? 'GitHub Source ↗' : 'GitHub 源码 ↗'}
       </a>
     </div>
   </div>
@@ -268,6 +365,9 @@ const stats = isEn
           aria-selected={idx === 0 ? 'true' : 'false'}
           tabindex={idx === 0 ? 0 : -1}
           data-tab-target={`${groupId}-panel-${screen.id}`}
+          data-editor-pkg={screen.editorPkg}
+          data-editor-com={screen.editorCom}
+          data-editor-pkg-label={screen.pkg}
         >
           {screen.tabLabel}
         </button>
@@ -304,8 +404,22 @@ const stats = isEn
                 </div>
                 <p>{screen.summary}</p>
               </div>
-              <div class="fgm-badge-row fgm-badge-row--tight">
-                {screen.tags.map((tag) => <span class="fgm-pill">{tag}</span>)}
+              <div class="fgm-showcase-stage-side">
+                <div class="fgm-badge-row fgm-badge-row--tight">
+                  {screen.tags.map((tag) => <span class="fgm-pill">{tag}</span>)}
+                </div>
+                <button
+                  type="button"
+                  class="fgm-btn fgm-btn--subtle"
+                  data-live-editor-launch="screen"
+                  data-editor-pkg={screen.editorPkg}
+                  data-editor-com={screen.editorCom}
+                  data-editor-pkg-label={screen.pkg}
+                  aria-haspopup="dialog"
+                  aria-controls={dialogId}
+                >
+                  {isEn ? 'Inspect This Screen Live ↗' : '在在线编辑器中查看此屏'}
+                </button>
               </div>
             </figcaption>
           </figure>
@@ -313,6 +427,47 @@ const stats = isEn
       ))}
     </div>
   </div>
+
+  {isFull && (
+    <div class="fgm-live-facade" aria-label={isEn ? 'Interactive FairyGUI Editor Online preview launcher' : '在线交互编辑器入口'}>
+      <div class="fgm-live-facade-copy">
+        <span class="fgm-live-badge">{isEn ? 'LIVE INTERACTIVE PROJECT' : '真实工程 · 在线可交互'}</span>
+        <h3>
+          {isEn
+            ? 'Inspect All 7 Packages & 56 Components Directly in FairyGUI Editor Online'
+            : '直接在 FairyGUI Editor Online 中点开 7 包 56 组件现场验货'}
+        </h3>
+        <p>
+          {isEn
+            ? 'Loads the exact downloadable jelly-match-demo.zip (~5 MB, cached once in your browser OPFS workspace) inside a wide-screen modal with deep-link switching across all 7 screens—zero initial page load cost.'
+            : '点击后在宽屏弹窗中按需加载完整 jelly-match-demo.zip（约 5 MB，首次加载后写入浏览器本地工作区缓存，切换 7 个界面无需重复下载），首屏零性能开销。'}
+        </p>
+      </div>
+      <div class="fgm-live-facade-actions">
+        <button
+          type="button"
+          class="fgm-btn fgm-btn--primary"
+          data-live-editor-launch="active"
+          aria-haspopup="dialog"
+          aria-controls={dialogId}
+        >
+          <svg class="fgm-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M5.25 3.75L12.25 8L5.25 12.25V3.75Z" fill="currentColor" />
+          </svg>
+          {isEn ? 'Launch Wide-Screen Editor (~5 MB)' : '点击启动宽屏在线编辑器（约 5 MB）'}
+        </button>
+        <a
+          class="fgm-btn fgm-btn--secondary"
+          href={DEMO_DEFAULT_EDITOR_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-editor-external-link="active"
+        >
+          {isEn ? 'Open Full Tab ↗' : '新标签页全屏打开 ↗'}
+        </a>
+      </div>
+    </div>
+  )}
 
   {isFull && (
     <div class="fgm-demo-grid" aria-label={isEn ? 'All 9 screen captures overview' : '9 屏原生 Player 实拍总览'}>
@@ -332,7 +487,21 @@ const stats = isEn
           </header>
           <p>{screen.summary}</p>
           <footer>
-            {screen.tags.map((tag) => <span class="fgm-pill">{tag}</span>)}
+            <div class="fgm-demo-card-tags">
+              {screen.tags.map((tag) => <span class="fgm-pill">{tag}</span>)}
+            </div>
+            <a
+              class="fgm-demo-card-open"
+              href={buildEditorOnlineUrl({ pkg: screen.editorPkg, com: screen.editorCom })}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-live-editor-launch="card"
+              data-editor-pkg={screen.editorPkg}
+              data-editor-com={screen.editorCom}
+              data-editor-pkg-label={screen.pkg}
+            >
+              {isEn ? 'Live Editor →' : '在线打开 →'}
+            </a>
           </footer>
         </article>
       ))}
@@ -342,63 +511,315 @@ const stats = isEn
   <p class="fgm-showcase-tip">
     {isEn ? (
       <>
-        <strong>Zero-setup local launch:</strong> Open FairyGUI Maker Desktop Studio and click <strong>"体验官方示例工程"</strong> on the welcome launcher to clone a writable copy (including <code>design_sources/DailySignInPopup.psd</code>), or download <code>jelly-match-demo.zip</code> above and drop it into <a href="https://editor.fairygui.dev/" target="_blank" rel="noopener noreferrer">FairyGUI Editor Online</a>.
+        <strong>Zero-setup ways to explore:</strong> Click <strong>"Launch Live Editor"</strong> above to inspect the live project directly via <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> (one-time cross-origin confirmation on first visit, then cached locally), or open FairyGUI Maker Desktop Studio and click <strong>"体验官方示例工程"</strong> to clone a writable copy with <code>design_sources/DailySignInPopup.psd</code>.
       </>
     ) : (
       <>
-        <strong>三种联动体验方式：</strong>在桌面端 Studio 启动页点击<strong>「体验官方示例工程」</strong>一键生成本地可编辑副本（附带 <code>design_sources/DailySignInPopup.psd</code>）；或下载上方 <code>jelly-match-demo.zip</code> 直接拖入 <a href="https://editor.fairygui.dev/" target="_blank" rel="noopener noreferrer">FairyGUI Editor Online</a> 在线可视化编辑。
+        <strong>三种联动体验方式：</strong>点击上方<strong>「在线交互预览工程」</strong>直接通过 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> 远端深链打开完整工程（首次访问需在编辑器内确认一次跨源导入，后续复用本地工作区缓存）；或在桌面端 Studio 启动页点击<strong>「体验官方示例工程」</strong>一键生成附带 <code>design_sources/DailySignInPopup.psd</code> 的本地可编辑副本。
       </>
     )}
   </p>
+
+  <dialog
+    id={dialogId}
+    class="fgm-editor-dialog"
+    aria-labelledby={`${dialogId}-title`}
+    data-live-editor-dialog
+  >
+    <div class="fgm-editor-dialog-shell">
+      <header class="fgm-editor-dialog-header">
+        <div class="fgm-editor-dialog-title-wrap">
+          <strong id={`${dialogId}-title`}>
+            {isEn ? 'FairyGUI Editor Online · JellyMatchDemo' : 'FairyGUI Editor Online · 《果冻消消乐》真实工程'}
+          </strong>
+          <code class="fgm-editor-dialog-target" data-editor-target-badge>Main / MainPanel</code>
+        </div>
+        <div class="fgm-editor-dialog-controls">
+          <a
+            class="fgm-btn fgm-btn--secondary fgm-btn--compact"
+            href={DEMO_DEFAULT_EDITOR_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-editor-dialog-external
+          >
+            {isEn ? 'Open in New Tab ↗' : '新标签页全屏打开 ↗'}
+          </a>
+          <button
+            type="button"
+            class="fgm-btn fgm-btn--ghost fgm-btn--compact"
+            data-editor-dialog-close
+            aria-label={isEn ? 'Close live editor modal' : '关闭在线编辑器弹窗'}
+          >
+            {isEn ? 'Close (Esc)' : '关闭 (Esc)'}
+          </button>
+        </div>
+      </header>
+
+      <div class="fgm-editor-dialog-bar">
+        <div class="fgm-editor-switcher" role="group" aria-label={isEn ? 'Jump to demo screen in editor' : '在编辑器中切换演示界面'}>
+          {editorTargets.map((target, idx) => (
+            <button
+              type="button"
+              class="fgm-editor-chip"
+              aria-pressed={idx === 0 ? 'true' : 'false'}
+              data-editor-switch-pkg={target.pkg}
+              data-editor-switch-com={target.com}
+              data-editor-switch-label={target.pkgLabel}
+            >
+              {target.label}
+            </button>
+          ))}
+        </div>
+        <span class="fgm-editor-dialog-hint">
+          {isEn
+            ? 'First load downloads ~5 MB and prompts cross-origin confirmation; switches reuse browser cache.'
+            : '首次加载约 5 MB 并需在编辑器内确认跨源导入；后续切换直接复用本地工作区缓存。'}
+        </span>
+      </div>
+
+      <div class="fgm-editor-dialog-stage">
+        <div class="fgm-editor-loading" data-editor-loading>
+          <span class="fgm-editor-spinner" aria-hidden="true"></span>
+          <p>
+            {isEn
+              ? 'Loading FairyGUI Editor Online and deep-linking JellyMatchDemo…'
+              : '正在加载 FairyGUI Editor Online 并定位《果冻消消乐》目标组件…'}
+          </p>
+          <p class="fgm-editor-loading-sub">
+            {isEn
+              ? 'Prefer a full browser window?'
+              : '更习惯全屏标签页编辑？'}
+            {' '}
+            <a
+              href={DEMO_DEFAULT_EDITOR_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-editor-dialog-external-fallback
+            >
+              {isEn ? 'Open in new tab ↗' : '点击新标签页打开 ↗'}
+            </a>
+          </p>
+        </div>
+        <div class="fgm-editor-mount" data-editor-mount></div>
+      </div>
+    </div>
+  </dialog>
 </section>
 
 <script>
-  for (const root of document.querySelectorAll<HTMLElement>('[data-fgm-tabs^="jelly-demo-"]')) {
-    if (root.dataset.fgmBound === '1') continue;
-    root.dataset.fgmBound = '1';
+  for (const showcase of document.querySelectorAll<HTMLElement>('[data-fgm-showcase]')) {
+    if (showcase.dataset.fgmShowcaseBound === '1') continue;
+    showcase.dataset.fgmShowcaseBound = '1';
 
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-    const panels = Array.from(root.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
+    const editorOrigin = showcase.dataset.editorOrigin || 'https://editor.fairygui.dev/';
+    const canonicalOrigin = showcase.dataset.canonicalOrigin || 'https://maker.fairygui.dev';
+    const archivePath = showcase.dataset.demoArchivePath || '/demos/jelly-match-demo.zip';
+    const projectName = showcase.dataset.demoProjectName || 'JellyMatchDemo';
+    const projectKey = showcase.dataset.demoProjectKey || 'fairygui-maker-jelly-match-demo-v02';
 
-    const activate = (nextTab: HTMLButtonElement, moveFocus: boolean) => {
-      const targetId = nextTab.dataset.tabTarget;
-      for (const tab of tabs) {
-        const selected = tab === nextTab;
-        tab.setAttribute('aria-selected', selected ? 'true' : 'false');
-        tab.tabIndex = selected ? 0 : -1;
+    const resolveAssetUrl = () => {
+      // HTTPS preview/production origins serve their own `/demos/jelly-match-demo.zip` with CORS headers;
+      // local HTTP dev falls back to canonical HTTPS to satisfy Editor Online's Mixed Content policy.
+      if (window.location.protocol === 'https:') {
+        return new URL(archivePath, window.location.origin).href;
       }
-      for (const panel of panels) {
-        const active = panel.id === targetId;
-        if (active) {
-          panel.removeAttribute('hidden');
-          panel.tabIndex = 0;
-        } else {
-          panel.setAttribute('hidden', 'until-found');
-          panel.removeAttribute('tabindex');
-        }
-      }
-      if (moveFocus) nextTab.focus();
+      return `${canonicalOrigin}${archivePath}`;
     };
 
-    for (const [index, tab] of tabs.entries()) {
-      tab.addEventListener('click', () => activate(tab, false));
-      tab.addEventListener('keydown', (event) => {
-        let nextIndex: number | null = null;
-        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
-        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
-        else if (event.key === 'Home') nextIndex = 0;
-        else if (event.key === 'End') nextIndex = tabs.length - 1;
-        if (nextIndex !== null) {
-          event.preventDefault();
-          activate(tabs[nextIndex]!, true);
+    const buildUrl = (pkg: string, com: string) => {
+      const params = new URLSearchParams({
+        asset: resolveAssetUrl(),
+        format: 'zip',
+        name: projectName,
+        projectKey,
+      });
+      if (pkg) params.set('pkg', pkg);
+      if (com) params.set('com', com);
+      return `${editorOrigin}?${params.toString()}`;
+    };
+
+    const tabsRoot = showcase.querySelector<HTMLElement>('[data-fgm-tabs]');
+    const tabs = tabsRoot ? Array.from(tabsRoot.querySelectorAll<HTMLButtonElement>('[role="tab"]')) : [];
+    const panels = tabsRoot ? Array.from(tabsRoot.querySelectorAll<HTMLElement>('[role="tabpanel"]')) : [];
+
+    let activePkg = tabs[0]?.dataset.editorPkg || 'Main';
+    let activeCom = tabs[0]?.dataset.editorCom || '045rt18j';
+    let activePkgLabel = tabs[0]?.dataset.editorPkgLabel || 'Main / MainPanel';
+
+    const syncExternalLinks = () => {
+      const activeUrl = buildUrl(activePkg, activeCom);
+      for (const link of showcase.querySelectorAll<HTMLAnchorElement>('[data-editor-external-link="active"]')) {
+        link.href = activeUrl;
+      }
+      for (const link of showcase.querySelectorAll<HTMLAnchorElement>('[data-editor-external-link="default"]')) {
+        link.href = buildUrl('Main', '045rt18j');
+      }
+      for (const cardLink of showcase.querySelectorAll<HTMLAnchorElement>('a[data-live-editor-launch="card"]')) {
+        const pkg = cardLink.dataset.editorPkg || 'Main';
+        const com = cardLink.dataset.editorCom || '045rt18j';
+        cardLink.href = buildUrl(pkg, com);
+      }
+    };
+
+    if (tabsRoot && tabsRoot.dataset.fgmBound !== '1') {
+      tabsRoot.dataset.fgmBound = '1';
+
+      const activate = (nextTab: HTMLButtonElement, moveFocus: boolean) => {
+        const targetId = nextTab.dataset.tabTarget;
+        activePkg = nextTab.dataset.editorPkg || 'Main';
+        activeCom = nextTab.dataset.editorCom || '045rt18j';
+        activePkgLabel = nextTab.dataset.editorPkgLabel || 'Main / MainPanel';
+        for (const tab of tabs) {
+          const selected = tab === nextTab;
+          tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+          tab.tabIndex = selected ? 0 : -1;
         }
+        for (const panel of panels) {
+          const active = panel.id === targetId;
+          if (active) {
+            panel.removeAttribute('hidden');
+            panel.tabIndex = 0;
+          } else {
+            panel.setAttribute('hidden', 'until-found');
+            panel.removeAttribute('tabindex');
+          }
+        }
+        syncExternalLinks();
+        if (moveFocus) nextTab.focus();
+      };
+
+      for (const [index, tab] of tabs.entries()) {
+        tab.addEventListener('click', () => activate(tab, false));
+        tab.addEventListener('keydown', (event) => {
+          let nextIndex: number | null = null;
+          if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+          else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = tabs.length - 1;
+          if (nextIndex !== null) {
+            event.preventDefault();
+            activate(tabs[nextIndex]!, true);
+          }
+        });
+      }
+
+      for (const panel of panels) {
+        panel.addEventListener('beforematch', () => {
+          const owner = tabs.find((tab) => tab.dataset.tabTarget === panel.id);
+          if (owner) activate(owner, false);
+        });
+      }
+    }
+
+    syncExternalLinks();
+
+    // Wide-screen lazy-mounted Live Editor modal (<dialog>)
+    const dialog = showcase.querySelector<HTMLDialogElement>('[data-live-editor-dialog]');
+    if (!dialog) continue;
+
+    const mount = dialog.querySelector<HTMLElement>('[data-editor-mount]');
+    const loadingEl = dialog.querySelector<HTMLElement>('[data-editor-loading]');
+    const targetBadge = dialog.querySelector<HTMLElement>('[data-editor-target-badge]');
+    const extLink = dialog.querySelector<HTMLAnchorElement>('[data-editor-dialog-external]');
+    const extFallback = dialog.querySelector<HTMLAnchorElement>('[data-editor-dialog-external-fallback]');
+    const closeBtn = dialog.querySelector<HTMLButtonElement>('[data-editor-dialog-close]');
+    const switchButtons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-editor-switch-pkg]'));
+
+    let lastTrigger: HTMLElement | null = null;
+
+    const loadEditorTarget = (pkg: string, com: string, pkgLabel: string) => {
+      const url = buildUrl(pkg, com);
+      if (targetBadge) targetBadge.textContent = pkgLabel;
+      if (extLink) extLink.href = url;
+      if (extFallback) extFallback.href = url;
+
+      for (const btn of switchButtons) {
+        const matched = btn.dataset.editorSwitchPkg === pkg && btn.dataset.editorSwitchCom === com;
+        btn.setAttribute('aria-pressed', matched ? 'true' : 'false');
+      }
+
+      if (!mount) return;
+      if (loadingEl) loadingEl.removeAttribute('hidden');
+      mount.innerHTML = '';
+
+      const iframe = document.createElement('iframe');
+      iframe.className = 'fgm-editor-iframe';
+      iframe.src = url;
+      iframe.title = `FairyGUI Editor Online — ${projectName} (${pkgLabel})`;
+      iframe.allow = 'clipboard-read; clipboard-write; fullscreen';
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      iframe.addEventListener(
+        'load',
+        () => {
+          if (loadingEl) loadingEl.setAttribute('hidden', '');
+        },
+        { once: true },
+      );
+      mount.appendChild(iframe);
+    };
+
+    const openModal = (pkg: string, com: string, pkgLabel: string, trigger: HTMLElement | null) => {
+      lastTrigger = trigger;
+      loadEditorTarget(pkg, com, pkgLabel);
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    };
+
+    const teardownIframe = () => {
+      if (mount && mount.childElementCount > 0) mount.innerHTML = '';
+      if (loadingEl) loadingEl.removeAttribute('hidden');
+      const triggerToRestore = lastTrigger;
+      lastTrigger = null;
+      if (triggerToRestore && typeof triggerToRestore.focus === 'function') {
+        triggerToRestore.focus();
+      }
+    };
+
+    const closeModal = () => {
+      teardownIframe();
+      if (dialog.open) dialog.close();
+    };
+
+    dialog.addEventListener('close', teardownIframe);
+
+    // Click on backdrop dismisses the modal cleanly
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) {
+        closeModal();
+      }
+    });
+
+    closeBtn?.addEventListener('click', () => closeModal());
+
+    for (const btn of switchButtons) {
+      btn.addEventListener('click', () => {
+        const pkg = btn.dataset.editorSwitchPkg || 'Main';
+        const com = btn.dataset.editorSwitchCom || '045rt18j';
+        const label = btn.dataset.editorSwitchLabel || `${pkg} / ${com}`;
+        loadEditorTarget(pkg, com, label);
       });
     }
 
-    for (const panel of panels) {
-      panel.addEventListener('beforematch', () => {
-        const owner = tabs.find((tab) => tab.dataset.tabTarget === panel.id);
-        if (owner) activate(owner, false);
+    for (const trigger of showcase.querySelectorAll<HTMLElement>('[data-live-editor-launch]')) {
+      trigger.addEventListener('click', (event) => {
+        // Respect modifier clicks on card links so users can still Cmd/Ctrl-click into a new tab
+        if (
+          trigger instanceof HTMLAnchorElement &&
+          (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const modeKind = trigger.dataset.liveEditorLaunch;
+        if (modeKind === 'active') {
+          openModal(activePkg, activeCom, activePkgLabel, trigger);
+        } else {
+          const pkg = trigger.dataset.editorPkg || activePkg;
+          const com = trigger.dataset.editorCom || activeCom;
+          const label = trigger.dataset.editorPkgLabel || activePkgLabel;
+          openModal(pkg, com, label, trigger);
+        }
       });
     }
   }

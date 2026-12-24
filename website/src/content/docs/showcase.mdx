@@ -5,6 +5,7 @@ description: 由 FairyGUI Maker 100% 自举打造的 7 屏完整休闲游戏 UI 
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 import DemoShowcase from '../../components/DemoShowcase.astro';
+import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 
 **《果冻消消乐》（`JellyMatchDemo`）** 是随 FairyGUI Maker `v0.2` 发布的官方开源标杆示例工程：从空工程规划、双轨素材生成、组件复用与多态 Controller/Relations 编排，到 100% 三语本地化、Spine 占位集成与原生 **LayaAir 3.4.4 Player** 全屏验收，全程经由 FairyGUI Maker 工具链自举完成。
 
@@ -28,8 +29,8 @@ import DemoShowcase from '../../components/DemoShowcase.astro';
 1. **桌面端 Studio 一键体验（推荐）**  
    下载安装 [FairyGUI Maker 桌面端](/download/)，在启动页直接点击 **「体验官方示例工程」**，会自动在你的文档目录（`Documents/FairyGUI Maker Examples/JellyMatchDemo`）生成一份可自由修改的本地副本，并自动预置工程 UI 规范卡（`ProjectUiSpec`）。随时可在启动页点击「重置副本」恢复初始干净态。
 
-2. **在 FairyGUI Editor Online 在线浏览 / 编辑**  
-   点击上方 **「下载示例工程 ZIP（5 MB）」** 获取 [`jelly-match-demo.zip`](/demos/jelly-match-demo.zip)（标准 POSIX 路径，含全部 7 包、三语 `i18n/` 与 `en` UI Branch），直接拖入 [FairyGUI Editor Online](https://editor.fairygui.dev/) 即可在浏览器中零安装打开。
+2. **在 FairyGUI Editor Online 一键在线浏览 / 编辑**  
+   点击上方 **「在线交互预览工程」** 直接在宽屏弹窗中加载完整工程并自由切换 7 个界面；也可直接通过远程深链一键打开 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online（自动拉取 `jelly-match-demo.zip`）↗</a>，或下载离线包 [`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip) 手动拖入浏览器。
 
 3. **体验同画风 PSD Design Hand-off 或 CLI 只读预览**  
    - **Design Hand-off 实战**：仓库 [`examples/jelly-match-demo/design_sources/DailySignInPopup.psd`](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)（桌面端示例副本中也已内置）提供同画风分层签到设计稿，可直接拖入桌面端工作台体验 PSD 预检、参考层叠图与 Common 复用。

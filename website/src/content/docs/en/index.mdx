@@ -25,12 +25,13 @@ hero:
 import StudioPreview from '../../../components/StudioPreview.astro';
 import DemoShowcase from '../../../components/DemoShowcase.astro';
 import WorkflowTabs from '../../../components/WorkflowTabs.astro';
+import { DEMO_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
 import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
 import shotMultiboard from '../../../assets/screenshots/studio-multiboard.png';
 import shotResources from '../../../assets/screenshots/studio-resources.png';
 import shotMcp from '../../../assets/screenshots/studio-mcp.png';
 
-<div class="fgm-notice">
+<div class="fgm-notice not-content">
   <strong>Early Preview Notice:</strong> FairyGUI Maker is early-stage experimental software and not yet recommended for production projects. Test only on backed-up copies. Built on <a href="https://fairygui.dev/en/">OpenFairyGUI</a>; not an official FairyGUI product (<a href="https://fairygui.com/">fairygui.com</a>).
 </div>
 
@@ -56,9 +57,9 @@ Both the built-in Desktop Studio Agent and external MCP clients share the exact 
       ],
       badges: ['Design Hand-off', 'Process Isolation', 'Common Reuse First'],
       image: shotHandoff,
-      imageAlt: 'FairyGUI Maker Design Hand-off drawer inspecting a multi-layer PSD with composite preview and fidelity badges',
-      imageCaption: 'Design Hand-off drawer: native PSD composite preview with layer fidelity annotations',
-      code: `fairygui-maker handoff extract StarlightEventPopup.psd\n-> inspect_design_handoff(handoffId, sessionId)\n-> import_handoff_assets(conflictPolicy: "reuse-exact")`
+      imageAlt: 'FairyGUI Maker Design Hand-off drawer inspecting Jelly Match DailySignInPopup.psd with native composite preview and 53-node layer tree',
+      imageCaption: 'Design Hand-off drawer: DailySignInPopup.psd native composite preview with layer fidelity badges (zero warnings)',
+      code: `fairygui-maker handoff extract DailySignInPopup.psd\n-> inspect_design_handoff(handoffId, sessionId)\n-> import_handoff_assets(conflictPolicy: "reuse-exact")`
     },
     {
       id: 'studio',
@@ -72,8 +73,8 @@ Both the built-in Desktop Studio Agent and external MCP clients share the exact 
       ],
       badges: ['Electron 45 Shell', 'Multi-Artboard', 'BYOK + Local LLMs'],
       image: shotMultiboard,
-      imageAlt: 'FairyGUI Maker Multi-Resolution Artboard Matrix showing 1920×1080, 2340×1080 ultrawide, 1280×720 HD, and 750×1334 portrait boards simultaneously',
-      imageCaption: 'Multi-Resolution Matrix: verify 16:9, ultrawide, HD, and portrait adaptation in one offscreen context',
+      imageAlt: 'FairyGUI Maker Multi-Resolution Artboard Matrix rendering Jelly Match MainPanel across 1920×1080, 2340×1080 ultrawide, 1280×720 HD, 1024×768 4:3, and 750×1334 portrait boards simultaneously',
+      imageCaption: 'Multi-Resolution Matrix: verify 5 real-stretched Relations artboards (16:9, ultrawide, HD, 4:3, portrait) with zero overflow',
       code: `Open .fairy -> Pick @RewardPanel -> UAM transaction in unsaved draft\n            -> Inspect State Matrix & Multi-Resolution boards\n            -> Approve Save & Publish Verify -> Export .fui`
     },
     {
@@ -88,8 +89,8 @@ Both the built-in Desktop Studio Agent and external MCP clients share the exact 
       ],
       badges: ['Auto 9-Slice', 'Auto / Confirm Modes', 'Lossless Replacement'],
       image: shotResources,
-      imageAlt: 'FairyGUI Maker Resources panel displaying /ai_generated/ game icons, splash artwork, and reusable Common button assets alongside the live canvas',
-      imageCaption: 'Resources panel: /ai_generated/ splash art and stylized game icons alongside shared Common assets',
+      imageAlt: 'FairyGUI Maker Resources panel displaying 78 Jelly Match UI assets (69 images, BitmapFont, 4 WAV SFX, MovieClips & Spine) alongside the live MainPanel canvas',
+      imageCaption: 'Resources panel: 78 Jelly Match assets (images, BitmapFont, audio, and motion) alongside the live canvas',
       code: `-> generate_svg_asset(name: "btn_primary.png", scale9: "auto")\n-> generate_image_asset(items: [{ name: "icon_chest.png", transparent: true }])\n-> import_image_assets(...)`
     },
     {
@@ -113,7 +114,7 @@ Both the built-in Desktop Studio Agent and external MCP clients share the exact 
 
 ## Official Open-Source Demo: Jelly Match UI
 
-100% bootstrapped and verified with FairyGUI Maker itself—7 complete game UI screens, shared `Common` kit, `zh-CN`/`en-US`/`ja-JP` localization + `en` UI Branch, Spine placeholder, BitmapFont, WAV SFX, and a matching `DailySignInPopup.psd`. Launch it in one click from Desktop Studio or import the ZIP directly into [FairyGUI Editor Online](https://editor.fairygui.dev/).
+100% bootstrapped and verified with FairyGUI Maker itself—7 complete game UI screens, shared `Common` kit, `zh-CN`/`en-US`/`ja-JP` localization + `en` UI Branch, Spine placeholder, BitmapFont, WAV SFX, and a matching `DailySignInPopup.psd`. Launch it live inside <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online</a> in one click, or open a writable copy from Desktop Studio.
 
 <DemoShowcase lang="en" mode="compact" />
 
