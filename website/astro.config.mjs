@@ -60,6 +60,11 @@ export default defineConfig({
               slug: 'download',
             },
             {
+              label: '官方示例工程（7 屏）',
+              translations: { en: 'Official Demo (7 Screens)' },
+              slug: 'showcase',
+            },
+            {
               label: '快速开始',
               translations: { en: 'Quick Start' },
               slug: 'guides/getting-started',

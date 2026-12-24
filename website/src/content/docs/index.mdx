@@ -8,10 +8,14 @@ hero:
     - text: 下载桌面端
       link: /download/
       icon: right-arrow
-    - text: 快速开始 / 接入 MCP
+    - text: 官方 7 屏示例工程
+      link: /showcase/
+      icon: rocket
+      variant: secondary
+    - text: 快速开始 / MCP
       link: /guides/getting-started/
       icon: open-book
-      variant: secondary
+      variant: minimal
     - text: GitHub 仓库
       link: https://github.com/OpenFairyGUI/FairyGUI-Maker
       icon: external
@@ -19,6 +23,7 @@ hero:
 ---
 
 import StudioPreview from '../../components/StudioPreview.astro';
+import DemoShowcase from '../../components/DemoShowcase.astro';
 import WorkflowTabs from '../../components/WorkflowTabs.astro';
 import shotHandoff from '../../assets/screenshots/studio-handoff.png';
 import shotMultiboard from '../../assets/screenshots/studio-multiboard.png';
@@ -106,6 +111,12 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
   ]}
 />
 
+## 官方开源示例工程：《果冻消消乐》
+
+由 FairyGUI Maker 自身 100% 自举完成的 7 屏休闲游戏 UI 标杆工程：内置 `Common` 复用组件库、中/英/日三语 `strings.xml` 与 `en` UI Branch、Spine 骨骼、位图字体、音效序列帧与同画风 `DailySignInPopup.psd` 设计稿。桌面端启动页可一键体验，也可下载 ZIP 直接拖入 [FairyGUI Editor Online](https://editor.fairygui.dev/) 在线浏览。
+
+<DemoShowcase lang="zh" mode="compact" />
+
 ## 两种角色，两条零摩擦入口
 
 <WorkflowTabs
@@ -119,7 +130,7 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
       summary: '内置 Node 24 与离屏 Chromium，无需安装 Node.js、无需配置浏览器路径、无需抄写启动 Token。',
       bullets: [
         '从 GitHub Releases 下载 Windows 安装版/便携版或 macOS DMG',
-        '打开本地 .fairy 工程目录，在设置页填入云端 BYOK Key 或本地 Ollama / LM Studio 地址',
+        '启动页一键点击「体验官方示例工程（《果冻消消乐》）」，或打开本地 .fairy 工程，在设置页配置 BYOK / 本地模型',
         '在画布实时审阅并微调，满意后一键「保存并发布验证」或导出 .fui 到客户端工程'
       ],
       badges: ['Windows / macOS', 'safeStorage 加密密钥', '一键导出 .fui'],

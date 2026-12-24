@@ -1,0 +1,45 @@
+---
+title: 官方示例工程：《果冻消消乐》
+description: 由 FairyGUI Maker 100% 自举打造的 7 屏完整休闲游戏 UI 示例工程，支持桌面端一键打开、下载 ZIP 导入 FairyGUI Editor Online，并附带同画风分层 PSD。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import DemoShowcase from '../../components/DemoShowcase.astro';
+
+**《果冻消消乐》（`JellyMatchDemo`）** 是随 FairyGUI Maker `v0.2` 发布的官方开源标杆示例工程：从空工程规划、双轨素材生成、组件复用与多态 Controller/Relations 编排，到 100% 三语本地化、Spine 占位集成与原生 **LayaAir 3.4.4 Player** 全屏验收，全程经由 FairyGUI Maker 工具链自举完成。
+
+<DemoShowcase lang="zh" mode="full" />
+
+## 工程资产与特性覆盖一览
+
+| 模块 / 包 | 核心组件 | 展示的 FairyGUI Maker 能力 |
+|---|---|---|
+| `Common` | `BtnPrimary` / `BtnSecondary` / `BtnAmber` / `BtnClose` / `ItemSlot` / `VolumeSlider` / `ToggleSwitch` / `ProgressBar` | 通用组件沉淀、`scale9` 自动探测、`jelly_num` 位图字体、`fx_sheen` / `fx_sparkle` 序列帧、4 个 WAV 音效与 Spine `jelly_mascot`（`GLoader3D`） |
+| `Main` | `MainPanel` | `1920×1080` 大厅主视觉、资源栏 HUD、底部功能入口与 `langBranch`（`en` 分支）Logo 切换 |
+| `Activity` | `DailySignInPopup`、`TaskPopup` | 七日签到三态网格（已领/可领/未解锁）、双页签 `GList` 与活跃度 `GProgressBar` 里程碑宝箱 |
+| `Shop` | `ShopPopup` | 活动头图 Banner、分类页签与多稀有度道具礼包卡片 |
+| `Social` | `RankPopup` | 前三名金/银/铜冠卡片、滚动排行榜与个人常驻排名栏 |
+| `System` | `SettingsPopup` | BGM/SFX 音量 `GSlider`、音效开关 `ToggleSwitch` 与语言选择 `GComboBox` |
+| `Battle` | `BattleHud` | 局内目标与步数 HUD、底部道具栏与 `playing / pause / victory` 多态结算弹层 |
+
+## 三种方式立即上手
+
+<Steps>
+1. **桌面端 Studio 一键体验（推荐）**  
+   下载安装 [FairyGUI Maker 桌面端](/download/)，在启动页直接点击 **「体验官方示例工程」**，会自动在你的文档目录（`Documents/FairyGUI Maker Examples/JellyMatchDemo`）生成一份可自由修改的本地副本，并自动预置工程 UI 规范卡（`ProjectUiSpec`）。随时可在启动页点击「重置副本」恢复初始干净态。
+
+2. **在 FairyGUI Editor Online 在线浏览 / 编辑**  
+   点击上方 **「下载示例工程 ZIP（5 MB）」** 获取 [`jelly-match-demo.zip`](/demos/jelly-match-demo.zip)（标准 POSIX 路径，含全部 7 包、三语 `i18n/` 与 `en` UI Branch），直接拖入 [FairyGUI Editor Online](https://editor.fairygui.dev/) 即可在浏览器中零安装打开。
+
+3. **体验同画风 PSD Design Hand-off 或 CLI 只读预览**  
+   - **Design Hand-off 实战**：仓库 [`examples/jelly-match-demo/design_sources/DailySignInPopup.psd`](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)（桌面端示例副本中也已内置）提供同画风分层签到设计稿，可直接拖入桌面端工作台体验 PSD 预检、参考层叠图与 Common 复用。
+   - **CLI 只读模式**：
+     ```powershell
+     git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
+     npx @openfairygui/fairygui-maker view ./FairyGUI-Maker/examples/jelly-match-demo
+     ```
+</Steps>
+
+<Aside type="tip" title="二次创作与开源许可">
+  本示例工程随 FairyGUI Maker 仓库以 **MIT** 协议开源，可用于学习 FairyGUI Maker 的 AI 工作流、多语言配置、Design Hand-off 与视觉回归测试基线。
+</Aside>

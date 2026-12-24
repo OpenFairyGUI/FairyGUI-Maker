@@ -1,0 +1,45 @@
+---
+title: Official Demo — Jelly Match UI
+description: A 7-screen casual game UI sample project 100% bootstrapped with FairyGUI Maker — launch in one click from Desktop Studio, import the ZIP into FairyGUI Editor Online, or test PSD Design Hand-off.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import DemoShowcase from '../../../components/DemoShowcase.astro';
+
+**Jelly Match UI (`JellyMatchDemo`)** is the official open-source sample project shipping with FairyGUI Maker `v0.2`. Every package, component, localization table, Spine placeholder, audio cue, and native **LayaAir 3.4.4 Player** check was bootstrapped end-to-end through FairyGUI Maker.
+
+<DemoShowcase lang="en" mode="full" />
+
+## What Is Inside
+
+| Package | Key Components | FairyGUI Maker Capabilities Demonstrated |
+|---|---|---|
+| `Common` | `BtnPrimary`, `BtnSecondary`, `BtnAmber`, `BtnClose`, `ItemSlot`, `VolumeSlider`, `ToggleSwitch`, `ProgressBar` | Reusable Common kit, auto 9-slice, `jelly_num` BitmapFont, `fx_sheen` / `fx_sparkle` MovieClips, 4 WAV SFX, and Spine `jelly_mascot` (`GLoader3D`) |
+| `Main` | `MainPanel` | `1920×1080` hero lobby, currency HUD, feature dock, and `langBranch` (`en` UI Branch) logo swap |
+| `Activity` | `DailySignInPopup`, `TaskPopup` | 7-day sign-in Controller states, tabbed quest `GList`, and `GProgressBar` milestone chests |
+| `Shop` | `ShopPopup` | Promo banner, category tabs, and rarity-tiered bundle cards |
+| `Social` | `RankPopup` | Top-3 crown podium cards, scrollable leaderboard, and pinned self-rank footer |
+| `System` | `SettingsPopup` | BGM/SFX `GSlider` controls, `ToggleSwitch`, and language `GComboBox` |
+| `Battle` | `BattleHud` | Match-3 gameplay HUD, booster dock, and `playing / pause / victory` Controller states |
+
+## Try It Three Ways
+
+<Steps>
+1. **One-Click Launch in Desktop Studio (Recommended)**  
+   Install [FairyGUI Maker Desktop](/en/download/) and click **"体验官方示例工程"** on the welcome launcher. Maker copies a writable workspace into `Documents/FairyGUI Maker Examples/JellyMatchDemo`, seeds its `ProjectUiSpec`, and opens the live 3-pane Studio immediately. You can reset back to a clean copy anytime from the launcher.
+
+2. **Open in FairyGUI Editor Online**  
+   Download [`jelly-match-demo.zip`](/demos/jelly-match-demo.zip) (5 MB, POSIX paths, all 7 packages + `i18n/` + `en` UI Branch) and drop it directly into [FairyGUI Editor Online](https://editor.fairygui.dev/) for instant browser editing.
+
+3. **Test PSD Design Hand-off & CLI Read-Only Preview**  
+   - **Design Hand-off**: Drag `design_sources/DailySignInPopup.psd` (included in both the Desktop copy and [GitHub](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)) into Desktop Studio to try the isolated PSD preflight drawer and onion-skin overlay.
+   - **CLI Read-Only Preview**:
+     ```powershell
+     git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
+     npx @openfairygui/fairygui-maker view ./FairyGUI-Maker/examples/jelly-match-demo
+     ```
+</Steps>
+
+<Aside type="tip" title="MIT Open-Source Sample">
+  The entire `examples/jelly-match-demo/` project is MIT-licensed alongside FairyGUI Maker—feel free to fork it for testing workflows, i18n, visual baselines, or custom MCP agents.
+</Aside>

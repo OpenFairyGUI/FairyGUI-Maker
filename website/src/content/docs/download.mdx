@@ -11,7 +11,7 @@ import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 ## 桌面端 Studio（推荐 · 当前预览 `v0.2.0-rc.2`）
 
-桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge。每个版本均附带 `SHA256SUMS.txt` 校验清单，安装前可自行核验文件哈希。
+桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge，并**内置官方 7 屏示例工程《果冻消消乐》**（启动页一键打开即可试用）。每个版本均附带 `SHA256SUMS.txt` 校验清单，安装前可自行核验文件哈希。
 
 <CardGrid>
   <Card title="Windows (x64)" icon="laptop">
@@ -78,6 +78,10 @@ npm uninstall --global @openfairygui/fairygui-maker
 ```
 
 > 卸载不会删除你的私有数据目录（`--data-dir`、`.fairygui-maker` 或桌面端 `userData/maker-data`），如需彻底清理请在确认不再需要 Artifact 与视觉基线后手动删除。
+
+## 官方开源示例工程包（离线 ZIP）
+
+如果想先在浏览器中体验，或离线查阅完整示例工程结构，可直接下载 **[`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip)** 并拖入 [FairyGUI Editor Online](https://editor.fairygui.dev/)，或前往 [官方示例工程专题](/showcase/) 查看全部 9 张原生 Player 实拍图与配套 PSD 说明。
 
 ## 系统与兼容基线
 
