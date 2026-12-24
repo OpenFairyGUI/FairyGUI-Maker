@@ -1,5 +1,6 @@
-import { Sparkles } from "lucide-react"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
+
+import { BrandLogo } from "@/components/brand-logo"
 
 import { getDesktopApi } from "@/lib/desktop-bridge"
 import type { DesktopWindowState } from "../../desktop/ipc-contract"
@@ -100,9 +101,7 @@ export function DesktopTitleBar({
       <div className={`flex min-w-0 shrink items-center gap-1.5 motion-safe:transition-opacity ${dimClass}`}>
         {left ?? (
           <div className="flex items-center gap-2">
-            <div className="grid size-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-              <Sparkles className="size-3.5" aria-hidden="true" />
-            </div>
+            <BrandLogo className="size-6 shrink-0" />
             <span className="font-heading text-[13px] font-semibold leading-none tracking-tight">FairyGUI Maker</span>
           </div>
         )}

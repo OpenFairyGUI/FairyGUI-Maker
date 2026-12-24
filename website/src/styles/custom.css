@@ -3,41 +3,41 @@
   --sl-font: 'Geist Variable', 'IBM Plex Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --sl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Dark-first Studio accent palette */
-  --sl-color-accent-low: #0c2a3a;
-  --sl-color-accent: #22d3ee;
-  --sl-color-accent-high: #a5f3fc;
+  /* Dark-first FairyGUI orange Studio accent palette */
+  --sl-color-accent-low: #361c06;
+  --sl-color-accent: #f69a24;
+  --sl-color-accent-high: #ffb84d;
 
-  --fgm-surface-0: #0b101b;
-  --fgm-surface-1: #121929;
-  --fgm-surface-2: #192237;
-  --fgm-border: rgba(148, 163, 184, 0.22);
-  --fgm-border-strong: rgba(56, 189, 248, 0.45);
-  --fgm-text: #f1f5f9;
-  --fgm-text-muted: #94a3b8;
-  --fgm-accent: #38bdf8;
+  --fgm-surface-0: #111318;
+  --fgm-surface-1: #171920;
+  --fgm-surface-2: #20232c;
+  --fgm-border: rgba(161, 161, 170, 0.22);
+  --fgm-border-strong: rgba(246, 154, 36, 0.48);
+  --fgm-text: #f4f4f5;
+  --fgm-text-muted: #a1a1aa;
+  --fgm-accent: #ffad33;
   --fgm-emerald: #34d399;
   --fgm-amber: #fbbf24;
-  --fgm-code-bg: #0f172a;
+  --fgm-code-bg: #13151b;
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --sl-color-accent-low: #e0f2fe;
-  --sl-color-accent: #0284c7;
-  --sl-color-accent-high: #0c4a6e;
+  --sl-color-accent-low: #fff1db;
+  --sl-color-accent: #a85500;
+  --sl-color-accent-high: #7c3500;
 
-  --fgm-surface-0: #f8fafc;
+  --fgm-surface-0: #fafaf9;
   --fgm-surface-1: #ffffff;
-  --fgm-surface-2: #f1f5f9;
-  --fgm-border: rgba(15, 23, 42, 0.14);
-  --fgm-border-strong: rgba(2, 132, 199, 0.42);
-  --fgm-text: #0f172a;
-  --fgm-text-muted: #475569;
-  --fgm-accent: #0284c7;
+  --fgm-surface-2: #f4f3f1;
+  --fgm-border: rgba(24, 24, 27, 0.13);
+  --fgm-border-strong: rgba(168, 85, 0, 0.42);
+  --fgm-text: #18181b;
+  --fgm-text-muted: #52525b;
+  --fgm-accent: #a85500;
   --fgm-emerald: #059669;
   --fgm-amber: #b45309;
-  --fgm-code-bg: #f1f5f9;
+  --fgm-code-bg: #f4f3f1;
 }
 
 .fgm-notice {
@@ -53,6 +53,16 @@
 
 .fgm-notice strong {
   color: var(--fgm-amber);
+}
+
+.fgm-notice a {
+  color: var(--fgm-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fgm-notice a:hover {
+  filter: brightness(1.1);
 }
 
 .fgm-pill {
@@ -452,12 +462,12 @@
   padding: 0.36rem 0.78rem;
   font-size: 0.78rem;
   border-color: var(--fgm-border-strong);
-  background: color-mix(in srgb, var(--fgm-accent) 12%, transparent);
+  background: color-mix(in oklab, var(--fgm-accent) 12%, transparent);
   color: var(--fgm-accent);
 }
 
 .fgm-btn--subtle:hover {
-  background: color-mix(in srgb, var(--fgm-accent) 20%, transparent);
+  background: color-mix(in oklab, var(--fgm-accent) 20%, transparent);
 }
 
 .fgm-btn:focus-visible {
@@ -467,7 +477,7 @@
 
 .fgm-btn--primary {
   background: var(--fgm-accent);
-  color: #06131f;
+  color: #1a0f04;
 }
 
 :root[data-theme='light'] .fgm-btn--primary {
@@ -585,7 +595,7 @@
   border: 1px solid var(--fgm-border-strong);
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--fgm-accent) 11%, var(--fgm-surface-1)),
+    color-mix(in oklab, var(--fgm-accent) 11%, var(--fgm-surface-1)),
     var(--fgm-surface-1)
   );
   min-inline-size: 0;
@@ -608,7 +618,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  background: color-mix(in srgb, var(--fgm-accent) 18%, transparent);
+  background: color-mix(in oklab, var(--fgm-accent) 16%, transparent);
   color: var(--fgm-accent);
   border: 1px solid var(--fgm-border-strong);
 }
@@ -754,7 +764,7 @@
 }
 
 .fgm-editor-dialog::backdrop {
-  background: rgba(2, 6, 23, 0.78);
+  background: rgba(10, 8, 6, 0.78);
   backdrop-filter: blur(6px);
 }
 
@@ -857,7 +867,7 @@
 .fgm-editor-chip[aria-pressed='true'] {
   background: var(--fgm-accent);
   border-color: var(--fgm-accent);
-  color: #06131f;
+  color: #1a0f04;
   font-weight: 600;
 }
 
@@ -875,7 +885,7 @@
   inline-size: 100%;
   block-size: 100%;
   min-block-size: 0;
-  background: #0b101b;
+  background: var(--fgm-surface-0);
 }
 
 .fgm-editor-mount {
@@ -888,7 +898,7 @@
   inline-size: 100%;
   block-size: 100%;
   border: 0;
-  background: #0b101b;
+  background: var(--fgm-surface-0);
 }
 
 .fgm-editor-loading {
@@ -952,6 +962,17 @@
 
   .fgm-editor-dialog-hint {
     display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .fgm-btn--primary,
+  .fgm-editor-chip[aria-pressed='true'] {
+    border-color: ButtonText;
+  }
+
+  .fgm-live-badge {
+    border-color: CanvasText;
   }
 }
 

@@ -33,6 +33,7 @@ import {
 } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 
+import { BrandLogo } from "@/components/brand-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ChatMarkdown } from "@/components/ui/chat-markdown"
@@ -2911,17 +2912,20 @@ export function SettingsDialog({ open, initialTab = null, onClose }: { open: boo
                     {/* Version, Channel & Auto-Check Controls */}
                     <section className="space-y-4 rounded-xl border bg-background/50 p-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold text-foreground">FairyGUI Maker Desktop</h3>
-                            {platformBadge ? (
-                              <Badge variant="secondary" className="font-mono text-[10px]">{platformBadge}</Badge>
-                            ) : null}
+                        <div className="flex items-start gap-3">
+                          <BrandLogo className="mt-0.5 size-9 shrink-0" />
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-sm font-semibold text-foreground">FairyGUI Maker Desktop</h3>
+                              {platformBadge ? (
+                                <Badge variant="secondary" className="font-mono text-[10px]">{platformBadge}</Badge>
+                              ) : null}
+                            </div>
+                            <p className="mt-1 font-mono text-xs text-muted-foreground">
+                              当前版本：{appVersion ? `v${appVersion}` : "读取中…"}
+                              {prefsUpdate.lastCheckedAt ? ` · 上次检查：${new Date(prefsUpdate.lastCheckedAt).toLocaleString()}` : ""}
+                            </p>
                           </div>
-                          <p className="mt-1 font-mono text-xs text-muted-foreground">
-                            当前版本：{appVersion ? `v${appVersion}` : "读取中…"}
-                            {prefsUpdate.lastCheckedAt ? ` · 上次检查：${new Date(prefsUpdate.lastCheckedAt).toLocaleString()}` : ""}
-                          </p>
                         </div>
                         <div className="flex items-center gap-2">
                           <Button

@@ -61,6 +61,7 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Layout, PanelImperativeHandle } from "react-resizable-panels"
 
+import { BrandLogo } from "@/components/brand-logo"
 import { DesktopBoardView, DRAG_COMPONENT_MIME, type FreeBoardItem } from "@/components/desktop-board-view"
 import { CraftLintDialog, LocalizationManagerDialog } from "@/components/desktop-craft-i18n-dialogs"
 import { DesktopChatPanel } from "@/components/desktop-chat-panel"
@@ -679,9 +680,7 @@ function DesktopLauncher({
         windowState={windowState}
         left={(
           <div className="flex min-w-0 items-center gap-2">
-            <div className="grid size-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-              <Sparkles className="size-3.5" aria-hidden="true" />
-            </div>
+            <BrandLogo className="size-6 shrink-0" />
             <span className="font-heading text-[13px] font-semibold leading-none tracking-tight">FairyGUI Maker</span>
             {appVersion ? (
               <span className="rounded border border-border/80 bg-background/70 px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
@@ -3029,9 +3028,7 @@ function DesktopStudioWorkspace({
         windowState={windowState}
         left={(
           <>
-            <div className="grid size-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-              <Sparkles className="size-3.5" aria-hidden="true" />
-            </div>
+            <BrandLogo className="size-6 shrink-0" />
             <Button
               type="button"
               variant="ghost"

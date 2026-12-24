@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useRouterState } from "@tanstack/react-router"
-import { Boxes, CircleGauge, Eye, FileInput, FolderKanban, Images, Play } from "lucide-react"
+import { CircleGauge, Eye, FileInput, FolderKanban, Images, Play } from "lucide-react"
 import { Suspense, lazy } from "react"
 
+import { BrandLogo } from "@/components/brand-logo"
 import { DesktopTitleBar } from "@/components/desktop-titlebar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -38,9 +39,7 @@ export function WorkbenchLayout() {
       <ResizablePanel id="navigation" defaultSize="18" minSize={220} maxSize={360} className="min-w-0 bg-sidebar">
         <aside className="flex h-full min-h-screen flex-col border-r border-sidebar-border p-4">
           <div className="mb-7 flex items-center gap-3 px-2">
-            <div className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <Boxes className="size-5" />
-            </div>
+            <BrandLogo className="size-9 shrink-0" />
             <div>
               <div className="font-heading font-semibold">FairyGUI Maker</div>
               <div className="text-xs text-muted-foreground">Workbench</div>
