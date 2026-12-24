@@ -747,6 +747,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       applySlices: (input: Parameters<DesktopProjectService["applySlices"]>[0]) => desktopProjects.applySlices(input),
       importMediaFiles: (input: Parameters<DesktopProjectService["importMediaFiles"]>[0]) => desktopProjects.importMediaFiles(input),
       listDesignPlugins: () => designHandoffs.listPlugins(),
+      checkDesignPluginHealth: (pluginId: string, timeoutMs?: number) => designPluginHost.health(pluginId, timeoutMs),
       setDesignPluginEnabled: (pluginId: string, enabled: boolean) => designHandoffs.setExternalPluginEnabled(pluginId, enabled),
       installExternalDesignPlugin: (sourceDir: string) => designHandoffs.installExternalPlugin(sourceDir),
       uninstallExternalDesignPlugin: (pluginId: string) => designHandoffs.uninstallExternalPlugin(pluginId),

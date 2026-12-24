@@ -67,8 +67,10 @@ try {
     windowStateCheck?: boolean
     sharpBytes: number
     resvgBytes: number
-    canvasBytes: number
     desktopEnabled: boolean
+    jellySampleAvailable?: boolean
+    psdPluginHealthy?: boolean
+    figmaPluginHealthy?: boolean
     openedProjectName: string | null
     webglSkipped?: boolean
     headlessPngBytes: number
@@ -79,10 +81,12 @@ try {
   assert.equal(report.appVersion, packageJson.version, `Desktop app version must match package.json (${packageJson.version}), got ${report.appVersion}`)
   assert.equal(report.windowStateCheck, true, "Custom frameless window state IPC must return structured boolean state")
   assert.equal(report.desktopEnabled, true)
+  assert.equal(report.jellySampleAvailable, true, "Bundled jelly-match-demo sample project must be discoverable")
+  assert.equal(report.psdPluginHealthy, true, "Builtin PSD design plugin worker must pass health check")
+  assert.equal(report.figmaPluginHealthy, true, "Builtin Figma design plugin worker must pass health check")
   assert.equal(report.openedProjectName, "SmokeProject")
   assert.ok(report.sharpBytes > 0, "sharp native module must encode PNG")
   assert.ok(report.resvgBytes > 0, "@resvg/resvg-js native module must render PNG")
-  assert.ok(report.canvasBytes > 0, "@napi-rs/canvas native module must render PNG")
   if (skipWebgl) {
     assert.equal(report.webglSkipped, true)
   } else {
@@ -93,7 +97,8 @@ try {
   assert.deepEqual(strayLocks, [], `Desktop must not leave backend lock/coordination files beside the project: ${strayLocks.join(", ")}`)
   console.log(
     `\n[PASS] Desktop smoke verified (${packagedExe ? "packaged exe" : "dev electron"}): `
-    + `native(sharp=${report.sharpBytes}B, resvg=${report.resvgBytes}B, canvas=${report.canvasBytes}B), `
+    + `native(sharp=${report.sharpBytes}B, resvg=${report.resvgBytes}B), `
+    + `plugins(psd=ok, figma=ok), `
     + (skipWebgl ? "webgl=skipped (GPU-less VM)" : `headless LayaAir PNG = ${report.headlessPngBytes} bytes, multi-artboards = ${report.multiArtboardCount}`),
   )
 } finally {

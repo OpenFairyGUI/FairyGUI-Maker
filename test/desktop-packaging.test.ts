@@ -86,6 +86,7 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   for (const [dep, range] of Object.entries(pkg.dependencies)) {
     assert.ok(!/^[\^~]/.test(range), `Production dependency "${dep}" must use an exact version pin, got "${range}"`)
   }
+  assert.equal(pkg.dependencies["@napi-rs/canvas"], undefined, "@napi-rs/canvas should stay removed in favor of @resvg/resvg-js + sharp")
   assert.ok(pkg.scripts["icons:desktop"])
   assert.ok(pkg.scripts["package:win"])
   assert.ok(pkg.scripts["package:mac:arm64"])
@@ -93,6 +94,15 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
 
   // electron-builder.yml checks: icons, entitlements, APFS DMG, URL-safe artifact names (no spaces), CLI-controlled arch.
   assert.match(builderYml, /buildResources:\s*build/)
+  assert.match(builderYml, /electronLanguages:\s*\r?\n\s*-\s*en-US\r?\n\s*-\s*zh-CN/)
+  assert.match(builderYml, /afterPack:\s*scripts\/electron-after-pack\.cjs/)
+  assert.match(builderYml, /differentialPackage:\s*false/)
+  assert.match(builderYml, /\*\*\/node_modules\/detect-libc\/\*\*/)
+  assert.match(builderYml, /\*\*\/node_modules\/semver\/\*\*/)
+  assert.doesNotMatch(builderYml, /@napi-rs/, "electron-builder.yml should no longer reference removed @napi-rs/canvas")
+  assert.doesNotMatch(builderYml, /^\s*-\s*dist\/server\/\*\*/m, "desktop bundle should not ship unused dist/server")
+  assert.match(builderYml, /!node_modules\/\*\*\/\.v8-cache\/\*\*/)
+  assert.match(builderYml, /!node_modules\/\*\*\/\*\.map/)
   assert.match(builderYml, /icon:\s*build\/icon\.ico/)
   assert.match(builderYml, /icon:\s*build\/icon\.icns/)
   assert.match(builderYml, /entitlements:\s*build\/entitlements\.mac\.plist/)
@@ -121,4 +131,24 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   const packageScript = await readFile(path.join(root, "scripts", "package-desktop.mjs"), "utf-8")
   assert.match(packageScript, /OPTIONAL_SIGNING_ENV_KEYS/)
   assert.match(packageScript, /delete env\[key\]/)
+  assert.match(packageScript, /"examples\/jelly-match-demo"/, "package-desktop.mjs must stage examples/jelly-match-demo for extraResources")
+  assert.doesNotMatch(packageScript, /"dist\/server"/, "package-desktop.mjs should not stage unused dist/server")
+  assert.match(packageScript, /RUNTIME_EXTERNAL_DEP_NAMES/, "package-desktop.mjs should only stage minimal runtime external dependencies")
+
+  // Non-web Vite builds must disable publicDir so public/viewer-runtime is not duplicated into server/desktop/plugin outputs,
+  // and desktop/plugin bundles must inline pure-JS dependencies while keeping playwright-core lazy-loaded.
+  const [serverVite, desktopVite, pluginsScript, headlessBrowserSrc, afterPackSrc] = await Promise.all([
+    readFile(path.join(root, "vite.server.config.ts"), "utf-8"),
+    readFile(path.join(root, "vite.desktop.config.ts"), "utf-8"),
+    readFile(path.join(root, "scripts", "build-design-plugins.mjs"), "utf-8"),
+    readFile(path.join(root, "src", "server", "headless-browser.ts"), "utf-8"),
+    readFile(path.join(root, "scripts", "electron-after-pack.cjs"), "utf-8"),
+  ])
+  assert.match(serverVite, /publicDir:\s*false/)
+  assert.match(desktopVite, /publicDir:\s*false/)
+  assert.match(desktopVite, /noExternal:/)
+  assert.match(pluginsScript, /publicDir:\s*false/)
+  assert.match(pluginsScript, /noExternal:/)
+  assert.doesNotMatch(headlessBrowserSrc, /^import\s+\{[^}]*\bchromium\b[^}]*\}\s+from\s+["']playwright-core["']/m, "playwright-core must be lazy-imported so packaged desktop builds never fail on startup")
+  assert.match(afterPackSrc, /dxcompiler\.dll/, "afterPack hook must prune unused Windows dxcompiler.dll")
 })

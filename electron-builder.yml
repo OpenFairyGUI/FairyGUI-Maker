@@ -4,16 +4,20 @@ copyright: Copyright © OpenFairyGUI Contributors
 directories:
   buildResources: build
   output: release
+electronLanguages:
+  - en-US
+  - zh-CN
+afterPack: scripts/electron-after-pack.cjs
 asar: true
 asarUnpack:
   - "**/node_modules/sharp/**"
   - "**/node_modules/@img/**"
+  - "**/node_modules/detect-libc/**"
+  - "**/node_modules/semver/**"
   - "**/node_modules/@resvg/**"
-  - "**/node_modules/@napi-rs/**"
   - "dist/design-plugins/**"
 files:
   - dist/web/**
-  - dist/server/**
   - dist/design-plugins/**
   - dist-desktop/**
   - package.json
@@ -24,6 +28,11 @@ files:
   - node_modules/**
   - "!node_modules/playwright-core/**"
   - "!node_modules/.cache/**"
+  - "!node_modules/**/.v8-cache/**"
+  - "!node_modules/**/*.map"
+  - "!node_modules/**/*.{ts,tsx,d.mts,d.cts,md,mdx,markdown}"
+  - "!node_modules/ag-psd/{src,dist-es}/**"
+  - "!node_modules/ag-psd/dist/bundle.js"
 extraResources:
   - from: examples/jelly-match-demo
     to: examples/jelly-match-demo
@@ -37,6 +46,7 @@ portable:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  differentialPackage: false
   artifactName: "FairyGUI-Maker-${version}-win-${arch}-setup.${ext}"
 mac:
   icon: build/icon.icns

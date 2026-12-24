@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process"
+import { realpathSync } from "node:fs"
 import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -100,6 +102,10 @@ async function assertPathExists(filePath, hint) {
 }
 
 // Verify required build resources exist before building.
+await assertPathExists(
+  path.join(root, "examples", "jelly-match-demo", "JellyMatchDemo.fairy"),
+  "Official JellyMatchDemo sample project must exist for desktop extraResources",
+)
 if (isMacTarget) {
   await assertPathExists(path.join(root, "build", "icon.icns"), "Run `pnpm icons:desktop` to generate icons")
   await assertPathExists(path.join(root, "build", "entitlements.mac.plist"), "Required for macOS packaging")
@@ -120,10 +126,29 @@ if (!electronVersion) throw new Error("electron version missing in package.json 
 await rm(stagingDir, { recursive: true, force: true })
 await mkdir(stagingDir, { recursive: true })
 
-// Stage a clean flat production dependency tree scoped to the exact target OS + CPU architecture,
-// without pnpm symlinks and without playwright-core.
-const prodDeps = { ...(pkg.dependencies ?? {}) }
-delete prodDeps["playwright-core"]
+// Stage a minimal flat production dependency tree scoped to the exact target OS + CPU architecture.
+// Pure-JS dependencies are bundled into dist-desktop/main.mjs and dist/design-plugins/*/worker.mjs;
+// only native addons (+ sharp's tiny JS deps) and jiti (dynamically loaded by @openfairygui/functions
+// for user TS codegen plugins) need to remain in node_modules.
+function resolveInstalledJitiVersion() {
+  const functionsPkgPath = realpathSync(path.join(root, "node_modules", "@openfairygui", "functions", "package.json"))
+  const fromFunctions = createRequire(functionsPkgPath)
+  const jitiPkg = fromFunctions("jiti/package.json")
+  if (typeof jitiPkg?.version !== "string" || !jitiPkg.version) {
+    throw new Error("Unable to resolve installed jiti version from @openfairygui/functions")
+  }
+  return jitiPkg.version
+}
+
+const RUNTIME_EXTERNAL_DEP_NAMES = ["@resvg/resvg-js", "sharp"]
+const runtimeDeps = {}
+for (const depName of RUNTIME_EXTERNAL_DEP_NAMES) {
+  const version = pkg.dependencies?.[depName]
+  if (!version) throw new Error(`Missing required desktop runtime dependency "${depName}" in package.json`)
+  runtimeDeps[depName] = version
+}
+runtimeDeps.jiti = resolveInstalledJitiVersion()
+
 const stagedPackageJson = {
   name: "fairygui-maker-desktop",
   productName: "FairyGUI Maker",
@@ -133,7 +158,7 @@ const stagedPackageJson = {
   license: pkg.license,
   type: "module",
   main: "dist-desktop/main.mjs",
-  dependencies: prodDeps,
+  dependencies: runtimeDeps,
   pnpm: {
     ...(pkg.pnpm ?? {}),
     supportedArchitectures: {
@@ -158,7 +183,9 @@ const msvcSuffix = targetOs === "win32" ? "-msvc" : ""
 const expectedNativePackages = [
   path.join("@img", `sharp-${targetOs}-${targetArch}`),
   path.join("@resvg", `resvg-js-${targetOs}-${targetArch}${msvcSuffix}`),
-  path.join("@napi-rs", `canvas-${targetOs}-${targetArch}${msvcSuffix}`),
+  "detect-libc",
+  "semver",
+  "jiti",
 ]
 for (const nativePkg of expectedNativePackages) {
   await assertPathExists(
@@ -170,9 +197,9 @@ for (const nativePkg of expectedNativePackages) {
 for (const item of [
   "build",
   "dist/web",
-  "dist/server",
   "dist/design-plugins",
   "dist-desktop",
+  "examples/jelly-match-demo",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "vendor-runtime.lock.json",
@@ -214,6 +241,7 @@ const builderArgs = [
   `--projectDir=${stagingDir}`,
   `--publish=${publishMode}`,
   `-c.electronVersion=${electronVersion}`,
+  `-c.afterPack=${path.join(root, "scripts", "electron-after-pack.cjs")}`,
   `-c.directories.buildResources=${path.join(stagingDir, "build")}`,
   `-c.directories.output=${path.join(root, "release")}`,
   ...platformArgs,

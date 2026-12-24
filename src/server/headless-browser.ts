@@ -1,4 +1,4 @@
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
+import type { Browser, BrowserContext, Page } from "playwright-core"
 
 import { COOKIE_NAME } from "./auth"
 
@@ -90,6 +90,7 @@ export function createHeadlessBrowser({
 
   const launch = async (): Promise<HeadlessBrowserInstance> => {
     if (launchBrowser) return launchBrowser()
+    const { chromium } = await import("playwright-core")
     const failures: string[] = []
     for (const candidate of channel ? [channel] : ["chrome", "msedge"] as const) {
       try {

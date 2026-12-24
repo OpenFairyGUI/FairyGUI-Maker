@@ -1261,17 +1261,13 @@ function registerIpc(
 async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>, win: BrowserWindow) {
   const { default: sharp } = await import("sharp")
   const { Resvg } = await import("@resvg/resvg-js")
-  const { createCanvas } = await import("@napi-rs/canvas")
 
   const png = await sharp({
     create: { width: 16, height: 16, channels: 4, background: { r: 64, g: 128, b: 255, alpha: 1 } },
   }).png().toBuffer()
-  const svgPng = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#22c55e"/></svg>').render().asPng()
-  const skiaCanvas = createCanvas(16, 16)
-  const skiaCtx = skiaCanvas.getContext("2d")
-  skiaCtx.fillStyle = "#38bdf8"
-  skiaCtx.fillRect(0, 0, 16, 16)
-  const canvasPng = skiaCanvas.toBuffer("image/png")
+  const svgPng = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#22c55e"/></svg>', {
+    font: { loadSystemFonts: false },
+  }).render().asPng()
   const bridgeCheck = await win.webContents.executeJavaScript("Boolean(window.makerDesktop && window.makerDesktop.isDesktop === true)")
   const appVersion = await win.webContents.executeJavaScript("window.makerDesktop.getAppVersion()") as string
   const windowStateCheck = await win.webContents.executeJavaScript(
@@ -1281,6 +1277,14 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
     headers: { Authorization: `Bearer ${host.token}` },
   })
   const statusJson = await statusResponse.json() as { desktop?: { enabled?: boolean }; host?: { status?: string } }
+  const sampleProjects = await host.desktop.listSampleProjects()
+  const jellySampleAvailable = sampleProjects.some((item) => item.id === "jelly-match-demo" && item.available)
+  const [psdPluginHealth, figmaPluginHealth] = await Promise.all([
+    host.desktop.checkDesignPluginHealth("maker.builtin.psd"),
+    host.desktop.checkDesignPluginHealth("maker.builtin.figma"),
+  ])
+  const psdPluginHealthy = psdPluginHealth.ready === true
+  const figmaPluginHealthy = figmaPluginHealth.ready === true
 
   let openedProjectName: string | null = null
   let headlessPngBytes = 0
@@ -1352,9 +1356,11 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
       && windowStateCheck === true
       && statusJson.host?.status === "running"
       && statusJson.desktop?.enabled === true
+      && jellySampleAvailable === true
+      && psdPluginHealthy === true
+      && figmaPluginHealthy === true
       && png.byteLength > 0
       && svgPng.byteLength > 0
-      && canvasPng.byteLength > 0
       && (!SMOKE_PROJECT_ARG || SMOKE_SKIP_WEBGL || (headlessPngBytes > 0 && multiArtboardCount === 2)),
     origin: host.origin,
     bridgeCheck,
@@ -1362,8 +1368,10 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
     windowStateCheck,
     sharpBytes: png.byteLength,
     resvgBytes: svgPng.byteLength,
-    canvasBytes: canvasPng.byteLength,
     desktopEnabled: statusJson.desktop?.enabled ?? false,
+    jellySampleAvailable,
+    psdPluginHealthy,
+    figmaPluginHealthy,
     openedProjectName,
     webglSkipped: SMOKE_SKIP_WEBGL,
     headlessPngBytes,
