@@ -22,10 +22,12 @@ const MAX_STORED_ASSETS = 200
 const MAX_SVG_BYTES = 128 * 1024
 const MAX_LOCAL_IMAGE_BYTES = 16 * 1024 * 1024
 const MAX_LOCAL_IMPORT_BATCH = 10
-const MAX_IMPORT_BATCH = 30
+const MAX_IMPORT_BATCH = 64
+const MAX_SPRITE_SHEET_CELLS = 64
 const MIN_DIMENSION = 16
 const MAX_DIMENSION = 2048
 const DEFAULT_FOLDER_PATH = "/ai_generated/"
+const DEFAULT_SPRITE_SHEET_FOLDER_PATH = "/ai_generated/icons/"
 const ASSET_ID_PATTERN = /^gen_[a-f0-9]{12,32}$/
 const SUPPORTED_LOCAL_IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"])
 
@@ -243,12 +245,64 @@ export type ImportLocalImageItemInput = {
   height?: number
   folderPath?: string
   transparent?: boolean
+  removeInteriorHoles?: boolean
   scale9?: GeneratedAssetScale9Option
   trimTransparent?: boolean
   conflictPolicy?: GeneratedAssetConflictPolicy
   prompt?: string
   description?: string
 }
+
+export type SliceSpriteSheetAssetsInput = {
+  sessionId: string
+  expectedRevision: number
+  packageId: string
+  filePath: string
+  columns: number
+  rows: number
+  names?: Array<string | null>
+  insetPx?: number
+  width?: number
+  height?: number
+  category?: GeneratedAssetCategory
+  folderPath?: string
+  transparent?: boolean
+  removeInteriorHoles?: boolean
+  trimTransparent?: boolean
+  conflictPolicy?: GeneratedAssetConflictPolicy
+  prompt?: string
+}
+
+export type SliceSpriteSheetAssetsResult =
+  | {
+    ok: true
+    packageId: string
+    revision: number
+    sourceSize: { width: number; height: number }
+    grid: { columns: number; rows: number; insetPx: number }
+    summary: { added: number; replaced: number; reused: number; skipped: number }
+    imported: Array<{
+      assetId: string
+      row: number
+      col: number
+      name: string
+      path: string
+      resourceId: string
+      uiUrl: string
+      status: "added" | "replaced" | "reused"
+      width: number
+      height: number
+      backgroundRemoved: boolean
+    }>
+    skipped: Array<{ row: number; col: number; name?: string; reason: string }>
+    errors: Array<{ row: number; col: number; name?: string; error: string }>
+    hint: string
+    previewPngBytes?: Uint8Array<ArrayBuffer>
+  }
+  | {
+    ok: false
+    error: { code: string; message: string }
+  }
 
 export type ImportLocalImageAssetsResult =
   | {
@@ -258,6 +312,7 @@ export type ImportLocalImageAssetsResult =
     summary: { added: number; replaced: number; reused: number; skipped: number }
     results: ImportGeneratedAssetResultItem[]
     errors: Array<{ filePath: string; error: string }>
+    warnings?: string[]
     previewPngBytes?: Uint8Array<ArrayBuffer>
   }
   | {
@@ -1405,15 +1460,18 @@ export class GeneratedAssetStore {
       expectedRevision: input.expectedRevision,
     })
     if (!stateCheck.ok) return { ok: false, error: stateCheck.error }
-    if (!stateCheck.data.project.packages.some((pkg) => pkg.id === input.packageId)) {
+    const targetPkg = stateCheck.data.project.packages.find((pkg) => pkg.id === input.packageId)
+    if (!targetPkg) {
       return {
         ok: false,
         error: { code: "package_not_found", message: `目标包不存在：${input.packageId}` },
       }
     }
+    const isSharedPackage = /^(?:common|shared|basic|basics|base|public|global|ui[_-]?common|comm)$/i.test(targetPkg.name.trim())
 
     const stagedInputs: ImportGeneratedAssetItemInput[] = []
     const errors: Array<{ filePath: string; error: string }> = []
+    const warnings: string[] = []
     let firstPreviewBytes: Uint8Array<ArrayBuffer> | undefined
 
     for (const item of input.items) {
@@ -1505,6 +1563,7 @@ export class GeneratedAssetStore {
         height: targetHeight,
         category,
         transparent,
+        removeInteriorHoles: item.removeInteriorHoles,
         trimTransparent: item.trimTransparent,
         scale9: item.scale9,
       })
@@ -1529,6 +1588,18 @@ export class GeneratedAssetStore {
         provider: "external-agent",
       })
       if (!firstPreviewBytes) firstPreviewBytes = processed.result.pngBytes
+
+      const maxEdge = Math.max(processed.result.width, processed.result.height)
+      const isLargeSquare = processed.result.width === processed.result.height && maxEdge >= 768
+      if (isLargeSquare && (category === "icon" || category === "other")) {
+        warnings.push(
+          `已导入大尺寸方形图「${staged.name}」（${processed.result.width}×${processed.result.height}）：若这是多图标网格雪碧图，强烈建议改用 slice_sprite_sheet_assets 切分为独立小散图，切勿在组件里用 mask 遮罩裁切整张大图。`,
+        )
+      } else if (isSharedPackage && maxEdge >= 1024) {
+        warnings.push(
+          `已将大图「${staged.name}」（${processed.result.width}×${processed.result.height}）导入常驻通用包「${targetPkg.name}」：场景/立绘大图建议放入按需加载的业务分包，以控制常驻图集显存。`,
+        )
+      }
 
       stagedInputs.push({
         assetId: staged.assetId,
@@ -1563,6 +1634,331 @@ export class GeneratedAssetStore {
     return {
       ...imported,
       errors,
+      ...(warnings.length > 0 ? { warnings } : {}),
+      previewPngBytes: firstPreviewBytes,
+    }
+  }
+
+  async sliceSpriteSheetAssets(
+    input: SliceSpriteSheetAssetsInput,
+    runtime: OpenFairyGuiBackendRuntime,
+  ): Promise<SliceSpriteSheetAssetsResult> {
+    const columns = Math.round(input.columns)
+    const rows = Math.round(input.rows)
+    if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || columns > 16 || rows < 1 || rows > 16) {
+      return {
+        ok: false,
+        error: { code: "invalid_sprite_sheet_grid", message: "columns 与 rows 必须为 1–16 之间的整数。" },
+      }
+    }
+    const totalCells = columns * rows
+    if (totalCells > MAX_SPRITE_SHEET_CELLS) {
+      return {
+        ok: false,
+        error: { code: "sprite_sheet_too_many_cells", message: `单次网格切分最多支持 ${MAX_SPRITE_SHEET_CELLS} 个格（当前 ${columns}×${rows}=${totalCells}）。` },
+      }
+    }
+    if (input.names && input.names.length > totalCells) {
+      return {
+        ok: false,
+        error: { code: "sprite_sheet_names_overflow", message: `names 数量 (${input.names.length}) 超过网格总格数 (${totalCells})。` },
+      }
+    }
+    const insetPx = Math.max(0, Math.min(32, Math.round(input.insetPx ?? 0)))
+
+    const stateCheck = runtime.readSessionState({
+      sessionId: input.sessionId,
+      expectedRevision: input.expectedRevision,
+    })
+    if (!stateCheck.ok) return { ok: false, error: stateCheck.error }
+    if (!stateCheck.data.project.packages.some((pkg) => pkg.id === input.packageId)) {
+      return {
+        ok: false,
+        error: { code: "package_not_found", message: `目标包不存在：${input.packageId}` },
+      }
+    }
+
+    const rawPath = input.filePath.trim()
+    const ext = path.extname(rawPath).toLowerCase()
+    if (!rawPath || !SUPPORTED_LOCAL_IMAGE_EXTS.has(ext)) {
+      return {
+        ok: false,
+        error: { code: "unsupported_image_format", message: "仅支持切分本地 PNG / JPG / WebP 图像文件。" },
+      }
+    }
+
+    let canonicalFile: string
+    try {
+      const resolved = path.resolve(rawPath)
+      const info = await stat(resolved)
+      if (!info.isFile() || info.size <= 0 || info.size > MAX_LOCAL_IMAGE_BYTES) {
+        return {
+          ok: false,
+          error: { code: "invalid_image_file", message: "网格图文件不存在、为空或超过 16 MiB 限制。" },
+        }
+      }
+      canonicalFile = await realpath(resolved)
+      await assertNotPrivateMakerPath(canonicalFile, this.dataDir)
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: "image_read_failed", message: error instanceof Error ? error.message : String(error) },
+      }
+    }
+
+    let rawBytes: Uint8Array<ArrayBuffer>
+    let sourceWidth: number
+    let sourceHeight: number
+    try {
+      rawBytes = Uint8Array.from(await readFile(canonicalFile))
+      const meta = await sharp(rawBytes).metadata()
+      if (!meta.width || !meta.height) {
+        return { ok: false, error: { code: "invalid_image_data", message: "无法解码为有效的光栅图像。" } }
+      }
+      sourceWidth = meta.width
+      sourceHeight = meta.height
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: "image_decode_failed", message: `读取或解码图像失败：${error instanceof Error ? error.message : String(error)}` },
+      }
+    }
+
+    const baseCellW = Math.floor(sourceWidth / columns) - insetPx * 2
+    const baseCellH = Math.floor(sourceHeight / rows) - insetPx * 2
+    if (baseCellW < 4 || baseCellH < 4) {
+      return {
+        ok: false,
+        error: {
+          code: "sprite_sheet_cell_too_small",
+          message: `切分后单元格过小（${baseCellW}×${baseCellH}px），请检查 columns/rows 或减小 insetPx。`,
+        },
+      }
+    }
+
+    const defaultW = Math.max(MIN_DIMENSION, Math.min(512, baseCellW))
+    const defaultH = Math.max(MIN_DIMENSION, Math.min(512, baseCellH))
+    const targetWidth = input.width ?? defaultW
+    const targetHeight = input.height ?? defaultH
+    if (
+      !Number.isInteger(targetWidth)
+      || !Number.isInteger(targetHeight)
+      || targetWidth < MIN_DIMENSION
+      || targetHeight < MIN_DIMENSION
+      || targetWidth > MAX_DIMENSION
+      || targetHeight > MAX_DIMENSION
+    ) {
+      return {
+        ok: false,
+        error: { code: "invalid_target_dimensions", message: `目标尺寸必须为 ${MIN_DIMENSION}–${MAX_DIMENSION} 之间的整数像素。` },
+      }
+    }
+
+    const category: GeneratedAssetCategory = input.category ?? "icon"
+    const transparent = input.transparent ?? (category === "icon" || category === "decoration")
+    const trimTransparent = input.trimTransparent ?? transparent
+    const folderPath = normalizeGeneratedFolderPath(input.folderPath ?? DEFAULT_SPRITE_SHEET_FOLDER_PATH)
+    const conflictPolicy: GeneratedAssetConflictPolicy = input.conflictPolicy ?? "replace"
+    const sheetStem = path.basename(canonicalFile, ext).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]+/g, "_") || "sheet"
+    const batchId = `sheet_${randomBytes(6).toString("hex")}`
+
+    const stagedInputs: ImportGeneratedAssetItemInput[] = []
+    const stagedMetaByAssetId = new Map<string, { row: number; col: number; width: number; height: number; backgroundRemoved: boolean }>()
+    const skipped: Array<{ row: number; col: number; name?: string; reason: string }> = []
+    const errors: Array<{ row: number; col: number; name?: string; error: string }> = []
+    let firstPreviewBytes: Uint8Array<ArrayBuffer> | undefined
+
+    const maxCellsToProcess = input.names ? input.names.length : totalCells
+    for (let idx = 0; idx < maxCellsToProcess; idx += 1) {
+      const row = Math.floor(idx / columns)
+      const col = idx % columns
+      const rawName = input.names ? input.names[idx] : `${sheetStem}_r${row}_c${col}`
+      if (rawName === null || (typeof rawName === "string" && rawName.trim() === "")) {
+        skipped.push({ row, col, reason: "调用方显式留空跳过该格" })
+        continue
+      }
+      const cleanName = sanitizeGeneratedPngName(String(rawName))
+      if (!cleanName) {
+        errors.push({ row, col, name: String(rawName), error: `无效的图标文件名：${rawName}` })
+        continue
+      }
+
+      const x0 = Math.round((col * sourceWidth) / columns) + insetPx
+      const x1 = Math.round(((col + 1) * sourceWidth) / columns) - insetPx
+      const y0 = Math.round((row * sourceHeight) / rows) + insetPx
+      const y1 = Math.round(((row + 1) * sourceHeight) / rows) - insetPx
+      const extractW = Math.max(1, Math.min(sourceWidth - x0, x1 - x0))
+      const extractH = Math.max(1, Math.min(sourceHeight - y0, y1 - y0))
+
+      try {
+        const cellExtracted = await sharp(rawBytes)
+          .extract({ left: x0, top: y0, width: extractW, height: extractH })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true })
+
+        // Detect completely blank (fully transparent or uniform flat-color) grid cells before post-processing.
+        const rawCellData = cellExtracted.data
+        const cellPixelCount = cellExtracted.info.width * cellExtracted.info.height
+        let nonTransparentCount = 0
+        let nonUniformCount = 0
+        const refR = rawCellData[0] ?? 255
+        const refG = rawCellData[1] ?? 255
+        const refB = rawCellData[2] ?? 255
+        for (let i = 0; i < rawCellData.byteLength; i += 4) {
+          const a = rawCellData[i + 3]!
+          if (a > 8) {
+            nonTransparentCount += 1
+            const dr = Math.abs(rawCellData[i]! - refR)
+            const dg = Math.abs(rawCellData[i + 1]! - refG)
+            const db = Math.abs(rawCellData[i + 2]! - refB)
+            if (dr + dg + db > 36) nonUniformCount += 1
+          }
+        }
+        if (nonTransparentCount === 0 || (transparent && nonUniformCount / Math.max(1, cellPixelCount) < 0.005)) {
+          skipped.push({ row, col, name: cleanName, reason: "该格为空白纯色或全透明格（无前景主体）" })
+          continue
+        }
+
+        const cellBytes = Uint8Array.from(
+          await sharp(rawCellData, {
+            raw: { width: cellExtracted.info.width, height: cellExtracted.info.height, channels: 4 },
+          })
+            .png()
+            .toBuffer(),
+        )
+
+        const processed = await postProcessGeneratedBitmap({
+          rawBytes: cellBytes,
+          width: targetWidth,
+          height: targetHeight,
+          category,
+          transparent,
+          removeInteriorHoles: input.removeInteriorHoles,
+          trimTransparent,
+          scale9: "none",
+        })
+        if (!processed.ok) {
+          errors.push({ row, col, name: cleanName, error: processed.error.message })
+          continue
+        }
+
+        // Skip cells that ended up fully transparent (empty grid slot).
+        const alphaCheck = await sharp(processed.result.pngBytes).ensureAlpha().raw().toBuffer()
+        let hasOpaquePixel = false
+        for (let i = 3; i < alphaCheck.byteLength; i += 4) {
+          if (alphaCheck[i]! > 8) {
+            hasOpaquePixel = true
+            break
+          }
+        }
+        if (!hasOpaquePixel) {
+          skipped.push({ row, col, name: cleanName, reason: "去背后该格完全透明（空白格）" })
+          continue
+        }
+
+        const staged = await this.stageAsset({
+          batchId,
+          sourceKind: "ai-bitmap",
+          category,
+          name: cleanName,
+          folderPath,
+          pngBytes: processed.result.pngBytes,
+          width: processed.result.width,
+          height: processed.result.height,
+          hasAlpha: processed.result.hasAlpha,
+          suggestedScale9Grid: null,
+          appliedScale9Grid: null,
+          prompt: input.prompt,
+          description: `Sliced from ${path.basename(canonicalFile)} [${row},${col}] (${columns}x${rows})`,
+          provider: "external-agent",
+        })
+        if (!firstPreviewBytes) firstPreviewBytes = processed.result.pngBytes
+
+        stagedMetaByAssetId.set(staged.assetId, {
+          row,
+          col,
+          width: processed.result.width,
+          height: processed.result.height,
+          backgroundRemoved: processed.result.backgroundRemoved,
+        })
+        stagedInputs.push({
+          assetId: staged.assetId,
+          targetName: staged.name,
+          folderPath,
+          scale9Grid: null,
+          conflictPolicy,
+        })
+      } catch (error) {
+        errors.push({
+          row,
+          col,
+          name: cleanName,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+
+    if (stagedInputs.length === 0) {
+      return {
+        ok: false,
+        error: {
+          code: "sprite_sheet_no_valid_cells",
+          message: errors.map((e) => `[${e.row},${e.col}] ${e.error}`).join("；") || "网格中未切出任何非空有效图标。",
+        },
+      }
+    }
+
+    const batchImport = await this.importAssetsToSession(
+      {
+        sessionId: input.sessionId,
+        expectedRevision: stateCheck.data.revision,
+        packageId: input.packageId,
+        folderPath,
+        items: stagedInputs,
+      },
+      runtime,
+    )
+    if (!batchImport.ok) return batchImport
+
+    const imported: Extract<SliceSpriteSheetAssetsResult, { ok: true }>["imported"] = []
+    for (const item of batchImport.results) {
+      const meta = stagedMetaByAssetId.get(item.assetId)
+      if (item.status === "skipped") {
+        skipped.push({ row: meta?.row ?? -1, col: meta?.col ?? -1, reason: item.reason })
+        continue
+      }
+      imported.push({
+        assetId: item.assetId,
+        row: meta?.row ?? -1,
+        col: meta?.col ?? -1,
+        name: item.name,
+        path: item.path,
+        resourceId: item.resourceId,
+        uiUrl: `ui://${item.packageId}${item.resourceId}`,
+        status: item.status,
+        width: meta?.width ?? targetWidth,
+        height: meta?.height ?? targetHeight,
+        backgroundRemoved: meta?.backgroundRemoved ?? false,
+      })
+    }
+
+    return {
+      ok: true,
+      packageId: batchImport.packageId,
+      revision: batchImport.revision,
+      sourceSize: { width: sourceWidth, height: sourceHeight },
+      grid: { columns, rows, insetPx },
+      summary: {
+        added: batchImport.summary.added,
+        replaced: batchImport.summary.replaced,
+        reused: batchImport.summary.reused,
+        skipped: skipped.length,
+      },
+      imported,
+      skipped,
+      errors,
+      hint: `已将 ${imported.length} 张独立散图原子导入至 ${folderPath}（revision=${batchImport.revision}）。请直接将返回的 uiUrl 绑定到 GButton.icon、GearIcon、GList item.icon 或 GImage，严禁再用遮罩组件裁切整张雪碧图。`,
       previewPngBytes: firstPreviewBytes,
     }
   }
@@ -1677,7 +2073,8 @@ export function registerGeneratedAssetTools(
         width: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION).optional(),
         height: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION).optional(),
         folderPath: z.string().max(256).optional(),
-        transparent: z.boolean().optional().describe("Set true for isolated icons/decorations (enables automatic solid-background removal when needed); false for full-bleed banners/backgrounds"),
+        transparent: z.boolean().optional().describe("Set true for isolated icons/decorations (enables automatic solid-background removal + edge RGB defringing when needed); false for full-bleed banners/backgrounds"),
+        removeInteriorHoles: z.boolean().optional().describe("When transparent is true, also remove enclosed background-colored interior holes (such as ring centers, compass hanging rings, or bag strap loops)"),
         scale9: generatedAssetScale9OptionSchema.optional(),
         trimTransparent: z.boolean().optional(),
         conflictPolicy: generatedAssetConflictPolicySchema.optional(),
@@ -1687,6 +2084,54 @@ export function registerGeneratedAssetTools(
     },
   }, async (input) => {
     const result = await store.importLocalImageAssets(input, runtime)
+    if (!result.ok) {
+      return {
+        content: [{ type: "text", text: JSON.stringify(result) }],
+        structuredContent: result,
+        isError: true,
+      }
+    }
+    const { previewPngBytes, ...payload } = result
+    const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
+      { type: "text", text: JSON.stringify(payload) },
+    ]
+    if (previewPngBytes) {
+      content.push({
+        type: "image",
+        data: Buffer.from(previewPngBytes).toString("base64"),
+        mimeType: "image/png",
+      })
+    }
+    return {
+      content,
+      structuredContent: payload,
+    }
+  })
+
+  server.registerTool("slice_sprite_sheet_assets", {
+    title: "Slice a grid sprite sheet into individual FairyGUI ImageResources in one atomic transaction",
+    description: "Slice a local PNG/JPG/WebP icon/thumbnail grid sprite sheet (e.g. an AI-generated 4x4 item icon sheet or 3x3 skill icon sheet) into individual trimmed, background-removed ImageResources and import them all into the unsaved Backend session in a single atomic transaction. ALWAYS use this instead of importing the whole 1536x1536 sprite sheet and wrapping masked crop components around it — returns direct ui:// URLs ready for GButton.icon, GearIcon, GList item.icon, and optimal atlas packing.",
+    inputSchema: {
+      sessionId: z.string().min(1).max(128),
+      expectedRevision: z.number().int().nonnegative(),
+      packageId: z.string().min(1).max(128),
+      filePath: z.string().min(1).max(4_096).describe("Absolute local path to the grid sprite sheet PNG/JPG/WebP file"),
+      columns: z.number().int().min(1).max(16).describe("Number of columns in the sprite sheet grid (1–16)"),
+      rows: z.number().int().min(1).max(16).describe("Number of rows in the sprite sheet grid (1–16)"),
+      names: z.array(z.string().max(200).nullable()).max(MAX_SPRITE_SHEET_CELLS).optional().describe("Ordered output names left-to-right, top-to-bottom (auto .png); pass null or '' to skip a cell"),
+      insetPx: z.number().int().min(0).max(32).optional().describe("Pixels to trim from each side of every cell before post-processing to prevent neighbor seam bleed (default 0; use 2–6 for tight AI grids)"),
+      width: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION).optional().describe("Target output width per icon in pixels (e.g. 128 or 256; defaults to cell width capped at 512)"),
+      height: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION).optional().describe("Target output height per icon in pixels (e.g. 128 or 256; defaults to cell height capped at 512)"),
+      category: generatedAssetCategorySchema.optional().describe("Asset category, defaults to 'icon'"),
+      folderPath: z.string().max(256).optional().describe("Target package folder path, defaults to /ai_generated/icons/"),
+      transparent: z.boolean().optional().describe("Run solid-background removal + RGB edge defringing per cell (default true for icon/decoration)"),
+      removeInteriorHoles: z.boolean().optional().describe("Also remove enclosed background-colored interior holes (e.g. rings, handles, loops; default false)"),
+      trimTransparent: z.boolean().optional().describe("Trim outer transparent margin before fitting into target width×height (default true when transparent)"),
+      conflictPolicy: generatedAssetConflictPolicySchema.optional(),
+      prompt: z.string().max(4_090).optional().describe("Optional source prompt for provenance"),
+    },
+  }, async (input) => {
+    const result = await store.sliceSpriteSheetAssets(input, runtime)
     if (!result.ok) {
       return {
         content: [{ type: "text", text: JSON.stringify(result) }],

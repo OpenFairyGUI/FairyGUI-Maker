@@ -1,10 +1,8 @@
 import type { RenderSessionState, ViewerOperation, ViewerViewState } from "../../viewer-protocol"
-import { getRenderSession, RendererRequestError, sendRenderCommand } from "./api"
+import { getRenderSession, isHostHeadlessBrowser, RendererRequestError, sendRenderCommand } from "./api"
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never
 
-export function isHostHeadlessBrowser(): boolean {
-  return Boolean((globalThis as { __FAIRYGUI_MAKER_HEADLESS__?: unknown }).__FAIRYGUI_MAKER_HEADLESS__)
-}
+export { isHostHeadlessBrowser }
 
 /** Workbench commands use HTTP; only the renderer delivery loop owns the MessageChannel. */
 export function createRenderSessionClient(initial: RenderSessionState, onState: (state: RenderSessionState) => void, signal: AbortSignal) {

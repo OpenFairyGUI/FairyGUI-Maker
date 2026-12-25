@@ -47,7 +47,10 @@ export async function startRendererDelivery<T extends { renderSessionId: string 
   }
   const fail = (error: unknown) => {
     if (signal.aborted) return
-    failure = new Error(`Renderer 交付已停止：${error instanceof Error ? error.message : String(error)}。请刷新页面重新连接；旧会话不会自动重放。`)
+    failure = new Error(
+      `Renderer 交付已停止：${error instanceof Error ? error.message : String(error)}。请刷新页面重新连接；旧会话不会自动重放。`,
+      { cause: error },
+    )
     stop()
     onError(failure)
   }

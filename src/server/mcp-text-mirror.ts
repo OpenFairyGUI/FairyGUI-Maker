@@ -1,4 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
+
+import { lintUamProjectCraft, type CraftLintIssue } from "./ui-craft-linter"
 
 const BACKEND_TOOL_PREFIX = "openfairygui_backend_"
 const PLACEHOLDER_TEXT = "Result available in structuredContent.backendResult."
@@ -170,5 +173,185 @@ export function wrapServerForClientMetadataArgs(server: McpServer): boolean {
   } as typeof original
   wrapped[WRAPPED_VALIDATE_INPUT] = true
   internal.validateToolInput = wrapped
+  return true
+}
+
+const APPLY_TRANSACTION_TOOL = "openfairygui_backend_apply_transaction"
+const WRAPPED_CRAFT_LINT = Symbol("fairyguiMakerPostTransactionCraftLint")
+
+const COMPONENT_MUTATING_OP_KINDS = new Set([
+  "addComponent",
+  "moveComponent",
+  "setComponentProps",
+  "setDisplayNodeProps",
+  "attachDisplayNode",
+  "detachDisplayNode",
+  "moveDisplayNode",
+  "addController",
+  "updateController",
+  "removeController",
+  "addTransition",
+  "updateTransition",
+  "removeTransition",
+  "addLookGear",
+  "updateLookGear",
+  "removeLookGear",
+  "addGear",
+  "updateGear",
+  "removeGear",
+])
+
+export type CraftLintTransactionNotice = {
+  checkedComponents: Array<{ packageId: string; componentId?: string }>
+  errorCount: number
+  warningCount: number
+  totalActionable: number
+  issues: CraftLintIssue[]
+  hint: string
+}
+
+function collectAffectedComponentScopes(
+  args: unknown,
+): { sessionId: string; scopes: Array<{ packageId: string; componentId?: string }> } | null {
+  if (!isPlainRecord(args) || typeof args.sessionId !== "string" || !args.sessionId) return null
+  const exactScopes = new Map<string, { packageId: string; componentId?: string }>()
+  const touchedPackagesWithoutComp = new Set<string>()
+
+  const ops = Array.isArray(args.operations) ? args.operations : []
+  for (const op of ops) {
+    if (!isPlainRecord(op) || typeof op.kind !== "string") continue
+    if (!COMPONENT_MUTATING_OP_KINDS.has(op.kind)) continue
+    const selector = isPlainRecord(op.selector) ? op.selector : null
+    const pkgId = (selector && typeof selector.packageId === "string" ? selector.packageId : undefined)
+      ?? (typeof op.packageId === "string" ? op.packageId : undefined)
+    if (!pkgId) continue
+
+    const compId = (selector && typeof selector.componentResourceId === "string" ? selector.componentResourceId : undefined)
+      ?? (selector && typeof selector.componentId === "string" ? selector.componentId : undefined)
+      ?? (isPlainRecord(op.component) && typeof op.component.id === "string" ? op.component.id : undefined)
+    if (compId) {
+      exactScopes.set(`${pkgId}/${compId}`, { packageId: pkgId, componentId: compId })
+    } else if (op.kind === "addComponent") {
+      touchedPackagesWithoutComp.add(pkgId)
+    }
+  }
+
+  const scopes: Array<{ packageId: string; componentId?: string }> = [...exactScopes.values()]
+  for (const pkgId of touchedPackagesWithoutComp) {
+    if (!scopes.some((s) => s.packageId === pkgId)) {
+      scopes.push({ packageId: pkgId })
+    }
+  }
+  return scopes.length > 0 ? { sessionId: args.sessionId, scopes: scopes.slice(0, 8) } : null
+}
+
+export function buildPostTransactionCraftLintNotice(
+  args: unknown,
+  runtime: OpenFairyGuiBackendRuntime,
+): CraftLintTransactionNotice | null {
+  const target = collectAffectedComponentScopes(args)
+  if (!target) return null
+
+  const state = runtime.readSessionState({ sessionId: target.sessionId })
+  if (!state.ok) return null
+
+  const project = state.data.project
+  const seenIssueKeys = new Set<string>()
+  const actionable: CraftLintIssue[] = []
+  const checkedComponents: Array<{ packageId: string; componentId?: string }> = []
+
+  for (const scope of target.scopes) {
+    const pkg = project.packages.find((p) => p.id === scope.packageId)
+    if (!pkg) continue
+    if (scope.componentId) {
+      const isComp = pkg.resources.some((r) => r.kind === "component" && r.id === scope.componentId)
+      if (!isComp) continue
+    }
+    checkedComponents.push(scope)
+    const report = lintUamProjectCraft(project, {
+      packageId: scope.packageId,
+      componentId: scope.componentId,
+      maxIssues: 40,
+    })
+    for (const issue of report.issues) {
+      if (issue.severity !== "error" && issue.severity !== "warning") continue
+      const key = `${issue.ruleId}|${issue.packageId}|${issue.componentId}|${issue.nodeId ?? ""}`
+      if (seenIssueKeys.has(key)) continue
+      seenIssueKeys.add(key)
+      actionable.push(issue)
+    }
+  }
+
+  if (actionable.length === 0) return null
+
+  actionable.sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1))
+  const errorCount = actionable.filter((i) => i.severity === "error").length
+  const warningCount = actionable.filter((i) => i.severity === "warning").length
+  return {
+    checkedComponents,
+    errorCount,
+    warningCount,
+    totalActionable: actionable.length,
+    issues: actionable.slice(0, 5),
+    hint: "以上为本次写入涉及组件的即时 UI 工艺诊断（不影响事务已提交）；建议立即顺手修复后复检，或调用 lint_component_craft 查看完整报告。",
+  }
+}
+
+export function attachPostTransactionCraftLintNotice<T>(
+  rawResult: T,
+  args: unknown,
+  runtime: OpenFairyGuiBackendRuntime,
+): T {
+  if (!isPlainRecord(rawResult)) return rawResult
+  const result = rawResult as McpToolCallResultLike
+  if (result.isError) return rawResult
+  const structured = isPlainRecord(result.structuredContent) ? result.structuredContent : null
+  const backendResult = structured && isPlainRecord(structured.backendResult) ? structured.backendResult : null
+  if (!backendResult || backendResult.ok !== true) return rawResult
+
+  const notice = buildPostTransactionCraftLintNotice(args, runtime)
+  if (!notice) return rawResult
+
+  const lines = [
+    `[craftLintNotice] 本次修改组件检出 ${notice.errorCount} 个 error、${notice.warningCount} 个 warning（共 ${notice.totalActionable} 项）：`,
+    ...notice.issues.map((i, idx) => `${idx + 1}. [${i.severity.toUpperCase()} ${i.ruleId}] ${i.packageName}/${i.componentName}${i.nodeName ? `->${i.nodeName}` : ""}: ${i.message} → ${i.suggestion}`),
+    ...(notice.totalActionable > notice.issues.length ? [`（其余 ${notice.totalActionable - notice.issues.length} 项可调用 lint_component_craft 查看）`] : []),
+    `提示：${notice.hint}`,
+  ]
+
+  // Preserve content[0] and structuredContent 100% untouched: @openfairygui/mcp registers
+  // outputSchema as z.strictObject({ backendResult }), so extra keys in structuredContent
+  // would fail MCP SDK validateToolOutput(). Appending content[1] stays strictly schema-valid
+  // while surfacing immediate actionable craft diagnostics to every MCP client and agent.
+  const existingContent = Array.isArray(result.content) ? result.content : []
+  return {
+    ...result,
+    content: [...existingContent, { type: "text", text: lines.join("\n") }],
+  } as T
+}
+
+/**
+ * Wraps `openfairygui_backend_apply_transaction` on the MCP server so successful component edits
+ * automatically append a lightweight incremental `craftLintNotice` text block (`content[1]`)
+ * when error/warning issues exist, keeping `content[0]` and `structuredContent` 100% untouched.
+ */
+export function wrapApplyTransactionWithCraftLint(server: McpServer, runtime: OpenFairyGuiBackendRuntime): boolean {
+  const registry = (server as unknown as { _registeredTools?: Record<string, InternalRegisteredTool> })._registeredTools
+  if (!registry || typeof registry !== "object") return false
+  const tool = registry[APPLY_TRANSACTION_TOOL]
+  if (!tool || typeof tool.handler !== "function") return false
+  const original = tool.handler as ((...handlerArgs: unknown[]) => Promise<unknown>) & { [WRAPPED_CRAFT_LINT]?: boolean }
+  if (original[WRAPPED_CRAFT_LINT]) return false
+
+  const wrapped = async (...handlerArgs: unknown[]) => {
+    const rawResult = await original(...handlerArgs)
+    try {
+      return attachPostTransactionCraftLintNotice(rawResult, handlerArgs[0], runtime)
+    } catch {
+      return rawResult
+    }
+  }
+  ;(wrapped as unknown as { [WRAPPED_CRAFT_LINT]?: boolean })[WRAPPED_CRAFT_LINT] = true
+  tool.handler = wrapped
   return true
 }

@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
@@ -15,7 +18,68 @@ import {
   LocalizationService,
   normalizeLocaleCode,
 } from "./localization"
-import { lintSessionCraft } from "./ui-craft-linter"
+import { formatProjectUiSpecForPrompt, type ProjectSpecService } from "./project-spec"
+import { auditSessionFootprint, lintSessionCraft } from "./ui-craft-linter"
+
+export const AUTHORING_GUIDE_TOPICS = ["all", "widgets", "relations", "assets", "verification"] as const
+export type AuthoringGuideTopic = typeof AUTHORING_GUIDE_TOPICS[number]
+
+function extractMarkdownSection(markdown: string, headingPrefix: string): string | null {
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.trim().startsWith(headingPrefix))
+  if (start < 0) return null
+  const level = headingPrefix.match(/^#+/)?.[0].length ?? 2
+  const out: string[] = [lines[start]!]
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i]!
+    const m = /^(#+)\s/.exec(line.trim())
+    if (m && m[1]!.length <= level) break
+    out.push(line)
+  }
+  return out.join("\n").trim()
+}
+
+export async function loadUiAuthoringGuide(topic: AuthoringGuideTopic = "all"): Promise<string> {
+  const baseDir = path.dirname(fileURLToPath(import.meta.url))
+  const candidates = [
+    path.resolve(baseDir, "../../.agents/skills/use-fairygui-maker/references/ui-authoring.md"),
+    path.resolve(baseDir, "../.agents/skills/use-fairygui-maker/references/ui-authoring.md"),
+    path.resolve(process.cwd(), ".agents/skills/use-fairygui-maker/references/ui-authoring.md"),
+  ]
+  let full = ""
+  for (const candidate of candidates) {
+    try {
+      full = await readFile(candidate, "utf-8")
+      break
+    } catch {
+      // Try next candidate path.
+    }
+  }
+  if (!full) {
+    return "参考原则：优先复用已有组件与图片资源；雪碧图用 slice_sprite_sheet_assets 切为独立散图并绑 Button.icon/GearIcon；GSlider grip 关联 bar；Radio/Check 按钮必须配选中态 Gear；缩放目标设 pivot=(0.5,0.5) 静态节点保持 (0,0)；用 Width/Height/Size 拉伸；改完调用 lint_component_craft、audit_responsive_layout 并在 Player 验收。"
+  }
+  if (topic === "all") return full
+
+  const sections: string[] = []
+  if (topic === "widgets") {
+    const s1 = extractMarkdownSection(full, "### 1. Center pivot")
+    const s1b = extractMarkdownSection(full, "### 1b. Native FairyGUI widget contracts")
+    if (s1) sections.push(s1)
+    if (s1b) sections.push(s1b)
+  } else if (topic === "relations") {
+    const s2 = extractMarkdownSection(full, "### 2. Responsive layout with Relations")
+    if (s2) sections.push(s2)
+  } else if (topic === "assets") {
+    const s4 = extractMarkdownSection(full, "## Visual asset strategy")
+    if (s4) sections.push(s4)
+  } else if (topic === "verification") {
+    const s3 = extractMarkdownSection(full, "### 3. Craft audit")
+    const s5 = extractMarkdownSection(full, "## Apply and verify through Maker")
+    if (s3) sections.push(s3)
+    if (s5) sections.push(s5)
+  }
+  return sections.length > 0 ? sections.join("\n\n---\n\n") : full
+}
 
 function jsonToolResult(payload: Record<string, unknown>, isError = false) {
   return {
@@ -30,12 +94,31 @@ export function registerCraftAndI18nTools(
   runtime: OpenFairyGuiBackendRuntime,
   localization: LocalizationService,
   viewOnly: boolean,
+  projectSpecs?: ProjectSpecService,
 ): void {
   if (viewOnly) return
 
+  server.registerTool("read_ui_authoring_guide", {
+    title: "Read FairyGUI UI authoring guide (native widget contracts, pivots, Relations, visual assets, Player verification)",
+    description: "Read FairyGUI Maker's authoritative UI authoring checklist and anti-pattern reference directly from the MCP server (works even when the client has no local SKILL.md installed). Call before creating or heavily refactoring UI; pass topic='widgets' | 'relations' | 'assets' | 'verification' for a compact targeted section or 'all' for the complete guide. Read-only.",
+    inputSchema: {
+      topic: z.enum(AUTHORING_GUIDE_TOPICS).optional().describe("Optional section filter to save context: all (default) | widgets | relations | assets | verification"),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ topic }) => {
+    const selected = topic ?? "all"
+    const markdown = await loadUiAuthoringGuide(selected)
+    return jsonToolResult({
+      ok: true,
+      topic: selected,
+      chars: markdown.length,
+      markdown,
+    }, false)
+  })
+
   server.registerTool("lint_component_craft", {
-    title: "Audit FairyGUI UI craft quality (pivots, Relations, touch targets, 9-slice, typography)",
-    description: "Run deterministic FairyGUI UI craft lint checks against an open Backend session (whole project, one package, or one component). Detects missing center pivots on scaled/rotated buttons & animations, CSS-style [Left_Left, Right_Right] stretch traps, dangling or cyclic Relations, missing Size(24) on reusable skins or full-screen modal dimmers, click-through dimmers, undersized (<44px) touch targets, non-uniform image stretches without 9-slice, and tight single-line text overflow risks. Read-only; call after authoring or refining UI before handing off to the user.",
+    title: "Audit FairyGUI UI craft quality (pivots, Relations, Slider/Button semantics, masks, 9-slice, typography)",
+    description: "Run deterministic FairyGUI UI craft lint checks against an open Backend session (whole project, one package, or one component). Detects Slider grip missing bar Relation, Radio/Check buttons lacking selected visuals, floating sibling loaders covering Button.icon, stacked gearDisplay loaders, masked sprite-sheet crop wrappers, redundant GList masks, trivial Left_Left+Top_Top screen Relations, non-uniform full-bleed background stretches, duplicate sibling names, static pivot spam, overscaled BitmapFonts, space-padded fake columns, missing center pivots, CSS stretch traps, dangling/cyclic Relations, click-through dimmers, undersized touch targets, un-sliced stretches, and Common package atlas bloat. Read-only; call after authoring or refining UI before handing off.",
     inputSchema: {
       sessionId: z.string().min(1).max(128),
       packageId: z.string().min(1).max(128).optional().describe("Optional packageId to narrow the audit"),
@@ -47,6 +130,50 @@ export function registerCraftAndI18nTools(
     const result = lintSessionCraft({ runtime, ...input })
     return jsonToolResult(result as unknown as Record<string, unknown>, !result.ok)
   })
+
+  server.registerTool("audit_project_footprint", {
+    title: "Audit FairyGUI project atlas memory, package footprint, orphan screens, and media readiness",
+    description: "Read-only diagnostic summary of an open Backend session: per-package decoded RGBA memory and estimated atlas count, oversized images inside always-resident Common packages, masked component counts, unreferenced orphan exported screens, sound/font/FX media completeness, and publish settings health. Call before saving or publishing large multi-screen projects.",
+    inputSchema: {
+      sessionId: z.string().min(1).max(128),
+    },
+    annotations: { readOnlyHint: true },
+  }, async (input) => {
+    const result = auditSessionFootprint({ runtime, ...input })
+    return jsonToolResult(result as unknown as Record<string, unknown>, !result.ok)
+  })
+
+  if (projectSpecs) {
+    server.registerTool("get_project_ui_spec", {
+      title: "Read project UI design spec card (reusable packages, templates, palette, layout rules)",
+      description: "Read the saved Project UI Spec card for the open Backend session (or auto-generate an advisory draft spec from existing packages/components when none is saved yet). Helps external agents reuse Common templates, preserve palette/typography hierarchy, and follow project-specific forbidden patterns. Read-only.",
+      inputSchema: {
+        sessionId: z.string().min(1).max(128),
+        generateDraftIfEmpty: z.boolean().optional().describe("Auto-derive an advisory draft spec from the session when no saved spec exists (default true)"),
+      },
+      annotations: { readOnlyHint: true },
+    }, async ({ sessionId, generateDraftIfEmpty }) => {
+      const session = runtime.getSession({ sessionId })
+      if (!session.ok) {
+        return jsonToolResult({
+          ok: false,
+          code: session.error.code ?? "session_unavailable",
+          message: session.error.message ?? "无法读取当前 Backend 会话。",
+        }, true)
+      }
+      const saved = await projectSpecs.getSpec(session.data.canonicalProjectPath)
+      const hasSaved = Boolean(saved.updatedAt)
+      const spec = (!hasSaved && generateDraftIfEmpty !== false)
+        ? await projectSpecs.generateDraftFromSession(runtime, sessionId, session.data.canonicalProjectPath)
+        : saved
+      return jsonToolResult({
+        ok: true,
+        source: hasSaved ? "saved" : "derived-draft",
+        spec,
+        markdown: formatProjectUiSpecForPrompt(spec),
+      }, false)
+    })
+  }
 
   server.registerTool("extract_project_strings", {
     title: "Extract translatable UI strings and FairyGUI strings.xml from session",

@@ -23,6 +23,7 @@ import {
 import sharp from "sharp"
 import { z } from "zod"
 
+import { loadUiAuthoringGuide } from "./craft-and-i18n-tools"
 import {
   AGENT_TOOL_LABELS,
   getAgentProviderPreset,
@@ -30,6 +31,11 @@ import {
   type AssetInsertMode,
   type ExternalCliEngineId,
 } from "../agent-catalog"
+import {
+  appendAssistantTextDelta,
+  upsertAssistantToolStep,
+  type ChatMessageSegment,
+} from "../agent-message-segments"
 import { summarizeToolStepOutput } from "../agent-step-summary"
 import { canonicalPathKey } from "./backend-files"
 import {
@@ -44,7 +50,7 @@ import {
 } from "./generated-assets"
 import type { ImageGeneratorFn, ImageGenRuntimeConfig } from "./image-providers"
 
-export type { AgentProviderId }
+export type { AgentProviderId, ChatMessageSegment }
 
 export type AgentModelConfig = {
   provider: AgentProviderId
@@ -104,6 +110,7 @@ export type ChatMessage = {
   handoffRef?: AgentHandoffRef | null
   attachments?: Array<{ name: string; mimeType: string; dataUrl: string }>
   steps?: AgentToolStep[]
+  segments?: ChatMessageSegment[]
   error?: string
   checkpointId?: string
   engineId?: string
@@ -236,7 +243,8 @@ const TOOL_LABELS = AGENT_TOOL_LABELS
 const DESKTOP_HIDDEN_TOOLS = new Set([
   "openfairygui_backend_open_session",
   "openfairygui_backend_close_session",
-  // Built-in runner provides its own generate_image_asset wrapper with dual-mode approval and turn quota.
+  // Built-in runner provides its own step-emitting read_ui_authoring_guide and dual-mode generate_image_asset wrappers.
+  "read_ui_authoring_guide",
   "generate_image_asset",
 ])
 
@@ -272,20 +280,7 @@ async function compressPngBase64(rawBase64: string): Promise<string> {
 }
 
 async function readAuthoringGuide(): Promise<string> {
-  const baseDir = path.dirname(fileURLToPath(import.meta.url))
-  const candidates = [
-    path.resolve(baseDir, "../../.agents/skills/use-fairygui-maker/references/ui-authoring.md"),
-    path.resolve(baseDir, "../.agents/skills/use-fairygui-maker/references/ui-authoring.md"),
-    path.resolve(process.cwd(), ".agents/skills/use-fairygui-maker/references/ui-authoring.md"),
-  ]
-  for (const candidate of candidates) {
-    try {
-      return await readFile(candidate, "utf-8")
-    } catch {
-      // Try next relative path.
-    }
-  }
-  return "请优先复用现有包内通用组件和图像资源，合理使用 Controller/Gear 表达状态、Relations 表达自适应布局、Transition 表达动效；每次修改后通过 query_entity 与 render_component_preview 回读验证。"
+  return loadUiAuthoringGuide("all")
 }
 
 export function createLanguageModelFromConfig(config: AgentModelConfig): LanguageModel {
@@ -467,11 +462,14 @@ export function buildDesktopSystemPrompt(input: Pick<ChatTurnInput, "projectPath
     "## 严格工作纪律",
     "1. 始终使用工具返回的稳定 packageId / componentId / resourceId / nodeId，禁止凭显示名称臆造 ID。",
     "2. 修改 UI 前先用 openfairygui_backend_get_project_outline / query_entity 读取现状；新建或大改面板、状态、布局或动效前，先调用 read_ui_authoring_guide 查阅组件复用、轴心缩放与关联布局规范。",
-    "   - 交互轴心与关联布局铁律：凡涉及点击缩放/弹入缩放/旋转的对象（按钮优先 `extensionType: \"Button\"` + `downEffect: 2`、推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 缩放目标），统一显式设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false` 以中心缩放且不偏移布局坐标；新建页面、弹窗与复用组件必须先摆好初始坐标尺寸再补齐 FairyGUI `relations`（`targetNodeId: \"\"` 指父容器；拉伸宽高用 `Width(14)` / `Height(15)` / `Size(24)`，严禁误用 `[Left_Left(0), Right_Right(6)]`；遮罩与九宫格底板用 `Size(24)`，弹窗居中用 `Center_Center(3) + Middle_Middle(10)`，四角 HUD 与关闭按钮按对应边缘锚定）。",
-    "3. 优先复用工程已有通用包（如 Common）组件与图片资源；若从零起新界面或确缺弹窗底板、按钮底框、卡片、进度条、分割线、角标或简洁矢量图标，可调用 generate_svg_asset 生成真透明且带自动九宫格的 PNG 切图（默认落入 /ai_generated/，不覆盖既有正式美术资源，便于美术后续同名无损替换），避免整页只用单调 GGraph 白盒充当成稿。",
+    "   - 交互轴心、原生控件与关联布局铁律：",
+    "     · 轴心精准作用域：仅对真正参与缩放/旋转的对象（`extensionType: \"Button\"` 且 `downEffect: 2` 推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 缩放旋转目标）设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false`；普通静态文本、分割线与已放置的按钮实例保持默认 `(0, 0)`，禁止全页批量刷 `0.5,0.5`。",
+    "     · 原生控件防踩坑：`GSlider` 的 `grip` 必须关联到 `bar`/`bar_v`（水平 `Right_Right` / 垂直 `Bottom_Bottom`），严禁绑父容器 `\"\"` 否则发布后手柄卡死；普通动作按钮用默认 `mode: \"Common\"`，仅 Tab/复选框用 `Radio`/`Check` 且必须配置 `button` 控制器的选中态视觉 Gear；`GList(overflow=scroll)` 自带裁切禁止外层再套 `mask`，多列数据拆独立列节点禁止用空格硬拼；同级子节点 `name` 保持唯一以保障 `getChild` 与代码生成。",
+    "     · 关联布局（Relations）：先定初始坐标尺寸再挂 `relations`（`targetNodeId: \"\"` 指父容器）；拉伸宽高用 `Width(14)` / `Height(15)` / `Size(24)`，严禁误用 `[Left_Left(0), Right_Right(6)]`；大面板禁止除底板外全挂无意义 `Left_Left+Top_Top`；全屏无九宫格场景背景图改用 `Center_Center(3)+Middle_Middle(10)` 避免宽屏/4:3 变形，弹窗遮罩用 `Size(24)` + `touchable: true`，四角 HUD 锚定对应边缘。",
+    "3. 优先复用工程已有通用包（如 Common）组件与图片资源；若从零起新界面或确缺弹窗底板、按钮底框、卡片、进度条、分割线、角标或简洁矢量图标，可调用 generate_svg_asset 生成真透明且带自动九宫格的 PNG 切图（默认落入 /ai_generated/，注意装饰元素避开九宫格拉伸带），避免整页只用单调 GGraph 白盒充当成稿；若是多图标网格雪碧图，必须调用 `slice_sprite_sheet_assets` 切为独立小散图并用 `uiUrl` 直接绑定 `GButton.icon` / `GearIcon` / `GList item.icon`，严禁导入整张大图再用 `mask` 遮罩组件伪切图，也严禁在按钮上覆盖悬浮同级 Loader 或同位置叠放多个 `gearDisplay` Loader。",
     ...(aiImageRule ? [aiImageRule] : []),
-    "   - 音效、位图字体、序列帧与 Spine 媒体资源：按钮/领奖交互音效可用 generate_sfx_asset（click/confirm/cancel/toggle/popup/reward/error）或 import_sound_assets；战力/伤害/倒计时艺术数字可用 build_bitmap_font（SVG 字符、散图或字符网格图自动打包）或 import_bitmap_font；扫光/星芒/金币特效可用 build_movieclip_asset（多帧 SVG）或 import_movieclip_asset（.jta/序列图/SpriteSheet）；美术提供的 Spine 包用 import_spine_bundle 导入后再按返回的真实 animations/skins 绑定到 GLoader3D（Viewer 显示结构化包围盒占位，导出后目标引擎正常播放）。",
-    "4. 用最小、清晰的 UAM 事务批量执行 openfairygui_backend_apply_transaction；修改后建议调用 lint_component_craft 做 UI 工艺自检（轴心/关联布局/遮罩/热区/九宫格），并调用 query_entity 回读关键字段及 open_session_preview + render_component_preview（带唯一 UUID requestId 与 capture: true）刷新画布；如需验证多分辨率自适应或真多语言预览，可用 set_render_view 传 fitMode: \"fullscreen\" / locale / branch，多语言翻译走 extract_project_strings → save_locale_strings 闭环；如需治理重复或闲置切图，先用 dedupe_duplicate_assets / prune_unused_assets（dryRun: true）预演再执行草稿事务。",
+    "   - 音效、位图字体、序列帧与 Spine 媒体资源：按钮/领奖交互音效可用 generate_sfx_asset（click/confirm/cancel/toggle/popup/reward/error）或 import_sound_assets；战力/伤害/倒计时艺术数字可用 build_bitmap_font（SVG 字符、散图或字符网格图自动打包；建议包含 `0-9,+,-,.,/,:,%` 且渲染 `fontSize <= glyphSize × 1.25`）或 import_bitmap_font；扫光/星芒/金币特效可用 build_movieclip_asset（多帧 SVG）或 import_movieclip_asset（.jta/序列图/SpriteSheet）；美术提供的 Spine 包用 import_spine_bundle 导入后再按返回的真实 animations/skins 绑定到 GLoader3D。",
+    "4. 用最小、清晰的 UAM 事务批量执行 openfairygui_backend_apply_transaction；修改后调用 `lint_component_craft` 做 UI 工艺体检（必要时调 `audit_project_footprint` 检查包体显存/孤岛屏/空发布配置），并调用 query_entity 回读关键字段及 open_session_preview + render_component_preview（带唯一 UUID requestId 与 capture: true）刷新画布；验证多分辨率自适应请调 `audit_responsive_layout`（自动检测 2340×1080 全面屏与 1024×768 4:3 下的 HUD 碰撞与出界）或 `set_render_view({ fitMode: \"fullscreen\" })`；多语言翻译走 extract_project_strings → save_locale_strings 闭环；治理重复或闲置切图先用 dedupe_duplicate_assets / prune_unused_assets（dryRun: true）预演再执行草稿事务。",
     "5. 默认把改动保持在未保存草稿中供设计师实时预览。只有当用户明确要求「保存」「落盘」或「发布验证」时才调用 openfairygui_backend_save_session；桌面端会自动向用户弹出保存确认卡，禁止向用户索要终端密钥或要求去 Dashboard 页面操作。",
     "6. 仅在保存成功后才可调用 publish_artifact 和 Player 渲染验收；Viewer 预览结果不能冒充原生 .fui 发布验收。",
     `7. ${visionHint}`,
@@ -827,6 +825,7 @@ export class DesktopAgentService implements AgentEngine {
       text: "",
       createdAt: new Date().toISOString(),
       steps: [],
+      segments: [],
     }
 
     const thread: ChatThread = existing
@@ -889,11 +888,12 @@ export class DesktopAgentService implements AgentEngine {
               status: "running",
               inputSummary: "",
             }
-            assistantMessage.steps!.push(step)
+            upsertAssistantToolStep(assistantMessage, step)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
             const guide = await readAuthoringGuide()
             step.status = "done"
             step.outputSummary = `已加载 FairyGUI UI 制作参考（${guide.length} 字符）`
+            upsertAssistantToolStep(assistantMessage, step)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
             return { text: guide }
           },
@@ -938,7 +938,7 @@ export class DesktopAgentService implements AgentEngine {
               status: "running",
               inputSummary: summarizeInput({ packageId: args.packageId, count: args.items.length, names: args.items.map((i) => i.name) }),
             }
-            assistantMessage.steps!.push(step)
+            upsertAssistantToolStep(assistantMessage, step)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
 
             if (aiImagesGeneratedThisTurn + args.items.length > maxAiImagesPerTurn) {
@@ -1133,6 +1133,7 @@ export class DesktopAgentService implements AgentEngine {
             || toolName === "generate_svg_asset"
             || toolName === "import_generated_assets"
             || toolName === "import_image_assets"
+            || toolName === "slice_sprite_sheet_assets"
             || toolName === "generate_image_asset"
             || toolName === "import_sound_assets"
             || toolName === "generate_sfx_asset"
@@ -1182,7 +1183,7 @@ export class DesktopAgentService implements AgentEngine {
               status: "running",
               inputSummary: summarizeInput(args),
             }
-            assistantMessage.steps!.push(step)
+            upsertAssistantToolStep(assistantMessage, step)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: { ...step } })
 
             let callResult = await mcpClient.callTool({ name: mcpTool.name, arguments: args })
@@ -1346,6 +1347,12 @@ export class DesktopAgentService implements AgentEngine {
         tools,
         stopWhen: isStepCount(MAX_AGENT_STEPS),
         abortSignal: combinedSignal,
+        onChunk: ({ chunk }) => {
+          if (chunk.type === "text-delta" && chunk.text) {
+            appendAssistantTextDelta(assistantMessage, chunk.text)
+            sink({ type: "text-delta", threadId, messageId: assistantMessage.id, delta: chunk.text })
+          }
+        },
         prepareStep: ({ messages }) => {
           let nextMessages = evictOldImagesFromMessages(messages)
           if (pendingBridgeScreenshots.length > 0) {
@@ -1363,9 +1370,9 @@ export class DesktopAgentService implements AgentEngine {
         },
       })
 
-      for await (const delta of result.textStream) {
-        assistantMessage.text += delta
-        sink({ type: "text-delta", threadId, messageId: assistantMessage.id, delta })
+      for await (const _delta of result.textStream) {
+        // Text deltas are recorded and forwarded in strict producer order inside `onChunk`
+        // so text segments stay chronologically aligned with interleaved tool executions.
       }
 
       const afterRev = this.deps.getSessionRevision?.(input.sessionId)
@@ -1383,7 +1390,10 @@ export class DesktopAgentService implements AgentEngine {
       const errorMessage = error instanceof Error ? error.message : String(error)
       assistantMessage.error = errorMessage
       if (!assistantMessage.text.trim()) {
-        assistantMessage.text = combinedSignal.aborted ? "已停止本次 AI 执行。" : `执行中断：${errorMessage}`
+        appendAssistantTextDelta(
+          assistantMessage,
+          combinedSignal.aborted ? "已停止本次 AI 执行。" : `执行中断：${errorMessage}`,
+        )
       }
       const afterRev = this.deps.getSessionRevision?.(input.sessionId)
       if (turnCheckpoint && afterRev !== null && afterRev !== undefined && afterRev > turnCheckpoint.beforeRevision) {

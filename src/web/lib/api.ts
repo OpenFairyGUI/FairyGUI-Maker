@@ -112,6 +112,11 @@ export function visualBaselineImageUrl({ suite, key, kind, revision }: {
   return `/api/visual-baselines/image?${params}`
 }
 
+export function isHostHeadlessBrowser(): boolean {
+  if (Boolean((globalThis as { __FAIRYGUI_MAKER_HEADLESS__?: unknown }).__FAIRYGUI_MAKER_HEADLESS__)) return true
+  return typeof navigator !== "undefined" && typeof navigator.userAgent === "string" && navigator.userAgent.includes("FairyGUIMakerHeadless/")
+}
+
 export async function registerViewerRenderer(input: {
   projectId: string
   sourceRevision: string
@@ -119,65 +124,76 @@ export async function registerViewerRenderer(input: {
   catalog: ViewerProjectCatalog
   view?: Partial<ViewerViewState>
 }, signal?: AbortSignal) {
+  const effectiveSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000)
   const response = await fetch("/api/renderers", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Maker-Renderer-Kind": isHostHeadlessBrowser() ? "headless" : "interactive",
+    },
     body: JSON.stringify(input),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
+    signal: effectiveSignal,
   })
-  if (!response.ok) throw new Error(`Renderer registration failed: ${response.status}`)
-  return await response.json() as {
+  return await rendererJson(response, effectiveSignal) as {
     session: RenderSessionState
   }
 }
 
 export async function registerPlayerRenderer(input: { artifactId: string; sourceRevision: string; protocolVersion: typeof VIEWER_PROTOCOL_VERSION; view?: Partial<ViewerViewState> }, signal?: AbortSignal) {
+  const effectiveSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000)
   const response = await fetch("/api/renderers", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Maker-Renderer-Kind": isHostHeadlessBrowser() ? "headless" : "interactive",
+    },
     body: JSON.stringify({ mode: "player", ...input }),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
+    signal: effectiveSignal,
   })
-  if (!response.ok) throw new Error(`Player renderer registration failed: ${response.status}`)
-  return await response.json() as {
+  return await rendererJson(response, effectiveSignal) as {
     session: RenderSessionState
   }
 }
 
 export async function readViewerCommands(renderSessionId: string, after: number, signal: AbortSignal) {
-  const response = await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}/commands?after=${after}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]) })
-  return await rendererJson(response) as { commands: ViewerBrokerCommand[]; session: RenderSessionState }
+  const effectiveSignal = AbortSignal.any([signal, AbortSignal.timeout(35_000)])
+  const response = await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}/commands?after=${after}`, { signal: effectiveSignal })
+  return await rendererJson(response, effectiveSignal) as { commands: ViewerBrokerCommand[]; session: RenderSessionState }
 }
 
 export async function submitViewerCommandResult(renderSessionId: string, body: string, signal: AbortSignal) {
+  const effectiveSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   const response = await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}/results`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    signal: effectiveSignal,
   })
-  return await rendererJson(response) as { accepted: true; commandSeq: number; requestId: string; session: RenderSessionState }
+  return await rendererJson(response, effectiveSignal) as { accepted: true; commandSeq: number; requestId: string; session: RenderSessionState }
 }
 
 export async function submitViewerInteraction(renderSessionId: string, body: string, signal: AbortSignal) {
+  const effectiveSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   const response = await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}/interactions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    signal: effectiveSignal,
   })
-  return await rendererJson(response) as { accepted: true; runtimeEventSeq: number; session: RenderSessionState }
+  return await rendererJson(response, effectiveSignal) as { accepted: true; runtimeEventSeq: number; session: RenderSessionState }
 }
 
 export async function getRenderSession(renderSessionId: string, signal: AbortSignal) {
-  return await rendererJson(await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })) as { session: RenderSessionState }
+  const effectiveSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+  return await rendererJson(await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}`, { signal: effectiveSignal }), effectiveSignal) as { session: RenderSessionState }
 }
 
 export async function sendRenderCommand(renderSessionId: string, command: z.input<typeof renderSessionCommandSchema>, signal: AbortSignal) {
+  const effectiveSignal = AbortSignal.any([signal, AbortSignal.timeout(35_000)])
   return await rendererJson(await fetch(`/api/render-sessions/${encodeURIComponent(renderSessionId)}/commands`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]),
-  })) as { result: RenderCommandResult; session: RenderSessionState }
+    signal: effectiveSignal,
+  }), effectiveSignal) as { result: RenderCommandResult; session: RenderSessionState }
 }
 
 export async function closeRendererSession(renderSessionId: string) {
@@ -191,9 +207,15 @@ export class RendererRequestError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }
 
-async function rendererJson(response: Response) {
+async function rendererJson(response: Response, signal?: AbortSignal) {
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string } | null
+    let body: { error?: string } | null = null
+    try {
+      body = await response.json() as { error?: string } | null
+    } catch {
+      // Do not disguise an aborted body read as a generic `Renderer request failed: 404` error.
+      signal?.throwIfAborted()
+    }
     throw new RendererRequestError(body?.error ?? `Renderer request failed: ${response.status}`, response.status)
   }
   return response.json()

@@ -36,6 +36,7 @@ export function createElectronHeadlessLauncher(options: ElectronHeadlessOptions 
         },
       })
       openWindows.add(win)
+      win.webContents.setUserAgent(`${win.webContents.getUserAgent()} FairyGUIMakerHeadless/1`)
       win.webContents.setZoomFactor(1)
       win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
       win.once("closed", () => {

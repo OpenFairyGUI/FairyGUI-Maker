@@ -356,7 +356,12 @@ export function registerApi(
       },
     )
     .post("/api/renderers", zValidator("json", rendererRegistrationSchema), (c) => {
-      const session = readState().renderBroker.registerRenderer(c.req.valid("json"), { userAgent: c.req.header("user-agent") })
+      const kindHeader = c.req.header("x-maker-renderer-kind")
+      const rendererKind = kindHeader === "headless" || kindHeader === "interactive" ? kindHeader : undefined
+      const session = readState().renderBroker.registerRenderer(c.req.valid("json"), {
+        userAgent: c.req.header("user-agent"),
+        rendererKind,
+      })
       return session ? c.json({ session }, 201) : c.json({ error: "Render source not found" }, 404)
     })
     .get("/api/render-sessions/:renderSessionId", (c) => {

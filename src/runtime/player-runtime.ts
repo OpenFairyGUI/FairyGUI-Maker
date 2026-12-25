@@ -477,6 +477,7 @@ function applyOperation(operation: ViewerOperation, budget: ObservationBudget) {
     const controller = target.getController(operation.controllerName)
     if (!controller || controller.getPageIndexById(operation.pageId) < 0) throw new Error(`Controller page 不存在：${operation.controllerName}/${operation.pageId}`)
     controller.selectedPageId = operation.pageId
+    settleComponentGearTweens(target)
   } else if (operation.op === "play-transition") {
     if (!(target instanceof fgui.GComponent)) throw new Error(`对象没有 Transition：${operation.targetId}`)
     const transition = target.getTransition(operation.transitionName)
@@ -486,6 +487,19 @@ function applyOperation(operation: ViewerOperation, budget: ObservationBudget) {
     dispatchEvent(target, operation)
   }
   return snapshotObject(target, budget)
+}
+
+function settleComponentGearTweens(root: any) {
+  walkObjects(root, (obj) => {
+    const gears = obj?._gears
+    if (!Array.isArray(gears)) return
+    for (const gear of gears) {
+      const tweener = gear?._tweenConfig?._tweener
+      if (tweener && typeof tweener.kill === "function") {
+        try { tweener.kill(true) } catch {}
+      }
+    }
+  })
 }
 
 function setProperty(target: any, property: string, value: string | number | boolean | null) {
@@ -797,7 +811,9 @@ function layoutCurrent() {
   }
   const width = Math.max(1, Number(current.width || 1))
   const height = Math.max(1, Number(current.height || 1))
-  const scale = runtime.zoom
+  const scale = runtime.fitMode === "fullscreen"
+    ? Math.max(0.05, runtime.zoom)
+    : Math.max(0.05, Math.min((fgui.GRoot.inst.width - 48) / width, (fgui.GRoot.inst.height - 48) / height, 1) * runtime.zoom)
   const pivotX = Number(current.pivotX || 0)
   const pivotY = Number(current.pivotY || 0)
   const anchorOffsetX = current.pivotAsAnchor ? pivotX * width : 0

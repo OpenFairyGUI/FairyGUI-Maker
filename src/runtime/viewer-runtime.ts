@@ -129,6 +129,8 @@ const runtime = {
   recordByObject: new WeakMap<object, ComponentRecord>(),
   gearBaselines: new WeakMap<object, Map<UamGearBinding, () => void>>(),
   gearTweeners: new WeakMap<object, Map<UamGearBinding, any>>(),
+  loaderComponentChildren: new WeakMap<object, any>(),
+  loaderIconTokens: new WeakMap<object, number>(),
   controls: new Map<string, InteractiveControl>(),
   scrollAreas: new Map<string, ScrollState>(),
   listItemOwners: new Map<string, { listPath: string; index: number }>(),
@@ -396,6 +398,8 @@ async function rebuildCurrentScene() {
   runtime.recordByObject = new WeakMap()
   runtime.gearBaselines = new WeakMap()
   runtime.gearTweeners = new WeakMap()
+  runtime.loaderComponentChildren = new WeakMap()
+  runtime.loaderIconTokens = new WeakMap()
   runtime.controls.clear()
   runtime.scrollAreas.clear()
   runtime.listItemOwners.clear()
@@ -1436,6 +1440,14 @@ function updateValueVisual(control: InteractiveControl) {
     }
   }
   if (visual.grip && !visual.gripHasBarRelation) {
+    if (control.kind === "slider") {
+      addDiagnosticOnce(
+        "warning",
+        "slider_grip_missing_bar_relation",
+        control.path,
+        "Slider 的 grip 子节点未绑定到 bar/bar_v 的 Relation（如 Right_Right / Bottom_Bottom）；Viewer 虽做了临时兜底，但在发布后的原生 FairyGUI 运行时中手柄会固定在原地不随数值移动。",
+      )
+    }
     if (visual.barV) {
       if (visual.gripOffsetFromBarBottom != null) {
         visual.grip.y = Number(visual.barV.y || 0) + Number(visual.barV.height || 0) + visual.gripOffsetFromBarBottom
@@ -2001,13 +2013,55 @@ function setTextTarget(object: any, value: string | null) {
   }
 }
 
+function clearLoaderComponentChild(target: any) {
+  const mounted = runtime.loaderComponentChildren.get(target)
+  if (!mounted) return
+  runtime.loaderComponentChildren.delete(target)
+  try {
+    mounted.displayObject?.removeSelf?.()
+    mounted.dispose?.()
+  } catch {}
+}
+
+function fitLoaderComponentChild(loader: any, comp: any) {
+  const boxW = Math.max(1, Number(loader.width || 0))
+  const boxH = Math.max(1, Number(loader.height || 0))
+  const srcW = Math.max(1, Number(comp.sourceWidth || comp.width || 1))
+  const srcH = Math.max(1, Number(comp.sourceHeight || comp.height || 1))
+  const fill = Number(loader.fill ?? 0)
+  let drawW = srcW
+  let drawH = srcH
+  if (fill === 4) {
+    drawW = boxW
+    drawH = boxH
+  } else if (fill === 1 || fill === 2 || fill === 3 || fill === 5) {
+    let ratio = Math.min(boxW / srcW, boxH / srcH)
+    if (fill === 2) ratio = boxW / srcW
+    else if (fill === 3) ratio = boxH / srcH
+    else if (fill === 5) ratio = Math.max(boxW / srcW, boxH / srcH)
+    if (loader.shrinkOnly && ratio > 1) ratio = 1
+    drawW = Math.max(1, srcW * ratio)
+    drawH = Math.max(1, srcH * ratio)
+  }
+  comp.setScale(drawW / srcW, drawH / srcH)
+  const align = String(loader.align ?? "left")
+  const valign = String(loader.valign ?? "top")
+  const x = align === "center" ? (boxW - drawW) / 2 : align === "right" ? boxW - drawW : 0
+  const y = valign === "middle" ? (boxH - drawH) / 2 : valign === "bottom" ? boxH - drawH : 0
+  comp.setXY(Math.round(x), Math.round(y))
+}
+
 function setIconTarget(object: any, value: string | null) {
   const target = (object instanceof fgui.GLoader || object instanceof fgui.GImage) ? object : findChildByName(object, "icon")
   if (!target) return
+  const token = (runtime.loaderIconTokens.get(target) ?? 0) + 1
+  runtime.loaderIconTokens.set(target, token)
+  clearLoaderComponentChild(target)
   if (!value) {
     if (target instanceof fgui.GImage) target.image.texture = null
     else if (target instanceof fgui.GLoader) {
       target.content.texture = null
+      if ("frames" in target.content) target.content.frames = null
       target.sourceWidth = 0
       target.sourceHeight = 0
       target.updateLayout?.()
@@ -2015,13 +2069,47 @@ function setIconTarget(object: any, value: string | null) {
     return
   }
   const ref = parseFairyUrl(value)
-  const prepared = ref ? runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId)) : undefined
-  if (target instanceof fgui.GImage && prepared?.texture) target.image.texture = prepared.texture
-  else if (target instanceof fgui.GLoader && prepared?.texture) {
+  if (!ref) return
+  const prepared = runtime.prepared.get(resolveBranchedAssetKey(ref.packageId, ref.resourceId))
+  if (target instanceof fgui.GImage && prepared?.texture) {
+    target.image.texture = prepared.texture
+    return
+  }
+  if (!(target instanceof fgui.GLoader)) return
+  if (prepared?.resource.kind === "image" && prepared.texture) {
+    if ("frames" in target.content) target.content.frames = null
     target.content.texture = prepared.texture
-    target.sourceWidth = prepared.texture.width
-    target.sourceHeight = prepared.texture.height
+    target.sourceWidth = prepared.resource.dimensions?.width || prepared.texture.width
+    target.sourceHeight = prepared.resource.dimensions?.height || prepared.texture.height
     target.updateLayout?.()
+    return
+  }
+  if (prepared?.resource.kind === "movieClip" && prepared.frames) {
+    target.content.texture = null
+    target.content.interval = prepared.resource.movieClip.interval
+    target.content.repeatDelay = prepared.resource.movieClip.repeatDelay
+    target.content.swing = prepared.resource.movieClip.swing
+    target.content.frames = prepared.frames
+    target.sourceWidth = prepared.resource.dimensions.width
+    target.sourceHeight = prepared.resource.dimensions.height
+    target.updateLayout?.()
+    return
+  }
+  const compResource = runtime.components.get(resourceKey(ref.packageId, ref.resourceId))
+  if (compResource) {
+    target.content.texture = null
+    if ("frames" in target.content) target.content.frames = null
+    const iconPath = `${objectPath(target)}/__icon`
+    void buildComponent(ref.packageId, ref.resourceId, iconPath, new Set()).then((comp) => {
+      if (runtime.loaderIconTokens.get(target) !== token) {
+        try { comp.dispose?.() } catch {}
+        return
+      }
+      clearLoaderComponentChild(target)
+      fitLoaderComponentChild(target, comp)
+      target.displayObject.addChild(comp.displayObject)
+      runtime.loaderComponentChildren.set(target, comp)
+    }).catch(() => undefined)
   }
 }
 
@@ -2228,6 +2316,7 @@ function layoutCurrent() {
     const targetH = Math.max(1, Math.round(root.height))
     if (current.width !== targetW || current.height !== targetH) {
       current.setSize(targetW, targetH, true)
+      syncValueControlsAfterLayout()
     }
     const scale = Math.max(0.05, runtime.zoom)
     const effectiveScale = rootControl?.downScaled && rootControl.downAppliedScale > 0
@@ -2251,6 +2340,7 @@ function layoutCurrent() {
   const designH = Math.max(1, Number(runtime.rootDesignHeight || current.sourceHeight || current.height || 1))
   if (current.width !== designW || current.height !== designH) {
     current.setSize(designW, designH, true)
+    syncValueControlsAfterLayout()
   }
   const width = Math.max(1, Number(current.width || 1))
   const height = Math.max(1, Number(current.height || 1))
@@ -2271,6 +2361,14 @@ function layoutCurrent() {
     Math.round(desiredVisualY + anchorOffsetY - pivotY * height * (1 - scale)),
   )
   pickOverlay?.refreshSelected()
+}
+
+function syncValueControlsAfterLayout() {
+  for (const control of runtime.controls.values()) {
+    if (control.kind === "progressBar" || control.kind === "slider") {
+      updateValueVisual(control)
+    }
+  }
 }
 
 function resize() {

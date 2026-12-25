@@ -165,20 +165,195 @@ function sampleCornerRgb(data: Uint8Array, width: number, height: number, startX
 }
 
 /**
+ * Un-blend sampled solid background color `(bgR, bgG, bgB)` from semi-transparent edge pixels
+ * so dark UI surfaces do not show pale white fringes after flood-fill background removal.
+ */
+function defringeEdgePixels(
+  out: Uint8Array,
+  removedMask: Uint8Array,
+  width: number,
+  height: number,
+  bgR: number,
+  bgG: number,
+  bgB: number,
+  tolerance: number,
+  featherSpan: number,
+  defringe: boolean,
+): void {
+  const featherMax = tolerance + featherSpan
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pos = y * width + x
+      if (removedMask[pos]) continue
+      const touchesBg =
+        (x > 0 && removedMask[pos - 1] === 1)
+        || (x + 1 < width && removedMask[pos + 1] === 1)
+        || (y > 0 && removedMask[pos - width] === 1)
+        || (y + 1 < height && removedMask[pos + width] === 1)
+      if (!touchesBg) continue
+      const off = pos * 4
+      const origA = out[off + 3]!
+      if (origA === 0) continue
+      const r = out[off]!
+      const g = out[off + 1]!
+      const b = out[off + 2]!
+      const dist = colorDistance(r, g, b, bgR, bgG, bgB)
+      let factor = 1
+      if (dist < featherMax) {
+        factor = Math.max(0, Math.min(1, (dist - tolerance) / Math.max(1, featherSpan)))
+        out[off + 3] = Math.round(origA * factor)
+      }
+      if (!defringe) continue
+      const nextA = out[off + 3]!
+      if (nextA <= 0) continue
+      const alphaNorm = Math.min(factor, nextA / 255)
+      if (alphaNorm < 0.96 || dist < featherMax * 1.15) {
+        // Recover true foreground color from C_obs = a * C_fg + (1 - a) * C_bg,
+        // clamped gently and stabilized with opaque interior neighbor color when available.
+        const blendA = Math.max(0.28, alphaNorm)
+        const bgWeight = 1 - Math.min(1, alphaNorm)
+        let fgR = Math.max(0, Math.min(255, (r - bgWeight * bgR) / blendA))
+        let fgG = Math.max(0, Math.min(255, (g - bgWeight * bgG) / blendA))
+        let fgB = Math.max(0, Math.min(255, (b - bgWeight * bgB) / blendA))
+
+        let nr = 0
+        let ng = 0
+        let nb = 0
+        let nc = 0
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const ny = y + dy
+          if (ny < 0 || ny >= height) continue
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) continue
+            const nx = x + dx
+            if (nx < 0 || nx >= width) continue
+            const npos = ny * width + nx
+            if (removedMask[npos]) continue
+            const noff = npos * 4
+            if (out[noff + 3]! < 245) continue
+            if (colorDistance(out[noff]!, out[noff + 1]!, out[noff + 2]!, bgR, bgG, bgB) < featherMax) continue
+            nr += out[noff]!
+            ng += out[noff + 1]!
+            nb += out[noff + 2]!
+            nc += 1
+          }
+        }
+        if (nc > 0) {
+          const neighborWeight = alphaNorm < 0.65 ? 0.55 : 0.3
+          fgR = fgR * (1 - neighborWeight) + (nr / nc) * neighborWeight
+          fgG = fgG * (1 - neighborWeight) + (ng / nc) * neighborWeight
+          fgB = fgB * (1 - neighborWeight) + (nb / nc) * neighborWeight
+        }
+        out[off] = Math.round(Math.max(0, Math.min(255, fgR)))
+        out[off + 1] = Math.round(Math.max(0, Math.min(255, fgG)))
+        out[off + 2] = Math.round(Math.max(0, Math.min(255, fgB)))
+      }
+    }
+  }
+}
+
+/**
+ * Remove enclosed background-colored interior holes (e.g. ring centers, compass hanging loops,
+ * bag strap loops) that border-connected flood-fill cannot reach.
+ */
+function punchEnclosedInteriorHoles(
+  out: Uint8Array,
+  removedMask: Uint8Array,
+  width: number,
+  height: number,
+  bgR: number,
+  bgG: number,
+  bgB: number,
+  holeTolerance: number,
+  minHolePixels: number,
+  maxHoleFractionOfOpaque: number,
+): boolean {
+  const pixelCount = width * height
+  let opaqueCount = 0
+  for (let i = 0; i < pixelCount; i += 1) {
+    if (!removedMask[i] && out[i * 4 + 3]! >= 200) opaqueCount += 1
+  }
+  if (opaqueCount < minHolePixels * 3) return false
+  const maxHolePixels = Math.max(minHolePixels, Math.floor(opaqueCount * maxHoleFractionOfOpaque))
+
+  const seen = new Uint8Array(pixelCount)
+  const queue = new Int32Array(pixelCount)
+  let punchedAny = false
+
+  for (let start = 0; start < pixelCount; start += 1) {
+    if (seen[start] || removedMask[start]) continue
+    const soff = start * 4
+    if (out[soff + 3]! < 200) continue
+    if (colorDistance(out[soff]!, out[soff + 1]!, out[soff + 2]!, bgR, bgG, bgB) > holeTolerance) continue
+
+    let head = 0
+    let tail = 0
+    let touchesBoundaryOrTransparent = false
+    seen[start] = 1
+    queue[tail++] = start
+
+    while (head < tail) {
+      const pos = queue[head++]!
+      const x = pos % width
+      const y = (pos - x) / width
+      if (x === 0 || x === width - 1 || y === 0 || y === height - 1) {
+        touchesBoundaryOrTransparent = true
+      }
+      const neighbors = [
+        x > 0 ? pos - 1 : -1,
+        x + 1 < width ? pos + 1 : -1,
+        y > 0 ? pos - width : -1,
+        y + 1 < height ? pos + width : -1,
+      ]
+      for (const npos of neighbors) {
+        if (npos < 0) continue
+        if (removedMask[npos] || out[npos * 4 + 3]! <= 16) {
+          touchesBoundaryOrTransparent = true
+          continue
+        }
+        if (seen[npos]) continue
+        const noff = npos * 4
+        if (out[noff + 3]! >= 200 && colorDistance(out[noff]!, out[noff + 1]!, out[noff + 2]!, bgR, bgG, bgB) <= holeTolerance) {
+          seen[npos] = 1
+          queue[tail++] = npos
+        }
+      }
+    }
+
+    if (!touchesBoundaryOrTransparent && tail >= minHolePixels && tail <= maxHolePixels) {
+      for (let i = 0; i < tail; i += 1) {
+        const pos = queue[i]!
+        removedMask[pos] = 1
+        out[pos * 4 + 3] = 0
+      }
+      punchedAny = true
+    }
+  }
+
+  return punchedAny
+}
+
+/**
  * Lightweight edge-connected flood-fill background remover for isolated game UI icons.
- * Preserves interior highlights that are not connected to the image border, and bails out
- * cleanly if the corners are already transparent or do not share a uniform background color.
+ * Preserves interior highlights by default unless `removeInteriorHoles` is enabled,
+ * decontaminates semi-transparent edge RGB to eliminate pale halos on dark UI surfaces,
+ * and bails out cleanly if corners do not share a uniform background color.
  */
 export function removeSolidBackgroundFloodFill(
   rgba: Uint8Array,
   width: number,
   height: number,
-  options?: { tolerance?: number; featherSpan?: number },
+  options?: { tolerance?: number; featherSpan?: number; removeInteriorHoles?: boolean; defringe?: boolean },
 ): { rgba: Uint8Array<ArrayBuffer>; removed: boolean } {
   const out = Uint8Array.from(rgba)
   if (width < 4 || height < 4 || out.byteLength < width * height * 4) {
     return { rgba: out, removed: false }
   }
+
+  const tolerance = options?.tolerance ?? 36
+  const featherSpan = options?.featherSpan ?? 28
+  const defringe = options?.defringe !== false
+  const pixelCount = width * height
 
   const corners = [
     sampleCornerRgb(out, width, height, 0, 0),
@@ -186,9 +361,31 @@ export function removeSolidBackgroundFloodFill(
     sampleCornerRgb(out, width, height, 0, Math.max(0, height - 3)),
     sampleCornerRgb(out, width, height, Math.max(0, width - 3), Math.max(0, height - 3)),
   ]
-  // Already transparent at the corners -> keep native alpha intact.
+  // Already transparent at the corners -> keep native alpha intact, optionally removing pure-white enclosed interior holes.
   const transparentCorners = corners.filter((c) => c[3] <= 16).length
   if (transparentCorners >= 2) {
+    if (options?.removeInteriorHoles) {
+      const removedMask = new Uint8Array(pixelCount)
+      for (let i = 0; i < pixelCount; i += 1) {
+        if (out[i * 4 + 3]! <= 16) removedMask[i] = 1
+      }
+      const punched = punchEnclosedInteriorHoles(
+        out,
+        removedMask,
+        width,
+        height,
+        255,
+        255,
+        255,
+        Math.min(18, Math.round(tolerance * 0.55)),
+        20,
+        0.35,
+      )
+      if (punched) {
+        defringeEdgePixels(out, removedMask, width, height, 255, 255, 255, Math.min(20, tolerance), featherSpan, defringe)
+        return { rgba: out, removed: true }
+      }
+    }
     return { rgba: out, removed: false }
   }
 
@@ -206,9 +403,6 @@ export function removeSolidBackgroundFloodFill(
   const bgG = bestCluster.reduce((sum, c) => sum + c[1], 0) / bestCluster.length
   const bgB = bestCluster.reduce((sum, c) => sum + c[2], 0) / bestCluster.length
 
-  const tolerance = options?.tolerance ?? 36
-  const featherSpan = options?.featherSpan ?? 28
-  const pixelCount = width * height
   const visited = new Uint8Array(pixelCount)
   const queue = new Int32Array(pixelCount)
   let head = 0
@@ -256,26 +450,22 @@ export function removeSolidBackgroundFloodFill(
     out[pos * 4 + 3] = 0
   }
 
-  // 1px soft edge decontamination for immediate neighbors of removed background pixels.
-  const featherMax = tolerance + featherSpan
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const pos = y * width + x
-      if (visited[pos]) continue
-      const touchesBg =
-        (x > 0 && visited[pos - 1] === 1)
-        || (x + 1 < width && visited[pos + 1] === 1)
-        || (y > 0 && visited[pos - width] === 1)
-        || (y + 1 < height && visited[pos + width] === 1)
-      if (!touchesBg) continue
-      const off = pos * 4
-      const dist = colorDistance(out[off]!, out[off + 1]!, out[off + 2]!, bgR, bgG, bgB)
-      if (dist < featherMax) {
-        const factor = Math.max(0, Math.min(1, (dist - tolerance) / Math.max(1, featherSpan)))
-        out[off + 3] = Math.round(out[off + 3]! * factor)
-      }
-    }
+  if (options?.removeInteriorHoles) {
+    punchEnclosedInteriorHoles(
+      out,
+      visited,
+      width,
+      height,
+      bgR,
+      bgG,
+      bgB,
+      Math.min(24, Math.round(tolerance * 0.7)),
+      16,
+      0.35,
+    )
   }
+
+  defringeEdgePixels(out, visited, width, height, bgR, bgG, bgB, tolerance, featherSpan, defringe)
 
   return { rgba: out, removed: true }
 }
@@ -286,6 +476,7 @@ export async function postProcessGeneratedBitmap(input: {
   height: number
   category: GeneratedAssetCategory
   transparent: boolean
+  removeInteriorHoles?: boolean
   trimTransparent?: boolean
   scale9?: GeneratedAssetScale9Option
 }): Promise<
@@ -299,7 +490,9 @@ export async function postProcessGeneratedBitmap(input: {
     const decoded = await sharp(input.rawBytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     let rgba: Uint8Array<ArrayBuffer> = Uint8Array.from(decoded.data)
     if (input.transparent) {
-      const cleaned = removeSolidBackgroundFloodFill(rgba, decoded.info.width, decoded.info.height)
+      const cleaned = removeSolidBackgroundFloodFill(rgba, decoded.info.width, decoded.info.height, {
+        removeInteriorHoles: input.removeInteriorHoles,
+      })
       rgba = cleaned.rgba
       backgroundRemoved = cleaned.removed
     }

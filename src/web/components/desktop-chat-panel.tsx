@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   ArrowDown,
   BookOpen,
   Bot,
@@ -21,6 +22,7 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
+  Terminal,
   Trash2,
   User,
   X,
@@ -50,6 +52,11 @@ import {
   isExternalCliEngineId,
   type AssetInsertMode,
 } from "../../agent-catalog"
+import {
+  applyStreamingStepUpdate,
+  applyStreamingTextDelta,
+  buildChatDisplayBlocks,
+} from "../../agent-message-segments"
 import { summarizeToolStepOutput } from "../../agent-step-summary"
 import type {
   AgentApprovalDecision,
@@ -258,7 +265,7 @@ export function DesktopChatPanel({
   useEffect(() => {
     if (!pinnedToBottomRef.current) return
     scrollEndRef.current?.scrollIntoView({ behavior: isStreaming ? "auto" : "smooth", block: "end" })
-  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, pendingApproval, pendingAssetApproval, isStreaming])
+  }, [activeThread?.messages.length, streamingMessage?.text, streamingMessage?.steps?.length, streamingMessage?.segments?.length, pendingApproval, pendingAssetApproval, isStreaming])
 
   useEffect(() => {
     const syncAllPrefs = () => {
@@ -299,6 +306,7 @@ export function DesktopChatPanel({
           text: "",
           createdAt: new Date().toISOString(),
           steps: [],
+          segments: [],
         })
         setPendingApproval(null)
         setPendingAssetApproval(null)
@@ -307,18 +315,11 @@ export function DesktopChatPanel({
         return
       }
       if (event.type === "text-delta") {
-        setStreamingMessage((prev) => (prev && prev.id === event.messageId ? { ...prev, text: prev.text + event.delta } : prev))
+        setStreamingMessage((prev) => (prev && prev.id === event.messageId ? applyStreamingTextDelta(prev, event.delta) : prev))
         return
       }
       if (event.type === "step-update") {
-        setStreamingMessage((prev) => {
-          if (!prev || prev.id !== event.messageId) return prev
-          const steps = [...(prev.steps ?? [])]
-          const index = steps.findIndex((item) => item.id === event.step.id)
-          if (index === -1) steps.push(event.step)
-          else steps[index] = event.step
-          return { ...prev, steps }
-        })
+        setStreamingMessage((prev) => (prev && prev.id === event.messageId ? applyStreamingStepUpdate(prev, event.step) : prev))
         return
       }
       if (event.type === "approval-required") {
@@ -728,6 +729,7 @@ export function DesktopChatPanel({
             <ChatBubble
               key={msg.id}
               message={msg}
+              isStreaming={Boolean(streamingMessage && msg.id === streamingMessage.id)}
               canRollback={!isStreaming && !externalBusy && Boolean(msg.checkpointId)}
               canRetryUser={!isStreaming && !externalBusy && msg.role === "user" && Boolean(msg.text.trim())}
               rollingBack={Boolean(msg.checkpointId && rollingBackId === msg.checkpointId)}
@@ -1267,6 +1269,7 @@ export function DesktopChatPanel({
 
 function ChatBubble({
   message,
+  isStreaming,
   canRollback,
   canRetryUser,
   rollingBack,
@@ -1279,6 +1282,7 @@ function ChatBubble({
   onJumpToComponent,
 }: {
   message: ChatMessage
+  isStreaming: boolean
   canRollback: boolean
   canRetryUser: boolean
   rollingBack: boolean
@@ -1290,12 +1294,9 @@ function ChatBubble({
   onPreviewImage: (src: string, title: string) => void
   onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
 }) {
-  const [stepsExpanded, setStepsExpanded] = useState(false)
   const [copied, setCopied] = useState(false)
   const isUser = message.role === "user"
-  const steps = message.steps ?? []
-  const runningStep = steps.find((step) => step.status === "running" || step.status === "awaiting_approval")
-  const screenshots = steps.filter((step) => Boolean(step.screenshotDataUrl))
+  const blocks = !isUser ? buildChatDisplayBlocks(message) : []
 
   const handleCopyBubble = () => {
     if (!message.text) return
@@ -1374,136 +1375,288 @@ function ChatBubble({
         </div>
       </div>
 
-      {/* Collapsible Tool Timeline */}
-      {!isUser && steps.length > 0 ? (
-        <div className="rounded-lg border bg-muted/35 px-2.5 py-1.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setStepsExpanded((prev) => !prev)}
-            className="flex w-full items-center gap-1.5 text-left text-muted-foreground hover:text-foreground"
-          >
-            {stepsExpanded ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-            {runningStep ? <Loader2 className="size-3 shrink-0 animate-spin text-blue-400" /> : <CheckCircle2 className="size-3 shrink-0 text-emerald-500" />}
-            <span className="truncate font-medium">
-              {runningStep ? `${runningStep.label}…` : `已执行 ${steps.length} 个步骤`}
-            </span>
-          </button>
-          {stepsExpanded ? (
-            <ul className="mt-2 space-y-1.5 border-t pt-2">
-              {steps.map((step) => (
-                <ToolStepRow key={step.id} step={step} />
+      {/* User Message: Attachments + Text */}
+      {isUser ? (
+        <>
+          {message.attachments?.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {message.attachments.map((att, idx) => (
+                <button
+                  key={`${att.name}:${idx}`}
+                  type="button"
+                  onClick={() => onPreviewImage(att.dataUrl, att.name)}
+                  title={`点击放大查看 ${att.name}`}
+                  className="overflow-hidden rounded-md border transition-colors hover:border-sky-400"
+                >
+                  <img src={att.dataUrl} alt={att.name} className="max-h-24 object-contain" />
+                </button>
               ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Inline Rendered Canvas Screenshots */}
-      {!isUser && screenshots.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {screenshots.map((step) => (
-            <div
-              key={step.id}
-              className="group relative overflow-hidden rounded-lg border bg-stage-frame text-left transition-colors hover:border-blue-400"
-            >
-              <button
-                type="button"
-                onClick={() => step.targetComponent ? onJumpToComponent(step.targetComponent) : onPreviewImage(step.screenshotDataUrl!, step.label)}
-                title={step.targetComponent ? "点击将中央画布跳转到此组件" : "点击放大查看原图"}
-                className="block text-left"
-              >
-                <img src={step.screenshotDataUrl} alt={step.label} className="max-h-28 max-w-44 object-contain" />
-                <div className="border-t bg-card/90 px-2 py-1 text-[10px] text-muted-foreground group-hover:text-foreground">
-                  {step.label}
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onPreviewImage(step.screenshotDataUrl!, step.label)
-                }}
-                title="放大查看原图"
-                aria-label={`放大查看 ${step.label}`}
-                className="absolute right-1 top-1 rounded bg-background/85 p-1 text-muted-foreground opacity-0 shadow transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-              >
-                <Maximize2 className="size-3" />
-              </button>
             </div>
+          ) : null}
+          {message.text ? (
+            <div className="whitespace-pre-wrap break-words rounded-xl bg-primary px-3 py-2 text-xs leading-relaxed text-primary-foreground">
+              {message.text}
+            </div>
+          ) : null}
+        </>
+      ) : blocks.length > 0 ? (
+        /* Assistant Message: Chronological Interleaved Segments (Text <-> Tool Commands & Outputs) */
+        <div className="space-y-2">
+          {blocks.map((block) => (
+            block.kind === "text" ? (
+              <div
+                key={block.key}
+                className="rounded-xl border bg-card px-3 py-2 text-xs leading-relaxed text-card-foreground"
+              >
+                <ChatMarkdown
+                  content={block.text}
+                  onCopyText={onCopyText}
+                  onOpenExternalUrl={onOpenExternalUrl}
+                />
+              </div>
+            ) : (
+              <ToolStepSegmentBlock
+                key={block.key}
+                steps={block.steps}
+                isStreaming={isStreaming}
+                onPreviewImage={onPreviewImage}
+                onJumpToComponent={onJumpToComponent}
+              />
+            )
           ))}
         </div>
-      ) : null}
-
-      {/* User Attachments */}
-      {isUser && message.attachments?.length ? (
-        <div className="flex flex-wrap gap-1.5">
-          {message.attachments.map((att, idx) => (
-            <button
-              key={`${att.name}:${idx}`}
-              type="button"
-              onClick={() => onPreviewImage(att.dataUrl, att.name)}
-              title={`点击放大查看 ${att.name}`}
-              className="overflow-hidden rounded-md border transition-colors hover:border-sky-400"
-            >
-              <img src={att.dataUrl} alt={att.name} className="max-h-24 object-contain" />
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Text Content */}
-      {(message.text || (!isUser && runningStep)) ? (
-        <div className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${isUser ? "whitespace-pre-wrap break-words bg-primary text-primary-foreground" : "border bg-card text-card-foreground"}`}>
-          {isUser ? (
-            message.text
-          ) : message.text ? (
-            <ChatMarkdown
-              content={message.text}
-              onCopyText={onCopyText}
-              onOpenExternalUrl={onOpenExternalUrl}
-            />
-          ) : (
-            "正在思考并调用工具…"
-          )}
+      ) : isStreaming ? (
+        <div className="flex items-center gap-1.5 rounded-xl border bg-card px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+          <Loader2 className="size-3 shrink-0 animate-spin text-blue-400" aria-hidden="true" />
+          <span>正在思考并调用工具…</span>
         </div>
       ) : null}
     </div>
   )
 }
 
-function ToolStepRow({ step }: { step: AgentToolStep }) {
+function StepScreenshotCard({
+  step,
+  onPreviewImage,
+  onJumpToComponent,
+}: {
+  step: AgentToolStep
+  onPreviewImage: (src: string, title: string) => void
+  onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
+}) {
+  if (!step.screenshotDataUrl) return null
+  return (
+    <div className="group relative inline-block overflow-hidden rounded-lg border bg-stage-frame text-left transition-colors hover:border-blue-400">
+      <button
+        type="button"
+        onClick={() => step.targetComponent ? onJumpToComponent(step.targetComponent) : onPreviewImage(step.screenshotDataUrl!, step.label)}
+        title={step.targetComponent ? "点击将中央画布跳转到此组件" : "点击放大查看原图"}
+        className="block text-left"
+      >
+        <img src={step.screenshotDataUrl} alt={step.label} className="max-h-28 max-w-44 object-contain" />
+        <div className="border-t bg-card/90 px-2 py-1 text-[10px] text-muted-foreground group-hover:text-foreground">
+          {step.label}
+        </div>
+      </button>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation()
+          onPreviewImage(step.screenshotDataUrl!, step.label)
+        }}
+        title="放大查看原图"
+        aria-label={`放大查看 ${step.label}`}
+        className="absolute right-1 top-1 rounded bg-background/85 p-1 text-muted-foreground opacity-0 shadow transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+      >
+        <Maximize2 className="size-3" />
+      </button>
+    </div>
+  )
+}
+
+function ToolStepSegmentBlock({
+  steps,
+  isStreaming,
+  onPreviewImage,
+  onJumpToComponent,
+}: {
+  steps: AgentToolStep[]
+  isStreaming: boolean
+  onPreviewImage: (src: string, title: string) => void
+  onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
+}) {
+  const runningStep = steps.find((step) => step.status === "running" || step.status === "awaiting_approval")
+  const errorCount = steps.filter((step) => step.status === "error").length
+  const doneCount = steps.filter((step) => step.status === "done").length
+  const [expanded, setExpanded] = useState(() => isStreaming || steps.length <= 6 || errorCount > 0)
+
+  if (steps.length === 1) {
+    return (
+      <div className="rounded-lg border border-border/80 bg-muted/35 px-2.5 py-2 text-[11px]">
+        <ToolStepRow
+          step={steps[0]!}
+          onPreviewImage={onPreviewImage}
+          onJumpToComponent={onJumpToComponent}
+        />
+      </div>
+    )
+  }
+
+  const collapsedScreenshots = !expanded ? steps.filter((step) => Boolean(step.screenshotDataUrl)) : []
+
+  return (
+    <div className="space-y-1.5">
+      <div className="rounded-lg border border-border/80 bg-muted/35 px-2.5 py-1.5 text-[11px]">
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="flex w-full items-center gap-1.5 text-left text-muted-foreground hover:text-foreground"
+        >
+          {expanded ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
+          {runningStep ? (
+            <Loader2 className="size-3 shrink-0 animate-spin text-blue-400" />
+          ) : errorCount > 0 ? (
+            <AlertCircle className="size-3 shrink-0 text-destructive" />
+          ) : (
+            <CheckCircle2 className="size-3 shrink-0 text-emerald-500" />
+          )}
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {runningStep
+              ? `${runningStep.label}… (${doneCount}/${steps.length})`
+              : errorCount > 0
+                ? `已执行 ${steps.length} 个命令（${errorCount} 项失败）`
+                : `已执行 ${steps.length} 个命令`}
+          </span>
+        </button>
+        {expanded ? (
+          <ol className="mt-2 space-y-2 border-t border-border/60 pt-2">
+            {steps.map((step, idx) => (
+              <li key={step.id} className="border-l border-border/70 pl-2">
+                <ToolStepRow
+                  index={idx + 1}
+                  step={step}
+                  onPreviewImage={onPreviewImage}
+                  onJumpToComponent={onJumpToComponent}
+                />
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
+      {collapsedScreenshots.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {collapsedScreenshots.map((step) => (
+            <StepScreenshotCard
+              key={step.id}
+              step={step}
+              onPreviewImage={onPreviewImage}
+              onJumpToComponent={onJumpToComponent}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ToolStepRow({
+  index,
+  step,
+  onPreviewImage,
+  onJumpToComponent,
+}: {
+  index?: number
+  step: AgentToolStep
+  onPreviewImage: (src: string, title: string) => void
+  onJumpToComponent: (target: { packageId: string; componentId: string; mode?: "viewer" | "player"; artifactId?: string }) => void
+}) {
   const [expanded, setExpanded] = useState(false)
-  const displaySummary = step.outputSummary
+  const displayOutput = step.outputSummary
     ? summarizeToolStepOutput(step.outputSummary, {
       toolName: step.toolName,
       isError: step.status === "error",
     })
     : ""
-  const canExpand = displaySummary.length > 56 || (step.status === "error" && displaySummary.length > 36)
+  const inputText = step.inputSummary?.trim() ?? ""
+  const previewLine = displayOutput || inputText
+  const hasDetails = Boolean(inputText || displayOutput || step.toolName)
   const summaryTone = step.status === "error" ? "text-destructive/90" : "text-muted-foreground"
 
   return (
-    <li className="space-y-0.5 text-[10px]">
+    <div className="space-y-1 text-[10px]">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium text-foreground">{step.label}</span>
-        <Badge variant={step.status === "error" ? "destructive" : step.status === "awaiting_approval" ? "secondary" : "outline"} className="h-4 px-1 text-[9px]">
+        <button
+          type="button"
+          onClick={() => hasDetails && setExpanded((prev) => !prev)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          title={hasDetails ? (expanded ? "收起命令与输出详情" : "展开查看命令参数与输出") : undefined}
+        >
+          {step.status === "running" ? (
+            <Loader2 className="size-3 shrink-0 animate-spin text-blue-400" aria-hidden="true" />
+          ) : step.status === "error" ? (
+            <AlertCircle className="size-3 shrink-0 text-destructive" aria-hidden="true" />
+          ) : step.status === "awaiting_approval" ? (
+            <ShieldAlert className="size-3 shrink-0 text-amber-500" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="size-3 shrink-0 text-emerald-500" aria-hidden="true" />
+          )}
+          {index !== undefined ? (
+            <span className="shrink-0 font-mono text-[9px] text-muted-foreground">#{index}</span>
+          ) : null}
+          <span className="truncate font-medium text-foreground">{step.label}</span>
+          {hasDetails ? (
+            expanded
+              ? <ChevronDown className="size-2.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              : <ChevronRight className="size-2.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : null}
+        </button>
+        <Badge
+          variant={step.status === "error" ? "destructive" : step.status === "awaiting_approval" ? "secondary" : "outline"}
+          className="h-4 shrink-0 px-1 text-[9px]"
+        >
           {step.status === "done" ? "完成" : step.status === "running" ? "进行中" : step.status === "awaiting_approval" ? "待审批" : "失败"}
         </Badge>
       </div>
-      {displaySummary ? (
-        canExpand ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((prev) => !prev)}
-            title={expanded ? "点击收起详情" : displaySummary}
-            className={`block w-full text-left font-mono ${summaryTone} hover:underline ${expanded ? "whitespace-pre-wrap break-all" : "truncate"}`}
-          >
-            {displaySummary}
-          </button>
-        ) : (
-          <p title={displaySummary} className={`truncate font-mono ${summaryTone}`}>{displaySummary}</p>
-        )
+
+      {!expanded && previewLine ? (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          title={previewLine}
+          className={`block w-full truncate pl-4 text-left font-mono ${summaryTone} hover:underline`}
+        >
+          {!displayOutput && inputText ? `▸ ${inputText}` : previewLine}
+        </button>
       ) : null}
-    </li>
+
+      {expanded ? (
+        <div className="space-y-1 pl-4">
+          <div className="rounded border border-border/60 bg-background/70 px-2 py-1 font-mono text-[10px]">
+            <div className="flex items-center gap-1 text-[9px] text-muted-foreground">
+              <Terminal className="size-2.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{step.toolName}</span>
+            </div>
+            {inputText ? (
+              <p className="mt-0.5 whitespace-pre-wrap break-all text-foreground/85">{inputText}</p>
+            ) : null}
+          </div>
+          {displayOutput ? (
+            <div className={`rounded border border-border/60 bg-background/70 px-2 py-1 font-mono text-[10px] whitespace-pre-wrap break-all ${summaryTone}`}>
+              {displayOutput}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {step.screenshotDataUrl ? (
+        <div className="pl-4 pt-0.5">
+          <StepScreenshotCard
+            step={step}
+            onPreviewImage={onPreviewImage}
+            onJumpToComponent={onJumpToComponent}
+          />
+        </div>
+      ) : null}
+    </div>
   )
 }

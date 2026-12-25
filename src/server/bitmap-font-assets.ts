@@ -20,7 +20,7 @@ const MAX_FONT_GLYPHS = 256
 const MAX_ATLAS_EDGE = 2048
 const MAX_FONT_FILE_BYTES = 2 * 1024 * 1024
 const MAX_GLYPH_IMAGE_BYTES = 16 * 1024 * 1024
-const GLYPH_PADDING = 2
+const GLYPH_PADDING = 3
 
 export const bitmapFontConflictPolicySchema = z.enum(["replace", "rename"])
 export type BitmapFontConflictPolicy = z.infer<typeof bitmapFontConflictPolicySchema>
@@ -201,7 +201,7 @@ export function formatAtlasFnt(input: {
   const safeFace = input.face.replaceAll('"', "")
   const safeAtlas = input.atlasFileName.replaceAll('"', "")
   const lines: string[] = [
-    `info face="${safeFace}" size=${input.fontSize} bold=0 italic=0 charset="" unicode=1 stretchH=100 smooth=1 aa=1 padding=0,0,0,0 spacing=1,1 resizable=${input.autoScale ? "true" : "false"} colored=${input.tint ? "true" : "false"}`,
+    `info face="${safeFace}" size=${input.fontSize} bold=0 italic=0 charset="" unicode=1 stretchH=100 smooth=1 aa=1 padding=0,0,0,0 spacing=${GLYPH_PADDING},${GLYPH_PADDING} resizable=${input.autoScale ? "true" : "false"} colored=${input.tint ? "true" : "false"}`,
     `common lineHeight=${input.lineHeight} base=${input.lineHeight} scaleW=${input.atlasWidth} scaleH=${input.atlasHeight} pages=1 packed=0`,
     `page id=0 file="${safeAtlas}"`,
     `chars count=${input.glyphs.length}`,
@@ -260,6 +260,7 @@ export type BitmapFontImportResult =
     characters: string
     atlasWidth: number | null
     atlasHeight: number | null
+    warnings?: string[]
     previewPngBytes?: Uint8Array<ArrayBuffer>
   }
   | { ok: false; error: { code: string; message: string } }
@@ -641,10 +642,11 @@ async function trimAndDecodeGlyph(
   rawBytes: Uint8Array,
   trimTransparent: boolean,
   targetHeight?: number,
-): Promise<{ pngBytes: Uint8Array<ArrayBuffer>; width: number; height: number }> {
+): Promise<{ pngBytes: Uint8Array<ArrayBuffer>; width: number; height: number; edgeClipped: boolean }> {
   let pipeline = sharp(rawBytes).ensureAlpha()
   let w = 1
   let h = 1
+  let edgeClipped = false
   if (trimTransparent) {
     // Trim strictly by alpha channel (`alpha > 4`) rather than `sharp.trim()`, which uses pixel
     // `(0, 0)` as the background color and slices opaque rows off tightly cropped glyphs.
@@ -659,11 +661,15 @@ async function trimAndDecodeGlyph(
     for (let y = 0; y < h; y += 1) {
       const rowOffset = y * w * channels
       for (let x = 0; x < w; x += 1) {
-        if ((data[rowOffset + x * channels + 3] ?? 0) > 4) {
+        const a = data[rowOffset + x * channels + 3] ?? 0
+        if (a > 4) {
           if (x < minX) minX = x
           if (y < minY) minY = y
           if (x > maxX) maxX = x
           if (y > maxY) maxY = y
+          if (a >= 128 && (x === 0 || y === 0 || x === w - 1 || y === h - 1)) {
+            edgeClipped = true
+          }
         }
       }
     }
@@ -693,10 +699,10 @@ async function trimAndDecodeGlyph(
     const resizedMeta = await sharp(resized).metadata()
     w = resizedMeta.width ?? w
     h = resizedMeta.height ?? h
-    return { pngBytes: Uint8Array.from(resized), width: w, height: h }
+    return { pngBytes: Uint8Array.from(resized), width: w, height: h, edgeClipped }
   }
   const buf = await pipeline.png().toBuffer()
-  return { pngBytes: Uint8Array.from(buf), width: w, height: h }
+  return { pngBytes: Uint8Array.from(buf), width: w, height: h, edgeClipped }
 }
 
 /**
@@ -837,6 +843,7 @@ export async function buildBitmapFont(input: {
   const trimTransparent = input.trimTransparent ?? true
   const rasterSize = Math.max(16, Math.min(256, Math.round(input.glyphSize ?? input.fontSize ?? 64)))
   const preparedByCode = new Map<number, PreparedGlyphBitmap>()
+  const edgeClippedChars: string[] = []
 
   const registerGlyph = (glyph: PreparedGlyphBitmap) => {
     preparedByCode.set(glyph.charId, glyph)
@@ -879,6 +886,7 @@ export async function buildBitmapFont(input: {
         return { ok: false, error: { code: "font_glyph_source_missing", message: `字符 "${ch}" 缺少 svg、filePath 或图片字节。` } }
       }
       const processed = await trimAndDecodeGlyph(rawBytes, trimTransparent, input.glyphSize)
+      if (processed.edgeClipped) edgeClippedChars.push(ch)
       registerGlyph({
         char: ch,
         charId,
@@ -917,6 +925,7 @@ export async function buildBitmapFont(input: {
       rawBytes = read.bytes
     }
     const processed = await trimAndDecodeGlyph(rawBytes, trimTransparent, input.glyphSize)
+    if (processed.edgeClipped) edgeClippedChars.push(inferred)
     registerGlyph({
       char: inferred,
       charId: inferred.codePointAt(0)!,
@@ -990,6 +999,7 @@ export async function buildBitmapFont(input: {
         if (cleaned.ok) cellPng = cleaned.result.pngBytes
       }
       const processed = await trimAndDecodeGlyph(cellPng, trimTransparent, input.glyphSize)
+      if (processed.edgeClipped) edgeClippedChars.push(ch)
       registerGlyph({
         char: ch,
         charId: ch.codePointAt(0)!,
@@ -1054,7 +1064,7 @@ export async function buildBitmapFont(input: {
     }),
   })
 
-  return importBitmapFont({
+  const imported = await importBitmapFont({
     runtime: input.runtime,
     sessionId: input.sessionId,
     expectedRevision: input.expectedRevision,
@@ -1069,4 +1079,23 @@ export async function buildBitmapFont(input: {
     conflictPolicy: input.conflictPolicy ?? "replace",
     dataDir: input.dataDir,
   })
+  if (!imported.ok) return imported
+
+  const warnings: string[] = []
+  if (edgeClippedChars.length > 0) {
+    warnings.push(
+      `字形 [${[...new Set(edgeClippedChars)].join(" ")}] 的不透明描边顶到了输入画布边缘，可能导致外描边被切平；建议在 SVG viewBox 或字符格四周预留 >=4px 留白。`,
+    )
+  }
+  const charSet = new Set(preparedGlyphs.map((g) => g.char))
+  const hasAllDigits = "0123456789".split("").every((d) => charSet.has(d))
+  if (hasAllDigits) {
+    const missingCommon = [",", "-", ".", "/", "%", ":"].filter((sym) => !charSet.has(sym))
+    if (missingCommon.length >= 4) {
+      warnings.push(
+        `数字位图字体缺少常见格式符号 [${missingCommon.join(" ")}]，若用于千分位战力（128,640）、血量比（8650/9200）、倒计时（04:38）或负伤害建议一并补充。`,
+      )
+    }
+  }
+  return warnings.length > 0 ? { ...imported, warnings } : imported
 }

@@ -128,7 +128,7 @@ import {
   type SafeAreaPresetId,
   type StressTestMode,
 } from "@/lib/stress-test"
-import { readViewerProject, startViewerRenderer, type ViewerProjectBundle, type ViewerRendererHandle } from "@/lib/viewer"
+import { classifyViewerDeliveryError, readViewerProject, startViewerRenderer, type ViewerProjectBundle, type ViewerRendererHandle } from "@/lib/viewer"
 import type { VisualBaselinesDesktopContext } from "@/visual-baselines"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type { DesktopPublishResult, SliceTransferFile } from "../desktop/ipc-contract"
@@ -1988,6 +1988,9 @@ function DesktopStudioWorkspace({
     void refreshBoard(boardMode)
   }, [stageMode, boardMode, summary.project.sourceRevision, lastRenderedComponent?.packageId, lastRenderedComponent?.componentId, effectiveStateController?.name, freeBoardKeys, resBoardFitMode, localeKeys, activeLocale, activeBranch])
 
+  const summaryRef = useRef(summary)
+  summaryRef.current = summary
+
   const handleCanvasSync = useCallback((sync: AgentCanvasSyncEvent) => {
     if (sync.kind === "session-updated" || sync.kind === "session-saved") {
       void desktop.getProjectSummary(summary.project.projectId).then((fresh) => {
@@ -1996,8 +1999,11 @@ function DesktopStudioWorkspace({
       setStatusNotice(sync.kind === "session-saved" ? "AI 已完成保存并同步磁盘。" : "AI 已更新草稿，正在热刷新画布…")
     } else if (sync.kind === "preview-rendered" && sync.packageId && sync.componentId) {
       pendingRenderTargetRef.current = { packageId: sync.packageId, componentId: sync.componentId }
-      if (stageMode === "viewer" && boardMode === "single" && viewerSession) {
-        void viewerSession.render(sync.packageId, sync.componentId).catch(() => undefined)
+      const alreadyRendered = renderedRef.current?.packageId === sync.packageId
+        && renderedRef.current?.componentId === sync.componentId
+        && connectedRevisionRef.current === summaryRef.current.project.sourceRevision
+      if (stageMode === "viewer" && boardMode === "single" && viewerSessionRef.current && !alreadyRendered) {
+        void viewerSessionRef.current.render(sync.packageId, sync.componentId).catch(() => undefined)
       }
     } else if (sync.kind === "artifact-published" && sync.artifactId) {
       void getArtifact(sync.artifactId).then(({ artifact }) => {
@@ -2005,7 +2011,7 @@ function DesktopStudioWorkspace({
         setStatusNotice(`AI 已发布原生验收产物 ${artifact.name}，可切换到「发布态」检查。`)
       }).catch(() => undefined)
     }
-  }, [desktop, summary.project.projectId, onSummaryChange, stageMode, boardMode, viewerSession])
+  }, [desktop, summary.project.projectId, onSummaryChange, stageMode, boardMode])
 
   const loadReferenceOverlayFile = async (file: File) => {
     if (!file.type.startsWith("image/")) return
@@ -2026,6 +2032,33 @@ function DesktopStudioWorkspace({
     setStatusNotice(`已叠加半透明参考图：${file.name}`)
   }
 
+  const fitModeRef = useRef(fitMode)
+  fitModeRef.current = fitMode
+  const activeLocaleRef = useRef(activeLocale)
+  activeLocaleRef.current = activeLocale
+  const activeStringsXmlRef = useRef(activeStringsXml)
+  activeStringsXmlRef.current = activeStringsXml
+  const activeBranchRef = useRef(activeBranch)
+  activeBranchRef.current = activeBranch
+  const lastRenderedComponentRef = useRef(lastRenderedComponent)
+  lastRenderedComponentRef.current = lastRenderedComponent
+  const viewerLifetimeRef = useRef<AbortController | null>(null)
+  const viewerRecoveryStateRef = useRef<{
+    inFlight: boolean
+    expiredRecoveries: number
+    lastRecoveredSourceRevision: string
+    sameRevisionFailures: number
+    lastColdBootSourceRevision: string
+    sameRevisionColdBootFailures: number
+  }>({
+    inFlight: false,
+    expiredRecoveries: 0,
+    lastRecoveredSourceRevision: "",
+    sameRevisionFailures: 0,
+    lastColdBootSourceRevision: "",
+    sameRevisionColdBootFailures: 0,
+  })
+
   const viewerBundle = useQuery({
     queryKey: ["desktop-viewer", summary.project.projectId, summary.project.sourceRevision],
     queryFn: ({ signal }) => readViewerProject(summary.project, { signal }),
@@ -2035,7 +2068,27 @@ function DesktopStudioWorkspace({
   })
   const viewerBundleRef = useRef<ViewerProjectBundle | undefined>(viewerBundle.data)
   viewerBundleRef.current = viewerBundle.data
-  const hasViewerBundle = Boolean(viewerBundle.data)
+  const viewerBundleIsFetchingRef = useRef(viewerBundle.isFetching)
+  viewerBundleIsFetchingRef.current = viewerBundle.isFetching
+  const viewerBundleRefetchRef = useRef(viewerBundle.refetch)
+  viewerBundleRefetchRef.current = viewerBundle.refetch
+  // Only allow cold-boot once a non-placeholder bundle has loaded for the current (projectId, reconnectSeq) mount;
+  // stays true across in-place hot-swap fetches so the live LayaAir iframe is never torn down on edits.
+  const coldBootKey = stageMode === "viewer" && boardMode === "single"
+    ? `${summary.project.projectId}:${viewerReconnectSeq}`
+    : ""
+  const readyColdBootKeyRef = useRef("")
+  if (!coldBootKey) {
+    readyColdBootKeyRef.current = ""
+  } else if (
+    viewerBundle.data
+    && !viewerBundle.isPlaceholderData
+    && !viewerBundle.isFetching
+    && viewerBundle.data.project.projectId === summary.project.fairyguiProjectId
+  ) {
+    readyColdBootKeyRef.current = coldBootKey
+  }
+  const canColdBootViewer = Boolean(coldBootKey) && readyColdBootKeyRef.current === coldBootKey
 
   const componentMetaMap = useMemo(() => {
     const map = new Map<string, { exported: boolean; path: string; branch: string }>()
@@ -2061,119 +2114,31 @@ function DesktopStudioWorkspace({
     retry: false,
   })
 
-  // Cold-boot Viewer renderer ONCE per (projectId, single-board viewer mount); revision updates hot-swap below.
-  useEffect(() => {
-    if (stageMode !== "viewer" || boardMode !== "single" || !hasViewerBundle) return
-    const frame = viewerFrameRef.current
-    const initialBundle = viewerBundleRef.current
-    if (!frame || !initialBundle) return
-    let disposed = false
-    let stopRenderer: (() => void) | null = null
-    const lifetime = new AbortController()
-    const previousSelection = pendingRenderTargetRef.current
-      ?? (renderedRef.current ? { packageId: renderedRef.current.packageId, componentId: renderedRef.current.componentId } : null)
-      ?? (lastRenderedComponent ? { packageId: lastRenderedComponent.packageId, componentId: lastRenderedComponent.componentId } : null)
+  const failViewerFatal = useCallback((renderer: ViewerRendererHandle | null, message: string) => {
+    if (renderer && viewerRendererRef.current !== renderer) return
+    viewerLifetimeRef.current?.abort()
+    viewerLifetimeRef.current = null
+    viewerRendererRef.current = null
+    viewerSessionRef.current = null
+    connectedRevisionRef.current = ""
+    viewerPickApiRef.current = null
+    setViewerSession(null)
+    setViewerHotSwapping(false)
+    setViewerError(message)
+  }, [])
 
-    const connect = async () => {
-      try {
-        setViewerError("")
-        const renderer = await startViewerRenderer(summary.project.projectId, initialBundle, frame, setViewerBroker, (error) => {
-          if (disposed) return
-          lifetime.abort()
-          viewerRendererRef.current = null
-          viewerSessionRef.current = null
-          connectedRevisionRef.current = ""
-          setViewerSession(null)
-          viewerPickApiRef.current = null
-          setViewerError(error.message)
-        }, lifetime.signal)
-        stopRenderer = renderer.stop
-        if (disposed) { renderer.stop(); return }
-        viewerRendererRef.current = renderer
-        viewerSessionRef.current = renderer.client
-        connectedRevisionRef.current = initialBundle.sourceRevision
-        viewerPickApiRef.current = renderer
-        renderer.setPickHandler(handleElementPicked)
-        renderer.setWheelZoomHandler(handleWheelZoom)
-        renderer.setPanChangedHandler(setStagePan)
-        if (canvasToolRef.current !== "interact") void renderer.setPickMode(true).catch(() => undefined)
-        if (stageBgModeRef.current === "checker" || stageMutedRef.current) {
-          void renderer.setStageDisplay({
-            ...(stageBgModeRef.current === "checker" ? { checkerboard: true } : {}),
-            ...(stageMutedRef.current ? { muted: true } : {}),
-          }).catch(() => undefined)
-        }
-        setViewerSession(renderer.client)
-        const currentRes = resolutionRef.current
-        const targetWidth = currentRes.width || Math.max(1, frame.clientWidth)
-        const targetHeight = currentRes.height || Math.max(1, frame.clientHeight)
-        await renderer.client.setView({
-          width: targetWidth,
-          height: targetHeight,
-          background: stageBgModeRef.current === "light" ? "#f4f4f5" : "#202226",
-        })
-        if (!currentRes.width) watchRenderViewport(frame, () => viewerSessionRef.current, (err) => setStatusNotice(err.message), lifetime.signal)
-        const matchingPrev = previousSelection
-          ? initialBundle.catalog.packages.find((pkg) => pkg.packageId === previousSelection.packageId && pkg.components.some((c) => c.id === previousSelection.componentId))
-          : null
-        if (matchingPrev && previousSelection) {
-          await renderer.client.renderInitial(previousSelection.packageId, previousSelection.componentId).catch((err) => setStatusNotice(String(err)))
-          const pending = pendingRenderTargetRef.current
-          if (pending?.controllerName && pending.pageId) {
-            const rootId = renderer.client.state.rendered?.objectTree.id
-            if (rootId) {
-              await renderer.client.applyOperations([{
-                op: "set-controller-page",
-                targetId: rootId,
-                controllerName: pending.controllerName,
-                pageId: pending.pageId,
-              }]).catch(() => undefined)
-            }
-          }
-          pendingRenderTargetRef.current = null
-        } else {
-          const firstPkg = initialBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
-          if (firstPkg) await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
-        }
-      } catch (error) {
-        if (!disposed) {
-          lifetime.abort()
-          viewerRendererRef.current = null
-          viewerSessionRef.current = null
-          connectedRevisionRef.current = ""
-          setViewerSession(null)
-          viewerPickApiRef.current = null
-          setViewerError(error instanceof Error ? error.message : String(error))
-        }
-      }
-    }
-    void connect()
-    return () => {
-      disposed = true
-      lifetime.abort()
-      viewerRendererRef.current = null
-      viewerSessionRef.current = null
-      connectedRevisionRef.current = ""
-      viewerPickApiRef.current = null
-      stopRenderer?.()
-      setViewerSession(null)
-      setViewerBroker(null)
-      setViewerHotSwapping(false)
-    }
-  }, [stageMode, boardMode, summary.project.projectId, hasViewerBundle, viewerReconnectSeq])
+  const recoverViewerDeliveryRef = useRef<(renderer: ViewerRendererHandle, error: Error, kind: "source_revision_changed" | "session_expired") => Promise<void>>(
+    async () => undefined,
+  )
 
-  // Hot-swap Viewer bundle in-place whenever sourceRevision changes — keeps live LayaAir iframe & WebGL context intact!
-  useEffect(() => {
-    if (stageMode !== "viewer" || boardMode !== "single") return
-    const nextBundle = viewerBundle.data
-    const renderer = viewerRendererRef.current
-    if (!nextBundle || !renderer) return
-    if (nextBundle.sourceRevision === connectedRevisionRef.current) return
-
+  const enqueueHotSwap = useCallback((renderer: ViewerRendererHandle, fallbackBundle: ViewerProjectBundle) => {
     hotSwapQueueRef.current = hotSwapQueueRef.current.then(async () => {
       if (viewerRendererRef.current !== renderer) return
-      const latestBundle = viewerBundleRef.current ?? nextBundle
-      if (latestBundle.sourceRevision === connectedRevisionRef.current) return
+      const latestBundle = viewerBundleRef.current ?? fallbackBundle
+      if (latestBundle.sourceRevision === connectedRevisionRef.current) {
+        setViewerHotSwapping(false)
+        return
+      }
 
       const prevRendered = renderedRef.current
       const prevView = viewerBrokerRef.current?.view
@@ -2186,13 +2151,11 @@ function DesktopStudioWorkspace({
           .map((ctrl) => ({ controllerName: ctrl.name, pageId: ctrl.pageId }))
         : []
 
+      let keepHotSwappingIndicator = false
       setViewerHotSwapping(true)
       try {
         const nextClient = await renderer.hotSwap(latestBundle)
         if (viewerRendererRef.current !== renderer) return
-        viewerSessionRef.current = nextClient
-        connectedRevisionRef.current = latestBundle.sourceRevision
-        setViewerSession(nextClient)
 
         const targetWidth = currentRes.width || prevView?.width || Math.max(1, frame?.clientWidth ?? 1280)
         const targetHeight = currentRes.height || prevView?.height || Math.max(1, frame?.clientHeight ?? 720)
@@ -2200,12 +2163,25 @@ function DesktopStudioWorkspace({
           width: targetWidth,
           height: targetHeight,
           zoom: prevView?.zoom ?? 1,
-          background: prevView?.background ?? "#202226",
+          background: prevView?.background ?? (stageBgModeRef.current === "light" ? "#f4f4f5" : "#202226"),
+          fitMode: fitModeRef.current,
+          locale: activeLocaleRef.current,
+          stringsXml: activeStringsXmlRef.current,
+          branch: activeBranchRef.current,
         })
+        if (viewerRendererRef.current !== renderer) return
+
+        viewerSessionRef.current = nextClient
+        connectedRevisionRef.current = latestBundle.sourceRevision
+        viewerRecoveryStateRef.current.expiredRecoveries = 0
+        viewerRecoveryStateRef.current.lastRecoveredSourceRevision = latestBundle.sourceRevision
+        viewerRecoveryStateRef.current.sameRevisionFailures = 0
+        setViewerError("")
+        setViewerSession(nextClient)
 
         const desired = pendingRenderTargetRef.current
           ?? (prevRendered ? { packageId: prevRendered.packageId, componentId: prevRendered.componentId } : null)
-          ?? (lastRenderedComponent ? { packageId: lastRenderedComponent.packageId, componentId: lastRenderedComponent.componentId } : null)
+          ?? (lastRenderedComponentRef.current ? { packageId: lastRenderedComponentRef.current.packageId, componentId: lastRenderedComponentRef.current.componentId } : null)
 
         const hasDesired = desired
           ? latestBundle.catalog.packages.some((pkg) => pkg.packageId === desired.packageId && pkg.components.some((c) => c.id === desired.componentId))
@@ -2213,6 +2189,7 @@ function DesktopStudioWorkspace({
 
         if (hasDesired && desired) {
           await nextClient.render(desired.packageId, desired.componentId)
+          if (viewerRendererRef.current !== renderer) return
           const pending = pendingRenderTargetRef.current
           const nextRootId = nextClient.state.rendered?.objectTree.id
           if (pending?.controllerName && pending.pageId && nextRootId) {
@@ -2242,16 +2219,287 @@ function DesktopStudioWorkspace({
           if (firstPkg) await nextClient.render(firstPkg.packageId, firstPkg.components[0]!.id)
         }
       } catch (error) {
-        if (viewerRendererRef.current === renderer) {
-          setViewerError(error instanceof Error ? error.message : String(error))
+        if (viewerRendererRef.current !== renderer) return
+        const err = error instanceof Error ? error : new Error(String(error))
+        const isPerDeliveryAbort = err.name === "AbortError" && !viewerLifetimeRef.current?.signal.aborted
+        const kind = isPerDeliveryAbort ? "source_revision_changed" : classifyViewerDeliveryError(err)
+        if (kind === "source_revision_changed" || kind === "session_expired") {
+          connectedRevisionRef.current = ""
+          viewerSessionRef.current = null
+          keepHotSwappingIndicator = true
+          void recoverViewerDeliveryRef.current(renderer, err, kind)
+          return
         }
+        failViewerFatal(renderer, err.message)
       } finally {
-        if (viewerRendererRef.current === renderer) {
+        if (viewerRendererRef.current === renderer && !keepHotSwappingIndicator) {
           setViewerHotSwapping(false)
         }
       }
     })
-  }, [stageMode, boardMode, viewerBundle.data, summary.project.projectId])
+  }, [failViewerFatal])
+
+  const recoverViewerDelivery = useCallback(async (
+    renderer: ViewerRendererHandle,
+    error: Error,
+    kind: "source_revision_changed" | "session_expired",
+  ) => {
+    if (viewerRendererRef.current !== renderer) return
+    const state = viewerRecoveryStateRef.current
+    if (state.inFlight) return
+    if (kind === "session_expired") {
+      if (state.expiredRecoveries >= 2) {
+        failViewerFatal(renderer, error.message)
+        return
+      }
+      state.expiredRecoveries += 1
+    }
+    state.inFlight = true
+    connectedRevisionRef.current = ""
+    viewerSessionRef.current = null
+    setViewerHotSwapping(true)
+    try {
+      const currentSummary = summaryRef.current
+      const fresh = await desktop.getProjectSummary(currentSummary.project.projectId)
+      if (viewerRendererRef.current !== renderer) return
+      if (!fresh) {
+        failViewerFatal(renderer, error.message)
+        return
+      }
+      if (connectedRevisionRef.current === fresh.project.sourceRevision && viewerSessionRef.current) {
+        setViewerHotSwapping(false)
+        return
+      }
+      if (kind === "source_revision_changed") {
+        // Only count consecutive failures when the server revision did NOT advance;
+        // forward progress across rapid multi-step AI bursts (e.g. 30+ edits) must never hit a retry cap.
+        if (fresh.project.sourceRevision !== state.lastRecoveredSourceRevision) {
+          state.lastRecoveredSourceRevision = fresh.project.sourceRevision
+          state.sameRevisionFailures = 0
+        } else {
+          state.sameRevisionFailures += 1
+          if (state.sameRevisionFailures >= 4) {
+            failViewerFatal(renderer, error.message)
+            return
+          }
+        }
+      }
+      const latestSummary = summaryRef.current
+      if (
+        fresh.project.sourceRevision !== latestSummary.project.sourceRevision
+        || fresh.session.revision !== latestSummary.session.revision
+        || fresh.session.dirty !== latestSummary.session.dirty
+        || fresh.session.lastSavedRevision !== latestSummary.session.lastSavedRevision
+      ) {
+        onSummaryChange(fresh)
+        return
+      }
+      if (viewerBundleRef.current?.sourceRevision === fresh.project.sourceRevision) {
+        enqueueHotSwap(renderer, viewerBundleRef.current)
+        return
+      }
+      if (!viewerBundleIsFetchingRef.current) {
+        const refetched = await viewerBundleRefetchRef.current()
+        if (viewerRendererRef.current !== renderer) return
+        if (refetched.data && refetched.data.sourceRevision !== connectedRevisionRef.current) {
+          enqueueHotSwap(renderer, refetched.data)
+        } else if (refetched.error) {
+          failViewerFatal(renderer, refetched.error instanceof Error ? refetched.error.message : String(refetched.error))
+        } else {
+          setViewerHotSwapping(false)
+        }
+      }
+    } catch {
+      if (viewerRendererRef.current === renderer) {
+        failViewerFatal(renderer, error.message)
+      }
+    } finally {
+      state.inFlight = false
+    }
+  }, [desktop, enqueueHotSwap, failViewerFatal, onSummaryChange])
+  recoverViewerDeliveryRef.current = recoverViewerDelivery
+
+  // Cold-boot Viewer renderer ONCE per (projectId, single-board viewer mount); revision updates hot-swap below.
+  useEffect(() => {
+    if (stageMode !== "viewer" || boardMode !== "single" || !canColdBootViewer) return
+    const frame = viewerFrameRef.current
+    const initialBundle = viewerBundleRef.current
+    if (!frame || !initialBundle) return
+    let disposed = false
+    let stopRenderer: (() => void) | null = null
+    let mountedRenderer: ViewerRendererHandle | null = null
+    const lifetime = new AbortController()
+    viewerLifetimeRef.current = lifetime
+    viewerRecoveryStateRef.current.inFlight = false
+    viewerRecoveryStateRef.current.expiredRecoveries = 0
+    viewerRecoveryStateRef.current.lastRecoveredSourceRevision = initialBundle.sourceRevision
+    viewerRecoveryStateRef.current.sameRevisionFailures = 0
+    const previousSelection = pendingRenderTargetRef.current
+      ?? (renderedRef.current ? { packageId: renderedRef.current.packageId, componentId: renderedRef.current.componentId } : null)
+      ?? (lastRenderedComponentRef.current ? { packageId: lastRenderedComponentRef.current.packageId, componentId: lastRenderedComponentRef.current.componentId } : null)
+
+    const connect = async () => {
+      try {
+        setViewerError("")
+        const renderer = await startViewerRenderer(summary.project.projectId, initialBundle, frame, setViewerBroker, (error) => {
+          if (disposed || lifetime.signal.aborted) return
+          const activeRenderer = mountedRenderer ?? viewerRendererRef.current
+          const kind = classifyViewerDeliveryError(error)
+          if (activeRenderer && (kind === "source_revision_changed" || kind === "session_expired")) {
+            void recoverViewerDeliveryRef.current(activeRenderer, error, kind)
+            return
+          }
+          failViewerFatal(activeRenderer, error.message)
+        }, lifetime.signal)
+        stopRenderer = renderer.stop
+        if (disposed) { renderer.stop(); return }
+        mountedRenderer = renderer
+        viewerRendererRef.current = renderer
+        viewerPickApiRef.current = renderer
+        renderer.setPickHandler(handleElementPicked)
+        renderer.setWheelZoomHandler(handleWheelZoom)
+        renderer.setPanChangedHandler(setStagePan)
+        if (canvasToolRef.current !== "interact") void renderer.setPickMode(true).catch(() => undefined)
+        if (stageBgModeRef.current === "checker" || stageMutedRef.current) {
+          void renderer.setStageDisplay({
+            ...(stageBgModeRef.current === "checker" ? { checkerboard: true } : {}),
+            ...(stageMutedRef.current ? { muted: true } : {}),
+          }).catch(() => undefined)
+        }
+        const currentRes = resolutionRef.current
+        const targetWidth = currentRes.width || Math.max(1, frame.clientWidth)
+        const targetHeight = currentRes.height || Math.max(1, frame.clientHeight)
+        await renderer.client.setView({
+          width: targetWidth,
+          height: targetHeight,
+          background: stageBgModeRef.current === "light" ? "#f4f4f5" : "#202226",
+          fitMode: fitModeRef.current,
+          locale: activeLocaleRef.current,
+          stringsXml: activeStringsXmlRef.current,
+          branch: activeBranchRef.current,
+        })
+        if (disposed || viewerRendererRef.current !== renderer) return
+        viewerSessionRef.current = renderer.client
+        connectedRevisionRef.current = initialBundle.sourceRevision
+        viewerRecoveryStateRef.current.lastColdBootSourceRevision = initialBundle.sourceRevision
+        viewerRecoveryStateRef.current.sameRevisionColdBootFailures = 0
+        setViewerSession(renderer.client)
+        if (!currentRes.width) {
+          watchRenderViewport(frame, () => viewerSessionRef.current, (err) => {
+            if (classifyViewerDeliveryError(err) !== "source_revision_changed") setStatusNotice(err.message)
+          }, lifetime.signal)
+        }
+        const matchingPrev = previousSelection
+          ? initialBundle.catalog.packages.find((pkg) => pkg.packageId === previousSelection.packageId && pkg.components.some((c) => c.id === previousSelection.componentId))
+          : null
+        if (matchingPrev && previousSelection) {
+          await renderer.client.renderInitial(previousSelection.packageId, previousSelection.componentId).catch((err) => {
+            if (classifyViewerDeliveryError(err) === "source_revision_changed") throw err
+            setStatusNotice(String(err))
+          })
+          if (disposed || viewerRendererRef.current !== renderer) return
+          const pending = pendingRenderTargetRef.current
+          if (pending?.controllerName && pending.pageId) {
+            const rootId = renderer.client.state.rendered?.objectTree.id
+            if (rootId) {
+              await renderer.client.applyOperations([{
+                op: "set-controller-page",
+                targetId: rootId,
+                controllerName: pending.controllerName,
+                pageId: pending.pageId,
+              }]).catch(() => undefined)
+            }
+          }
+          pendingRenderTargetRef.current = null
+        } else {
+          const firstPkg = initialBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
+          if (firstPkg) {
+            await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => {
+              if (classifyViewerDeliveryError(err) === "source_revision_changed") throw err
+              setStatusNotice(String(err))
+            })
+          }
+        }
+      } catch (error) {
+        if (disposed || lifetime.signal.aborted) return
+        const err = error instanceof Error ? error : new Error(String(error))
+        const isPerDeliveryAbort = err.name === "AbortError" && !lifetime.signal.aborted
+        const kind = isPerDeliveryAbort ? "source_revision_changed" : classifyViewerDeliveryError(err)
+        if (mountedRenderer && viewerRendererRef.current === mountedRenderer && (kind === "source_revision_changed" || kind === "session_expired")) {
+          void recoverViewerDeliveryRef.current(mountedRenderer, err, kind)
+          return
+        }
+        if (!mountedRenderer && kind === "source_revision_changed") {
+          const currentSummary = summaryRef.current
+          const fresh = await desktop.getProjectSummary(currentSummary.project.projectId).catch(() => null)
+          if (disposed) return
+          if (fresh) {
+            const state = viewerRecoveryStateRef.current
+            if (fresh.project.sourceRevision !== state.lastColdBootSourceRevision) {
+              state.lastColdBootSourceRevision = fresh.project.sourceRevision
+              state.sameRevisionColdBootFailures = 0
+            } else {
+              state.sameRevisionColdBootFailures += 1
+            }
+            if (state.sameRevisionColdBootFailures < 4) {
+              if (fresh.project.sourceRevision !== currentSummary.project.sourceRevision) {
+                onSummaryChange(fresh)
+              } else {
+                await viewerBundleRefetchRef.current().catch(() => undefined)
+              }
+              if (!disposed) setViewerReconnectSeq((seq) => seq + 1)
+              return
+            }
+          }
+        }
+        failViewerFatal(mountedRenderer, err.message)
+      }
+    }
+    void connect()
+    return () => {
+      disposed = true
+      lifetime.abort()
+      if (viewerLifetimeRef.current === lifetime) viewerLifetimeRef.current = null
+      viewerRendererRef.current = null
+      viewerSessionRef.current = null
+      connectedRevisionRef.current = ""
+      viewerPickApiRef.current = null
+      stopRenderer?.()
+      setViewerSession(null)
+      setViewerBroker(null)
+      setViewerHotSwapping(false)
+    }
+  }, [stageMode, boardMode, summary.project.projectId, canColdBootViewer, viewerReconnectSeq])
+
+  // Hot-swap Viewer bundle in-place whenever sourceRevision changes — keeps live LayaAir iframe & WebGL context intact!
+  useEffect(() => {
+    if (stageMode !== "viewer" || boardMode !== "single" || viewerBundle.isPlaceholderData) return
+    const nextBundle = viewerBundle.data
+    const renderer = viewerRendererRef.current
+    if (!nextBundle || !renderer) return
+    if (nextBundle.sourceRevision === connectedRevisionRef.current) {
+      setViewerHotSwapping(false)
+      return
+    }
+    enqueueHotSwap(renderer, nextBundle)
+  }, [stageMode, boardMode, viewerBundle.data, viewerBundle.isPlaceholderData, summary.project.projectId, enqueueHotSwap])
+
+  // If a session-state fetch fails during hot-swap or cold-boot, recover or surface cleanly instead of spinning forever.
+  useEffect(() => {
+    if (stageMode !== "viewer" || boardMode !== "single" || !viewerBundle.error) return
+    const renderer = viewerRendererRef.current
+    const err = viewerBundle.error instanceof Error ? viewerBundle.error : new Error(String(viewerBundle.error))
+    if (!renderer) {
+      setViewerError(err.message)
+      return
+    }
+    const kind = classifyViewerDeliveryError(err)
+    if (kind === "source_revision_changed") {
+      void recoverViewerDeliveryRef.current(renderer, err, kind)
+    } else if (viewerHotSwapping) {
+      failViewerFatal(renderer, err.message)
+    }
+  }, [stageMode, boardMode, viewerBundle.error, viewerHotSwapping, failViewerFatal])
 
   // Connect Player renderer when viewing published artifact.
   useEffect(() => {
@@ -2323,6 +2571,17 @@ function DesktopStudioWorkspace({
     if (!activeSession || !frame) return
     const width = resolution.width || Math.max(1, frame.clientWidth)
     const height = resolution.height || Math.max(1, frame.clientHeight)
+    const currentView = activeSession.state.view
+    if (
+      currentView.width === width
+      && currentView.height === height
+      && (currentView.fitMode ?? "contain") === fitMode
+      && (currentView.locale ?? "") === activeLocale
+      && (currentView.stringsXml ?? "") === activeStringsXml
+      && (currentView.branch ?? "") === activeBranch
+    ) {
+      return
+    }
     void activeSession.setView({
       width,
       height,
@@ -4362,7 +4621,7 @@ function DesktopStudioWorkspace({
                       ) : null}
                       {(!viewerSession && !viewerError && (viewerBundle.isFetching || viewerBundle.data)) ? (
                         <div className="absolute inset-0 grid place-items-center bg-background/80 backdrop-blur-xs">
-                          <ViewerLoading message={!viewerBundle.data ? "读取工程会话模型…" : "启动 LayaAir 3.4.4 画布…"} />
+                          <ViewerLoading message={!viewerBundle.data || viewerBundle.isPlaceholderData ? "读取工程会话模型…" : "启动 LayaAir 3.4.4 画布…"} />
                         </div>
                       ) : null}
                       {(viewerSession && !viewerError && (viewerHotSwapping || viewerBundle.isFetching)) ? (
@@ -4383,8 +4642,28 @@ function DesktopStudioWorkspace({
                               variant="outline"
                               onClick={() => {
                                 setViewerError("")
-                                setViewerReconnectSeq((seq) => seq + 1)
-                                void viewerBundle.refetch()
+                                viewerRecoveryStateRef.current.sameRevisionColdBootFailures = 0
+                                viewerRecoveryStateRef.current.sameRevisionFailures = 0
+                                void (async () => {
+                                  const currentSummary = summaryRef.current
+                                  const fresh = await desktop.getProjectSummary(currentSummary.project.projectId).catch(() => null)
+                                  if (fresh) {
+                                    if (fresh.project.sourceRevision !== currentSummary.project.sourceRevision) {
+                                      onSummaryChange(fresh)
+                                    } else {
+                                      await viewerBundle.refetch().catch(() => undefined)
+                                    }
+                                    setViewerReconnectSeq((seq) => seq + 1)
+                                    return
+                                  }
+                                  const reopened = await desktop.openProject(currentSummary.session.canonicalProjectPath).catch(() => null)
+                                  if (reopened) {
+                                    onSummaryChange(reopened)
+                                    setViewerReconnectSeq((seq) => seq + 1)
+                                    return
+                                  }
+                                  setViewerError("工程会话已关闭，无法重新连接，请返回首页重新打开工程。")
+                                })()
                               }}
                             >
                               重新连接

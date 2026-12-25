@@ -12,6 +12,7 @@ import {
   type ExternalCliEngineId,
   type McpClientId,
 } from "../agent-catalog"
+import { appendAssistantTextDelta, upsertAssistantToolStep } from "../agent-message-segments"
 import { summarizeToolStepOutput } from "../agent-step-summary"
 import type {
   AgentCanvasSyncEvent,
@@ -278,6 +279,7 @@ function classifyCanvasSyncFromTool(canonicalToolName: string): AgentCanvasSyncE
     || canonicalToolName === "generate_svg_asset"
     || canonicalToolName === "import_generated_assets"
     || canonicalToolName === "import_image_assets"
+    || canonicalToolName === "slice_sprite_sheet_assets"
     || canonicalToolName === "generate_image_asset"
     || canonicalToolName === "import_sound_assets"
     || canonicalToolName === "generate_sfx_asset"
@@ -377,15 +379,16 @@ export function buildExternalCliPrompt(
     "- 严禁调用任何其他无关 MCP 插件（如 `agy-fast`、`browser-bridge`、`chrome-devtools` 等），忽略全局代码搜索类插件规则；严禁使用 shell 命令或文件工具直接搜索、读取或改写磁盘上的 `.fairy` / XML 文件。",
     "【视觉原材料分层纪律（避免从零建页全画成廉价矢量）】",
     "- 优先复用工程中已有的 `Common` 通用包组件与图片资源；切勿重复造轮子。",
-    "- 场景/首页氛围背景图、主视觉立绘、活动 Banner、拟物/手绘道具与主界面核心入口图标：**不要用 SVG 硬画**；若当前宿主自带图像生成能力（例如 Antigravity 的 `image-generator` / Nano Banana），**允许且优先调用宿主生图能力**生成本地 PNG（图标类请在提示词要求居中主体 + 纯白均匀无投影背景），随后立即调用 `fairygui-maker` 的 `import_image_assets` 导入草稿（自动完成缩放、洪泛去背、九宫格探测与 `/ai_generated/` 归档）。",
+    "- 场景/首页氛围背景图、主视觉立绘、活动 Banner、拟物/手绘道具与主界面核心入口图标：**不要用 SVG 硬画**；若当前宿主自带图像生成能力（例如 Antigravity 的 `image-generator` / Nano Banana），**允许且优先调用宿主生图能力**生成本地 PNG（图标类请在提示词要求居中主体 + 纯白均匀无投影背景），单图调用 `import_image_assets` 导入草稿（支持 `removeInteriorHoles: true` 清理戒指/挂环等封闭内孔白底与自动去白边）；若是多图标网格雪碧图（如 4×4 道具表、3×3 技能表），**必须调用 `slice_sprite_sheet_assets`** 一次切分为独立小散图入包并直接将 `uiUrl` 绑定到 `GButton.icon` / `GearIcon` / `GList item.icon`，**严禁导入整张大图再用 `mask` 遮罩组件伪切图，也严禁在按钮上悬浮同级 Loader 或同位置叠放多个 `gearDisplay` Loader**。",
     makerImageGenHint,
-    "- 仅弹窗底框、按钮多态底板、卡片容器、进度条槽、分割线、角标及极简线性功能小图标（关闭/返回/齿轮）使用 `generate_svg_asset`。",
-    "- 扩展媒体资源工具（全部走草稿会话事务，切勿手写二进制文件）：按钮/弹窗/领奖音效调用 `generate_sfx_asset` 或 `import_sound_assets`；战力/倒计时/价格艺术数字调用 `build_bitmap_font`（支持多字符 SVG、散图或字符网格图自动打图集 `.fnt`）或 `import_bitmap_font`；扫光/星芒/金币序列帧调用 `build_movieclip_asset` 或 `import_movieclip_asset`；美术 Spine 资产包调用 `import_spine_bundle`（自动校验 `.atlas` + 纹理并提取 `animations`/`skins` 后再绑 `GLoader3D`）。",
-    "- 游戏首页/复杂界面推荐出图节奏：先规划约 1 张全屏氛围背景 + 1–2 张主视觉/活动 Banner + 3–5 个核心入口或货币拟物图标，其余框架与按钮用 `generate_svg_asset` + 可编辑文本组件拼装，避免一次乱生十几张导致耗时过长和风格散乱。",
-    "【UI 交互轴心与关联布局纪律（新建/改版必守）】",
-    "- 按钮缩放与动效中心轴心：凡涉及点击缩放、悬停放大、弹窗弹入或旋转的对象（按钮优先 `extensionType: \"Button\"` + `downEffect: 2`、推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 目标），务必显式设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false`，确保围绕中心轴心缩放且不偏移左上角布局坐标。",
-    "- 关联布局（Relations）默认配齐：先定初始 `position`/`size` 再挂 `relations`（`targetNodeId: \"\"` 指父容器，兄弟关联填节点 `id` 而非名称）；拉伸宽高必须用 `Width(14)` / `Height(15)` / `Size(24)`（切勿照搬 CSS 写成 `Left_Left(0)+Right_Right(6)`，在 FairyGUI 里只会右移不会拉伸）；全屏遮罩与九宫格底板用 `Size(24)`，居中弹窗用 `Center_Center(3)+Middle_Middle(10)`，四角 HUD 与关闭按钮锚定对应边缘（边缘固定边距 `usePercent: false`）。",
-    "- 交付前自检、多语言与资源治理工具：完成新建或大幅改版后可调用 `lint_component_craft` 自动排查轴心/关联布局/九宫格/热区缺陷，必要时用 `set_render_view({ view: { width, height, fitMode: \"fullscreen\" } })` 真拉伸验证自适应；处理多语言需求时调用 `extract_project_strings` → `save_locale_strings` → `set_render_view({ view: { locale, branch } })`（严禁覆盖原始 `.fairy` 文案，保留多语言 `strings.xml` 分离管理）；治理重复或闲置资源时先调 `dedupe_duplicate_assets` / `prune_unused_assets`（`dryRun: true` 预演后再执行草稿事务）。",
+    "- 仅弹窗底框、按钮多态底板、卡片容器、进度条槽、分割线、角标及极简线性功能小图标（关闭/返回/齿轮）使用 `generate_svg_asset`（注意九宫格非重复装饰避开拉伸带，同组按钮勿混排不透明矩形缩略图与透明图标）。",
+    "- 扩展媒体资源工具（全部走草稿会话事务，切勿手写二进制文件）：按钮/弹窗/领奖音效调用 `generate_sfx_asset` 或 `import_sound_assets`（主交互请挂上轻量反馈音效，避免全工程 0 音效）；战力/倒计时/价格艺术数字调用 `build_bitmap_font`（建议覆盖 `0-9,+,-,.,/,:,%` 且渲染 `fontSize <= glyphSize × 1.25`）或 `import_bitmap_font`；扫光/星芒/金币序列帧调用 `build_movieclip_asset` 或 `import_movieclip_asset`；美术 Spine 资产包调用 `import_spine_bundle`（自动校验 `.atlas` + 纹理并提取 `animations`/`skins` 后再绑 `GLoader3D`）。",
+    "- 游戏首页/复杂界面推荐出图节奏：先规划约 1 张全屏氛围背景 + 1–2 张主视觉/活动 Banner + 3–5 个核心入口或货币拟物图标（多图标成套时用网格表 + `slice_sprite_sheet_assets` 切散图，切勿把 1024+ 大图塞进常驻 `Common` 包），其余框架与按钮用 `generate_svg_asset` + 可编辑文本组件拼装。",
+    "【UI 交互轴心、原生控件与关联布局纪律（新建/改版必守）】",
+    "- 轴心精准作用域：仅对真正参与缩放/旋转的对象（按钮优先 `extensionType: \"Button\"` + `downEffect: 2`、推荐 `downEffectValue: 0.94–0.96`，或 `GearSize` / `Transition` 目标）设置 `pivot: { x: 0.5, y: 0.5 }, pivotAsAnchor: false`；普通静态文本、分割线与已放置的按钮实例保持默认 `(0, 0)`，严禁批量给所有静态节点刷 `0.5,0.5`。",
+    "- 原生控件防踩坑：`GSlider` 的 `grip` 必须关联到 `bar`/`bar_v`（水平 `Right_Right` / 垂直 `Bottom_Bottom`），严禁绑父容器 `\"\"` 否则原生发布后滑块手柄卡死；普通点击按钮使用默认 `mode: \"Common\"`，仅 Tab/复选框用 `Radio`/`Check` 且必须为 `button` 控制器配置选中态视觉 Gear（禁止靠外部细线敷衍）；`GList(overflow=scroll)` 自带裁切严禁外层套 `mask`，多列数据拆独立列节点禁止空格硬拼；同级子节点 `name` 保持唯一以兼容 `getChild` 与代码生成；单行固定框数值/标题优先开启 `autoSize: 3 (Shrink)`。",
+    "- 关联布局（Relations）默认配齐：先定初始 `position`/`size` 再挂 `relations`（`targetNodeId: \"\"` 指父容器，兄弟关联填节点 `id` 而非名称）；拉伸宽高必须用 `Width(14)` / `Height(15)` / `Size(24)`（切勿照搬 CSS 写成 `Left_Left(0)+Right_Right(6)`）；大面板严禁除底板外全挂无意义 `Left_Left+Top_Top`；全屏无九宫格场景/主视觉背景用 `Center_Center(3)+Middle_Middle(10)` 避免变形，弹窗遮罩用 `Size(24)` + `touchable: true`，居中弹窗用 `Center_Center(3)+Middle_Middle(10)`，四角 HUD 与关闭按钮锚定对应边缘（`usePercent: false`）。",
+    "- 交付前自检、响应式与多语言治理工具：新建或大改前可先调 `get_project_ui_spec` 读取工程规范卡；完成后务必调 `lint_component_craft` 与 `audit_project_footprint` 排查控件/布局/显存缺陷，并调 `audit_responsive_layout`（或 `set_render_view({ fitMode: \"fullscreen\" })`）验证 2340×1080 全面屏与 1024×768 4:3 无 HUD 碰撞；含滑块、位图字体、遮罩的交付需经 `publish_artifact` 在原生 Player 复核；多语言走 `extract_project_strings` → `save_locale_strings` → `set_render_view({ view: { locale, branch } })` 闭环。",
     `已打开工程上下文：sessionId=${input.sessionId}, projectId=${input.projectId}, revision=${input.revision}`,
     `工程包列表：\n${pkgList || "- （空）"}`,
     contextLine,
@@ -400,23 +403,29 @@ export function buildExternalCliPrompt(
   ].join("\n")
 }
 
+type ParsedExternalCliStep = {
+  id: string
+  toolName: string
+  label: string
+  status: AgentToolStep["status"]
+  summary?: string
+  outputSummary?: string
+}
+
+type ParsedExternalCliStepResult = {
+  id: string
+  status: AgentToolStep["status"]
+  outputSummary?: string
+}
+
 export type ParsedExternalCliEvent = {
   textDelta?: string
   finalText?: string
   sessionId?: string
-  step?: {
-    id: string
-    toolName: string
-    label: string
-    status: AgentToolStep["status"]
-    summary?: string
-    outputSummary?: string
-  }
-  stepResult?: {
-    id: string
-    status: AgentToolStep["status"]
-    outputSummary?: string
-  }
+  step?: ParsedExternalCliStep
+  steps?: ParsedExternalCliStep[]
+  stepResult?: ParsedExternalCliStepResult
+  stepResults?: ParsedExternalCliStepResult[]
   mutatedSession?: boolean
   canvasSyncKind?: AgentCanvasSyncEvent["kind"]
   errorMessage?: string
@@ -527,24 +536,33 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
     // 2. Claude Code & Cursor assistant message blocks
     if (obj.type === "assistant" && Array.isArray(obj.message?.content)) {
       let text = ""
+      const collectedSteps: ParsedExternalCliStep[] = []
+      let syncKind: AgentCanvasSyncEvent["kind"] | undefined
+      let mutatedSession = false
       for (const block of obj.message.content) {
         if (block?.type === "text" && typeof block.text === "string") text += block.text
         if (block?.type === "tool_use" && typeof block.name === "string") {
           const canonical = normalizeMakerToolName(block.name)
-          const syncKind = classifyCanvasSyncFromTool(canonical)
-          return {
-            ...(sessionId ? { sessionId } : {}),
-            ...(text ? { textDelta: text } : {}),
-            step: {
-              id: String(block.id ?? `cli_${randomUUID()}`),
-              toolName: canonical,
-              label: getAgentToolLabel(block.name, "CLI · "),
-              status: "running",
-              summary: summarizeUnknown(block.input),
-            },
-            ...(syncKind ? { canvasSyncKind: syncKind } : {}),
-            mutatedSession: syncKind === "session-updated" || syncKind === "session-saved",
-          }
+          const blockSync = classifyCanvasSyncFromTool(canonical)
+          if (blockSync) syncKind = blockSync
+          if (blockSync === "session-updated" || blockSync === "session-saved") mutatedSession = true
+          collectedSteps.push({
+            id: String(block.id ?? `cli_${randomUUID()}`),
+            toolName: canonical,
+            label: getAgentToolLabel(block.name, "CLI · "),
+            status: "running",
+            summary: summarizeUnknown(block.input),
+          })
+        }
+      }
+      if (collectedSteps.length > 0) {
+        return {
+          ...(sessionId ? { sessionId } : {}),
+          ...(text ? { textDelta: text } : {}),
+          step: collectedSteps[0],
+          ...(collectedSteps.length > 1 ? { steps: collectedSteps } : {}),
+          ...(syncKind ? { canvasSyncKind: syncKind } : {}),
+          mutatedSession,
         }
       }
       if (text) return { ...(sessionId ? { sessionId } : {}), textDelta: text }
@@ -553,16 +571,21 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
 
     // 3. Claude Code user message carrying tool_result blocks (completes earlier running tool_use steps)
     if (obj.type === "user" && Array.isArray(obj.message?.content)) {
+      const results: ParsedExternalCliStepResult[] = []
       for (const block of obj.message.content) {
         if (block?.type === "tool_result" && block.tool_use_id) {
-          return {
-            ...(sessionId ? { sessionId } : {}),
-            stepResult: {
-              id: String(block.tool_use_id),
-              status: block.is_error ? "error" : "done",
-              outputSummary: summarizeToolStepOutput(block.content, { isError: Boolean(block.is_error) }),
-            },
-          }
+          results.push({
+            id: String(block.tool_use_id),
+            status: block.is_error ? "error" : "done",
+            outputSummary: summarizeToolStepOutput(block.content, { isError: Boolean(block.is_error) }),
+          })
+        }
+      }
+      if (results.length > 0) {
+        return {
+          ...(sessionId ? { sessionId } : {}),
+          stepResult: results[0],
+          ...(results.length > 1 ? { stepResults: results } : {}),
         }
       }
       return sessionId ? { sessionId } : {}
@@ -713,6 +736,23 @@ export function parseExternalCliLine(line: string): ParsedExternalCliEvent {
           mutatedSession: syncKind === "session-updated" || syncKind === "session-saved",
         }
       }
+      if (obj.item.type === "command_execution") {
+        const completed = obj.type === "item.completed"
+        const isError = Boolean(obj.item.error || (typeof obj.item.exit_code === "number" && obj.item.exit_code !== 0))
+        return {
+          ...(sessionId ? { sessionId } : {}),
+          step: {
+            id: String(obj.item.id ?? `cli_${randomUUID()}`),
+            toolName: "command_execution",
+            label: "CLI · 执行命令",
+            status: completed ? (isError ? "error" : "done") : "running",
+            summary: summarizeUnknown(obj.item.command),
+            ...(completed
+              ? { outputSummary: summarizeToolStepOutput(obj.item.aggregated_output ?? obj.item.output ?? obj.item.error, { isError }) }
+              : {}),
+          },
+        }
+      }
       return sessionId ? { sessionId } : {}
     }
 
@@ -835,6 +875,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
       text: "",
       createdAt: new Date().toISOString(),
       steps: [],
+      segments: [],
       engineId: this.id,
     }
 
@@ -899,7 +940,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
               inputSummary: mcpState.configPath,
               outputSummary: syncRes.message ?? "已自动更新端口、令牌与工具加载策略",
             }
-            assistantMessage.steps!.push(syncStep)
+            upsertAssistantToolStep(assistantMessage, syncStep)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: syncStep })
           } else {
             const reason = !mcpState.configured
@@ -1102,45 +1143,48 @@ export class ExternalCliAgentEngine implements AgentEngine {
           capturedCliSessionId = parsed.sessionId
         }
         if (parsed.textDelta) {
-          assistantMessage.text += parsed.textDelta
+          appendAssistantTextDelta(assistantMessage, parsed.textDelta)
           sink({ type: "text-delta", threadId, messageId: assistantMessage.id, delta: parsed.textDelta })
         }
         if (parsed.finalText) {
           fallbackFinalText = parsed.finalText
         }
-        if (parsed.step) {
+        const parsedSteps = parsed.steps ?? (parsed.step ? [parsed.step] : [])
+        for (const parsedStep of parsedSteps) {
           const step: AgentToolStep = {
-            id: parsed.step.id,
-            toolName: parsed.step.toolName,
-            label: parsed.step.label,
-            status: parsed.step.status,
-            inputSummary: parsed.step.summary ?? "",
-            ...(parsed.step.outputSummary ? { outputSummary: parsed.step.outputSummary } : {}),
+            id: parsedStep.id,
+            toolName: parsedStep.toolName,
+            label: parsedStep.label,
+            status: parsedStep.status,
+            inputSummary: parsedStep.summary ?? "",
+            ...(parsedStep.outputSummary ? { outputSummary: parsedStep.outputSummary } : {}),
           }
           const idx = assistantMessage.steps!.findIndex((s) => s.id === step.id)
-          if (idx === -1) {
-            assistantMessage.steps!.push(step)
-          } else {
-            const prev = assistantMessage.steps![idx]!
-            const keepPrevIdentity = step.toolName === "call_mcp_tool" && prev.toolName !== "call_mcp_tool"
-            assistantMessage.steps![idx] = {
-              ...prev,
-              ...step,
-              ...(keepPrevIdentity ? { toolName: prev.toolName, label: prev.label } : {}),
-              inputSummary: step.inputSummary || prev.inputSummary,
-            }
-          }
-          sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: assistantMessage.steps![idx === -1 ? assistantMessage.steps!.length - 1 : idx]! })
+          const mergedStep: AgentToolStep = idx === -1
+            ? step
+            : (() => {
+              const prev = assistantMessage.steps![idx]!
+              const keepPrevIdentity = step.toolName === "call_mcp_tool" && prev.toolName !== "call_mcp_tool"
+              return {
+                ...prev,
+                ...step,
+                ...(keepPrevIdentity ? { toolName: prev.toolName, label: prev.label } : {}),
+                inputSummary: step.inputSummary || prev.inputSummary,
+              }
+            })()
+          upsertAssistantToolStep(assistantMessage, mergedStep)
+          sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: mergedStep })
         }
-        if (parsed.stepResult) {
-          const idx = assistantMessage.steps!.findIndex((s) => s.id === parsed.stepResult!.id)
+        const parsedStepResults = parsed.stepResults ?? (parsed.stepResult ? [parsed.stepResult] : [])
+        for (const parsedResult of parsedStepResults) {
+          const idx = assistantMessage.steps!.findIndex((s) => s.id === parsedResult.id)
           if (idx !== -1) {
             const updated: AgentToolStep = {
               ...assistantMessage.steps![idx]!,
-              status: parsed.stepResult.status,
-              ...(parsed.stepResult.outputSummary ? { outputSummary: parsed.stepResult.outputSummary } : {}),
+              status: parsedResult.status,
+              ...(parsedResult.outputSummary ? { outputSummary: parsedResult.outputSummary } : {}),
             }
-            assistantMessage.steps![idx] = updated
+            upsertAssistantToolStep(assistantMessage, updated)
             sink({ type: "step-update", threadId, messageId: assistantMessage.id, step: updated })
           }
         }
@@ -1166,7 +1210,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
       }
 
       if (!assistantMessage.text.trim() && fallbackFinalText) {
-        assistantMessage.text = fallbackFinalText
+        appendAssistantTextDelta(assistantMessage, fallbackFinalText)
         sink({ type: "text-delta", threadId, messageId: assistantMessage.id, delta: fallbackFinalText })
       }
 
@@ -1201,7 +1245,10 @@ export class ExternalCliAgentEngine implements AgentEngine {
       const message = error instanceof Error ? error.message : String(error)
       assistantMessage.error = message
       if (!assistantMessage.text.trim()) {
-        assistantMessage.text = aborted ? "已停止本次外部 CLI 执行。" : `外部 CLI 执行失败：${message}`
+        appendAssistantTextDelta(
+          assistantMessage,
+          aborted ? "已停止本次外部 CLI 执行。" : `外部 CLI 执行失败：${message}`,
+        )
       }
       if (capturedCliSessionId) {
         thread.cliSessions = { ...(thread.cliSessions ?? {}), [this.id]: capturedCliSessionId }

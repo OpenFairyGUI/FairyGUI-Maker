@@ -7,6 +7,7 @@ import {
   MAX_RENDERER_INTERACTION_BYTES,
   type ViewerBrokerCommand,
   type ViewerInteractionEvent,
+  type ViewerObjectSnapshot,
   type ViewerObservation,
   type ViewerProjectCatalog,
   type ViewerRendered,
@@ -179,11 +180,14 @@ type PendingCommand = {
   timeout: ReturnType<typeof setTimeout>
 }
 
+export type RendererKind = "interactive" | "headless"
+
 type RenderSession = {
   renderSessionId: string
   mode: "viewer" | "player"
   sourceId: string
   sourceRevision: string
+  rendererKind?: RendererKind
   status: "ready" | "running" | "failed" | "closed"
   stateVersion: number
   stateSeq: number
@@ -212,7 +216,7 @@ type RenderSession = {
 export type ViewerBrokerHooks = {
   onActivity?(source: { mode: "viewer" | "player"; sourceId: string }): void
   onProjectInvalidated?(projectId: string): void
-  onSessionRemoved?(session: { mode: "viewer" | "player"; sourceId: string; renderSessionId: string; reason: string }): void
+  onSessionRemoved?(session: { mode: "viewer" | "player"; sourceId: string; renderSessionId: string; reason: string; rendererKind?: RendererKind }): void
 }
 
 export class ViewerRenderBroker {
@@ -227,7 +231,7 @@ export class ViewerRenderBroker {
     private readonly hooks: ViewerBrokerHooks = {},
   ) {}
 
-  registerRenderer(input: z.infer<typeof rendererRegistrationSchema>, meta: { userAgent?: string } = {}) {
+  registerRenderer(input: z.infer<typeof rendererRegistrationSchema>, meta: { userAgent?: string; rendererKind?: RendererKind } = {}) {
     const mode = input.mode === "player" ? "player" : "viewer"
     const sourceId = input.mode === "player" ? input.artifactId : input.projectId
     const expectedRevision = this.sourceRevision(mode, sourceId)
@@ -239,12 +243,23 @@ export class ViewerRenderBroker {
     const sourceKey = `${mode}:${sourceId}`
     const currentId = this.sessionBySource.get(sourceKey)
     const current = currentId ? this.currentSession(currentId) : undefined
+    // Never let a late-arriving headless renderer kick off a live interactive Desktop/browser renderer on the same revision.
+    if (
+      current
+      && meta.rendererKind === "headless"
+      && current.rendererKind === "interactive"
+      && current.sourceRevision === input.sourceRevision
+      && Date.now() - current.rendererLastSeen <= 45_000
+    ) {
+      return null
+    }
     if (current) this.removeSession(current, `renderer_replaced: A newer ${mode === "viewer" ? "Viewer" : "Player"} renderer replaced this render session.`)
     const session: RenderSession = {
       renderSessionId: `render_${randomUUID()}`,
       mode,
       sourceId,
       sourceRevision: input.sourceRevision,
+      rendererKind: meta.rendererKind,
       status: "ready",
       stateVersion: 0,
       stateSeq: 0,
@@ -438,6 +453,10 @@ export class ViewerRenderBroker {
   getSession(renderSessionId: string) {
     const session = this.currentSession(renderSessionId)
     return session ? this.publicSession(session) : null
+  }
+
+  getSessionRendererKind(renderSessionId: string): RendererKind | undefined {
+    return this.currentSession(renderSessionId)?.rendererKind
   }
 
   runScenario(raw: z.input<typeof uiScenarioInputSchema>) {
@@ -669,7 +688,13 @@ export class ViewerRenderBroker {
     this.sessions.delete(session.renderSessionId)
     const sourceKey = `${session.mode}:${session.sourceId}`
     if (this.sessionBySource.get(sourceKey) === session.renderSessionId) this.sessionBySource.delete(sourceKey)
-    this.hooks.onSessionRemoved?.({ mode: session.mode, sourceId: session.sourceId, renderSessionId: session.renderSessionId, reason: message })
+    this.hooks.onSessionRemoved?.({
+      mode: session.mode,
+      sourceId: session.sourceId,
+      renderSessionId: session.renderSessionId,
+      reason: message,
+      rendererKind: session.rendererKind,
+    })
   }
 
   private closeSession(session: RenderSession, message: string) {
@@ -1065,6 +1090,250 @@ export function registerViewerMcpTools(
       return toolResult({ ok: false, code: "scenario_rejected", message: formatError(error) }, true)
     }
   })
+
+  server.registerTool("audit_responsive_layout", {
+    title: "Audit responsive Relations across target aspect ratios (detects HUD collisions and clipping)",
+    description: "Automatically test a rendered Viewer or Player component across target screen resolutions (default: ultrawide 2340×1080 and 4:3 tablet 1024×768) under fitMode='fullscreen' to exercise real FairyGUI Relations, compare visible sibling bounding boxes against the baseline design layout to report NEW HUD collisions and out-of-bounds clipping, and restore the original view afterward. Read-only; affects render-session memory only.",
+    inputSchema: z.object({
+      renderSessionId: z.string().min(1),
+      expectedViewStateVersion: versionSchema,
+      viewports: z.array(z.object({
+        name: z.string().min(1).max(64),
+        width: z.number().int().min(320).max(4096),
+        height: z.number().int().min(240).max(4096),
+      })).min(1).max(6).optional().describe("Target viewports to test under fullscreen Relations (defaults to ultrawide 2340×1080 and 4:3 1024×768)"),
+    }),
+    annotations: { readOnlyHint: true },
+  }, async ({ renderSessionId, expectedViewStateVersion, viewports }) => {
+    const session = broker.getSession(renderSessionId)
+    if (!session) return sessionBrowserRequired(renderSessionId)
+    if (session.viewStateVersion !== expectedViewStateVersion) {
+      return toolResult({
+        ok: false,
+        code: "view_state_version_conflict",
+        expectedViewStateVersion,
+        currentViewStateVersion: session.viewStateVersion,
+      }, true)
+    }
+    const originalView = { ...session.view }
+    const targets = viewports ?? [
+      { name: "ultrawide-21x9", width: 2340, height: 1080 },
+      { name: "tablet-4x3", width: 1024, height: 768 },
+    ]
+    let currentViewVer = session.viewStateVersion
+    const semVer = session.semanticStateVersion
+    let restored = false
+    const restoreOriginalView = async () => {
+      if (restored) return
+      restored = true
+      const restoreCmd = broker.executeViewForSession(
+        renderSessionId,
+        currentViewVer,
+        {
+          width: originalView.width,
+          height: originalView.height,
+          fitMode: originalView.fitMode ?? "contain",
+          zoom: originalView.zoom,
+        },
+        randomUUID(),
+      )
+      if (restoreCmd) {
+        const restoredRes = await restoreCmd
+        currentViewVer = restoredRes.viewStateVersion
+      }
+    }
+    try {
+      // 1. Observe baseline in contain mode (design size)
+      if (originalView.fitMode === "fullscreen") {
+        const toContain = broker.executeViewForSession(renderSessionId, currentViewVer, { fitMode: "contain" }, randomUUID())
+        if (!toContain) return sessionBrowserRequired(renderSessionId)
+        const r = await toContain
+        currentViewVer = r.viewStateVersion
+      }
+      const baseObsCmd = broker.executeReadForSession(renderSessionId, semVer, "observe", randomUUID(), currentViewVer)
+      if (!baseObsCmd) return sessionBrowserRequired(renderSessionId)
+      const baseObsRes = await baseObsCmd
+      const baselineTree = (baseObsRes.value as { observation?: ViewerObservation })?.observation?.objectTree
+      if (!baselineTree) {
+        return toolResult({ ok: false, code: "no_rendered_component", message: "当前渲染会话尚未渲染组件，请先调用 render_component_preview 或 render_artifact_component。" }, true)
+      }
+
+      // 2. Test each target viewport under fullscreen Relations
+      const results: ResponsiveViewportAudit[] = []
+      for (const vp of targets) {
+        const setCmd = broker.executeViewForSession(
+          renderSessionId,
+          currentViewVer,
+          { width: vp.width, height: vp.height, fitMode: "fullscreen" },
+          randomUUID(),
+        )
+        if (!setCmd) return sessionBrowserRequired(renderSessionId)
+        const setRes = await setCmd
+        currentViewVer = setRes.viewStateVersion
+
+        const obsCmd = broker.executeReadForSession(renderSessionId, semVer, "observe", randomUUID(), currentViewVer)
+        if (!obsCmd) return sessionBrowserRequired(renderSessionId)
+        const obsRes = await obsCmd
+        const targetTree = (obsRes.value as { observation?: ViewerObservation })?.observation?.objectTree
+        if (!targetTree) continue
+        results.push(analyzeResponsiveObservation(baselineTree, targetTree, vp))
+      }
+
+      await restoreOriginalView()
+
+      const allPassed = results.every((r) => r.passed)
+      return toolResult({
+        ok: true,
+        renderSessionId,
+        componentName: baselineTree.name,
+        baselineSize: { width: baselineTree.width, height: baselineTree.height },
+        allPassed,
+        results,
+        viewStateVersion: currentViewVer,
+        hint: allPassed
+          ? "所测分辨率下未检测到新增同级 HUD 重叠碰撞或明显出界裁切。"
+          : "检测到自适应布局冲突：请根据 newCollisions 与 outOfBounds 调整 Relations 锚点、组件尺寸或窄屏紧凑策略后复检。",
+      }, false)
+    } catch (error) {
+      return toolResult({ ok: false, code: "responsive_audit_error", message: formatError(error) }, true)
+    } finally {
+      try {
+        await restoreOriginalView()
+      } catch {
+        // Best-effort restoration if renderer closed mid-audit.
+      }
+    }
+  })
+}
+
+export type ResponsiveCollisionIssue = {
+  nodeA: string
+  nodeB: string
+  overlapWidth: number
+  overlapHeight: number
+  overlapRatio: number
+}
+
+export type ResponsiveOutOfBoundsIssue = {
+  node: string
+  x: number
+  y: number
+  width: number
+  height: number
+  overflowEdges: Array<"left" | "top" | "right" | "bottom">
+}
+
+export type ResponsiveViewportAudit = {
+  viewport: { name: string; width: number; height: number }
+  rootSize: { width: number; height: number }
+  passed: boolean
+  newCollisions: ResponsiveCollisionIssue[]
+  outOfBounds: ResponsiveOutOfBoundsIssue[]
+}
+
+function collectForegroundBoxes(tree: ViewerObjectSnapshot) {
+  const rootW = Math.max(1, tree.width)
+  const rootH = Math.max(1, tree.height)
+  const children = Array.isArray(tree.children) ? tree.children : []
+  return children
+    .filter((child) => {
+      if (child.visible === false) return false
+      if (child.width <= 1 || child.height <= 1) return false
+      // Exclude full-bleed backgrounds, dimmers, and window frames covering >= 85% of root.
+      const coversFull = child.width >= rootW * 0.85 && child.height >= rootH * 0.85
+      return !coversFull
+    })
+    .map((child) => ({
+      id: child.id,
+      name: child.name || child.id,
+      x: child.x,
+      y: child.y,
+      width: child.width,
+      height: child.height,
+    }))
+}
+
+function computeBoxOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) {
+  const x1 = Math.max(a.x, b.x)
+  const y1 = Math.max(a.y, b.y)
+  const x2 = Math.min(a.x + a.width, b.x + b.width)
+  const y2 = Math.min(a.y + a.height, b.y + b.height)
+  const overlapW = Math.max(0, x2 - x1)
+  const overlapH = Math.max(0, y2 - y1)
+  const overlapArea = overlapW * overlapH
+  const minArea = Math.max(1, Math.min(a.width * a.height, b.width * b.height))
+  return { overlapW, overlapH, overlapRatio: overlapArea / minArea }
+}
+
+export function analyzeResponsiveObservation(
+  baselineTree: ViewerObjectSnapshot,
+  targetTree: ViewerObjectSnapshot,
+  viewport: { name: string; width: number; height: number },
+): ResponsiveViewportAudit {
+  const baseBoxes = collectForegroundBoxes(baselineTree)
+  const baseOverlappingPairs = new Set<string>()
+  for (let i = 0; i < baseBoxes.length; i += 1) {
+    for (let j = i + 1; j < baseBoxes.length; j += 1) {
+      const a = baseBoxes[i]!
+      const b = baseBoxes[j]!
+      const ov = computeBoxOverlap(a, b)
+      if (ov.overlapW >= 4 && ov.overlapH >= 4) {
+        baseOverlappingPairs.add(`${a.id}::${b.id}`)
+        baseOverlappingPairs.add(`${b.id}::${a.id}`)
+      }
+    }
+  }
+
+  const targetBoxes = collectForegroundBoxes(targetTree)
+  const newCollisions: ResponsiveCollisionIssue[] = []
+  for (let i = 0; i < targetBoxes.length; i += 1) {
+    for (let j = i + 1; j < targetBoxes.length; j += 1) {
+      const a = targetBoxes[i]!
+      const b = targetBoxes[j]!
+      if (baseOverlappingPairs.has(`${a.id}::${b.id}`)) continue
+      const ov = computeBoxOverlap(a, b)
+      if (ov.overlapW >= 12 && ov.overlapH >= 12 && ov.overlapRatio >= 0.12) {
+        newCollisions.push({
+          nodeA: a.name,
+          nodeB: b.name,
+          overlapWidth: Math.round(ov.overlapW),
+          overlapHeight: Math.round(ov.overlapH),
+          overlapRatio: Number(ov.overlapRatio.toFixed(2)),
+        })
+      }
+    }
+  }
+
+  const outOfBounds: ResponsiveOutOfBoundsIssue[] = []
+  const tol = 12
+  for (const box of targetBoxes) {
+    const edges: ResponsiveOutOfBoundsIssue["overflowEdges"] = []
+    if (box.x < -tol) edges.push("left")
+    if (box.y < -tol) edges.push("top")
+    if (box.x + box.width > viewport.width + tol) edges.push("right")
+    if (box.y + box.height > viewport.height + tol) edges.push("bottom")
+    if (edges.length > 0) {
+      outOfBounds.push({
+        node: box.name,
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        overflowEdges: edges,
+      })
+    }
+  }
+
+  return {
+    viewport,
+    rootSize: { width: Math.round(targetTree.width), height: Math.round(targetTree.height) },
+    passed: newCollisions.length === 0 && outOfBounds.length === 0,
+    newCollisions: newCollisions.slice(0, 30),
+    outOfBounds: outOfBounds.slice(0, 30),
+  }
 }
 
 function compactAssetIssue(issue: ProjectAssetAnalysis["issues"][number], issueId: string) {

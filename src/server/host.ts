@@ -44,12 +44,12 @@ import {
   LocalizationService,
   parseLocalizationCsv,
 } from "./localization"
-import { lintSessionCraft } from "./ui-craft-linter"
 import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, logger } from "./host-config"
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
 import { createMcpEndpoint } from "./mcp-endpoint"
-import { wrapServerForClientMetadataArgs } from "./mcp-text-mirror"
+import { wrapApplyTransactionWithCraftLint, wrapServerForClientMetadataArgs } from "./mcp-text-mirror"
+import { auditSessionFootprint, lintSessionCraft } from "./ui-craft-linter"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
 import { formatProjectUiSpecForPrompt, ProjectSpecService } from "./project-spec"
 import { createSessionPublisher, sessionPublishInput } from "./publish"
@@ -63,6 +63,10 @@ import { VisualBaselineStore, registerVisualBaselineTools } from "./visual-basel
 
 // A cold browser start plus LayaAir runtime boot; well under the MCP client timeout.
 const HEADLESS_RENDERER_TIMEOUT_MS = 30_000
+// When an interactive renderer (e.g. Desktop Studio) was just invalidated by a session edit,
+// give its in-place hot-swap a brief window to reconnect before spawning a redundant hidden headless window.
+const INTERACTIVE_HOTSWAP_RECENT_WINDOW_MS = 5_000
+const INTERACTIVE_HOTSWAP_GRACE_MS = 2_000
 
 const hostOptionsSchema = z.object({
   port: z.number().int().min(0).max(65_535),
@@ -103,6 +107,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   let origin = ""
   let headless: HeadlessBrowser | null = null
   const headlessSessionByUrl = new Map<string, string>()
+  const recentInteractiveInvalidatedAt = new Map<string, number>()
   const connectingRenderers = new Map<string, Promise<boolean>>()
   const sourceUrl = (mode: "viewer" | "player", sourceId: string) => mode === "viewer"
     ? projects.get(sourceId)?.viewerUrl ?? (origin ? `${origin}/projects/${sourceId}/viewer` : "")
@@ -133,7 +138,10 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         headlessSessionByUrl.delete(url)
         void headless?.closePage(url)
       },
-      onSessionRemoved({ mode, sourceId, renderSessionId }) {
+      onSessionRemoved({ mode, sourceId, renderSessionId, reason, rendererKind }) {
+        if (rendererKind === "interactive" && reason.includes("Project source changed or was removed")) {
+          recentInteractiveInvalidatedAt.set(`${mode}:${sourceId}`, Date.now())
+        }
         const url = sourceUrl(mode, sourceId)
         if (!url || headlessSessionByUrl.get(url) !== renderSessionId) return
         headlessSessionByUrl.delete(url)
@@ -158,6 +166,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       fileSystem: await createHostBackendFileSystem(dataDir),
       sessionReadLimits: MAKER_SESSION_READ_LIMITS,
       maxSessionCheckpoints: MAX_CHECKPOINTS_PER_PROJECT,
+      // Desktop Studio keeps an open project alive until the user explicitly closes it or exits the app;
+      // never expire clean sessions on an idle timer while the Studio window is open.
+      ...(desktopMode ? { idleSessionTimeoutMs: 0 } : {}),
       onSessionEvent: (event) => handleSessionEvent?.(event),
     })
   const backend = options.runtime ?? ownedBackend!
@@ -388,20 +399,46 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const ensureRenderer = headless ? async (target: RendererTarget) => {
     const resolved = resolveHeadlessTarget(target)
     if (!resolved) return false
+    const sourceKey = "projectId" in target ? `viewer:${target.projectId}` : `player:${target.artifactId}`
     if (resolved.connectedSessionId()) {
+      recentInteractiveInvalidatedAt.delete(sourceKey)
       headless.touch(resolved.url)
       return true
     }
     const inFlight = connectingRenderers.get(resolved.key)
     if (inFlight) return inFlight
     const pending = (async () => {
+      // If an interactive Desktop/browser renderer was just invalidated by a session edit,
+      // briefly wait for its in-place hot-swap to reconnect before launching a hidden headless window.
+      const invalidatedAt = recentInteractiveInvalidatedAt.get(sourceKey)
+      if (invalidatedAt !== undefined && Date.now() - invalidatedAt <= INTERACTIVE_HOTSWAP_RECENT_WINDOW_MS) {
+        const graceDeadline = Date.now() + INTERACTIVE_HOTSWAP_GRACE_MS
+        while (Date.now() < graceDeadline) {
+          if (closing || resolved.currentRevision() !== resolved.revision) return false
+          if (resolved.connectedSessionId()) {
+            recentInteractiveInvalidatedAt.delete(sourceKey)
+            return true
+          }
+          await new Promise((done) => setTimeout(done, 50))
+        }
+        recentInteractiveInvalidatedAt.delete(sourceKey)
+      }
+      if (closing || resolved.currentRevision() !== resolved.revision) return false
+      if (resolved.connectedSessionId()) return true
       // No renderer is connected for this target, so replace any stale or errored headless tab at the same URL.
       await headless.open(resolved.url, { reload: true })
       for (const deadline = Date.now() + HEADLESS_RENDERER_TIMEOUT_MS; Date.now() < deadline; await new Promise((done) => setTimeout(done, 100))) {
         if (closing || resolved.currentRevision() !== resolved.revision) return false
         const sessionId = resolved.connectedSessionId()
         if (sessionId) {
-          if (headless.hasPage(resolved.url)) headlessSessionByUrl.set(resolved.url, sessionId)
+          if (headless.hasPage(resolved.url)) {
+            if (renderBroker.getSessionRendererKind(sessionId) === "interactive") {
+              // An interactive renderer (e.g. Desktop Studio) connected first; never bind it to the headless page and close the unneeded hidden tab.
+              void headless.closePage(resolved.url)
+            } else {
+              headlessSessionByUrl.set(resolved.url, sessionId)
+            }
+          }
           return true
         }
       }
@@ -430,6 +467,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         },
       })
     wrapServerForClientMetadataArgs(server)
+    if (!viewOnly) wrapApplyTransactionWithCraftLint(server, runtime)
     registerViewerMcpTools(
       server,
       renderBroker,
@@ -449,7 +487,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       generateImage: options.generateImage,
     })
     registerExternalMediaTools(server, runtime, viewOnly, { dataDir })
-    registerCraftAndI18nTools(server, runtime, localization, viewOnly)
+    registerCraftAndI18nTools(server, runtime, localization, viewOnly, projectSpecs)
     if (!viewOnly) server.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
       description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
@@ -466,6 +504,27 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       inputSchema: sessionPublishInput,
     }, async (input) => {
       const result = await publisher.publish(input)
+      let qualitySummary: Record<string, unknown> | undefined
+      if (result.ok) {
+        const footprint = auditSessionFootprint({ runtime, sessionId: input.sessionId })
+        const craft = lintSessionCraft({ runtime, sessionId: input.sessionId, maxIssues: 20 })
+        if (footprint.ok && craft.ok) {
+          const commonPkg = footprint.packages.find((p) => p.isSharedPackage)
+          const topErrors = craft.issues
+            .filter((i) => i.severity === "error")
+            .slice(0, 3)
+            .map((i) => `[${i.ruleId}] ${i.packageName}/${i.componentName}${i.nodeName ? `->${i.nodeName}` : ""}: ${i.message}`)
+          qualitySummary = {
+            totalEstimatedRgbaMB: footprint.summary.totalEstimatedRgbaMB,
+            ...(commonPkg ? { commonRgbaMB: commonPkg.estimatedRgbaMB } : {}),
+            craftScore: craft.summary.score,
+            craftErrorCount: craft.summary.errorCount,
+            craftWarningCount: craft.summary.warningCount,
+            ...(topErrors.length > 0 ? { topCraftErrors: topErrors } : {}),
+            ...(footprint.warnings.length > 0 ? { footprintWarnings: footprint.warnings.slice(0, 4) } : {}),
+          }
+        }
+      }
       const value = result.ok ? {
         ok: true,
         artifact: {
@@ -474,6 +533,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
           packages: result.artifact.packages.map(({ packageId, packageName, components }) => ({ packageId, packageName, components: components.length })),
         },
         browserRequired: !renderBroker.getSessionForArtifact(result.artifact.artifactId),
+        ...(qualitySummary ? { qualitySummary } : {}),
       } : result
       return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, ...(result.ok ? {} : { isError: true }) }
     })

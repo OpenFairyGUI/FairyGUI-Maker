@@ -15,7 +15,7 @@ import {
 } from "../../viewer-protocol"
 
 const SESSION_STATE_ENVELOPE_HEADROOM_BYTES = 64 * 1024
-import { getProject, refreshProject, registerViewerRenderer } from "./api"
+import { getProject, refreshProject, registerViewerRenderer, RendererRequestError } from "./api"
 import { startRendererDelivery } from "./renderer-delivery"
 import { connectRendererChannel, executeRendererCommand, type RendererFrameSession } from "./renderer-frame"
 import { createRenderSessionClient, type RenderSessionClient } from "./render-session"
@@ -44,35 +44,92 @@ export type ViewerProjectBundle = {
   readAssetBytes?: (packageId: string, resourceId: string, signal: AbortSignal) => Promise<Uint8Array>
 }
 
-export async function readViewerProject(project: ViewerProjectRef, options: ProjectScanOptions = {}): Promise<ViewerProjectBundle> {
-  const { project: current } = await getProject(project.projectId, options.signal)
-  if (current.bindingId !== project.bindingId || current.fairyguiProjectId !== project.fairyguiProjectId || current.fairyPath !== project.fairyPath || current.sourceOwner !== project.sourceOwner) {
-    throw new Error("工程绑定已改变，请从 Dashboard 重新打开。")
+export type ViewerDeliveryErrorKind =
+  | "source_revision_changed"
+  | "session_expired"
+  | "fatal"
+
+export function classifyViewerDeliveryError(error: unknown): ViewerDeliveryErrorKind {
+  const root = error instanceof Error && error.cause !== undefined ? error.cause : error
+  const message = `${error instanceof Error ? error.message : String(error)} ${root instanceof Error ? root.message : ""}`
+  const status = root instanceof RendererRequestError
+    ? root.status
+    : error instanceof RendererRequestError
+      ? error.status
+      : undefined
+
+  // Explicit terminal reasons must never be treated as recoverable revision bumps.
+  if (
+    /renderer_replaced/i.test(message)
+    || /Renderer disconnected/i.test(message)
+    || /render_command_timeout/i.test(message)
+    || /render_state_uncertain/i.test(message)
+    || /Maker Host closed/i.test(message)
+  ) {
+    return "fatal"
   }
+
+  if (
+    /Project source changed or was removed/i.test(message)
+    || /The render source revision changed/i.test(message)
+    || /session_preview_stale/i.test(message)
+    || (status === 404 && (
+      /Render source not found/i.test(message)
+      || /Render session not found/i.test(message)
+      || /Renderer request failed:\s*404/i.test(message)
+    ))
+  ) {
+    return "source_revision_changed"
+  }
+  if (/Renderer session expired/i.test(message)) {
+    return "session_expired"
+  }
+  return "fatal"
+}
+
+export async function readViewerProject(project: ViewerProjectRef, options: ProjectScanOptions = {}): Promise<ViewerProjectBundle> {
   const [{ ProjectReader }, core] = await Promise.all([
     import("@openfairygui/core/project-io"),
     import("@openfairygui/core"),
   ])
-  if (current.sourceOwner === "session") {
-    const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
-    const base = `/api/projects/${encodeURIComponent(current.projectId)}`
-    const query = new URLSearchParams({ sourceRevision: current.sourceRevision })
-    const response = await fetch(`${base}/session-state?${query}`, { signal })
-    const state = (await sessionPreviewJson(response, signal)).state
-    if (!state) throw new Error("session_preview_failed: Backend session model is missing")
-    if (state.project.projectId !== current.fairyguiProjectId || state.sessionId !== current.backendSession?.sessionId || state.revision !== current.backendSession.revision) {
-      throw new Error("session_preview_stale: 会话模型与预览版本不一致，请刷新工程。")
+  if (project.sourceOwner === "session") {
+    const maxAttempts = 3
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const { project: current } = await getProject(project.projectId, options.signal)
+      if (current.bindingId !== project.bindingId || current.fairyguiProjectId !== project.fairyguiProjectId || current.fairyPath !== project.fairyPath || current.sourceOwner !== project.sourceOwner) {
+        throw new Error("工程绑定已改变，请从 Dashboard 重新打开。")
+      }
+      const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
+      const base = `/api/projects/${encodeURIComponent(current.projectId)}`
+      const query = new URLSearchParams({ sourceRevision: current.sourceRevision })
+      const response = await fetch(`${base}/session-state?${query}`, { signal })
+      let state: BackendSessionStateSnapshot | undefined
+      try {
+        state = (await sessionPreviewJson(response, signal)).state
+      } catch (error) {
+        if (attempt + 1 < maxAttempts && response.status === 409 && !options.signal?.aborted) continue
+        throw error
+      }
+      if (!state) throw new Error("session_preview_failed: Backend session model is missing")
+      if (state.project.projectId !== current.fairyguiProjectId || state.sessionId !== current.backendSession?.sessionId || state.revision !== current.backendSession.revision) {
+        if (attempt + 1 < maxAttempts && !options.signal?.aborted) continue
+        throw new Error("session_preview_stale: 会话模型与预览版本不一致，请刷新工程。")
+      }
+      const bundle = viewerProjectBundle(state.project, current.sourceRevision, core.validateUamProject(state.project).map((issue) => ({ level: "warning", code: "uam_validation", path: issue.path, message: issue.message })))
+      bundle.backendSession = { sessionId: state.sessionId, revision: state.revision, dirty: state.dirty, lastSavedRevision: state.lastSavedRevision }
+      bundle.readAssetBytes = async (packageId, resourceId, lifetime) => {
+        const readSignal = AbortSignal.any([lifetime, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
+        const resourceQuery = new URLSearchParams({ sourceRevision: current.sourceRevision, packageId, resourceId })
+        const bytes = await fetch(`${base}/resource-bytes?${resourceQuery}`, { signal: readSignal })
+        if (!bytes.ok) await sessionPreviewJson(bytes, readSignal)
+        return readBoundedResponse(bytes, MAKER_SESSION_READ_LIMITS.resourceMaxBytes, readSignal)
+      }
+      return bundle
     }
-    const bundle = viewerProjectBundle(state.project, current.sourceRevision, core.validateUamProject(state.project).map((issue) => ({ level: "warning", code: "uam_validation", path: issue.path, message: issue.message })))
-    bundle.backendSession = { sessionId: state.sessionId, revision: state.revision, dirty: state.dirty, lastSavedRevision: state.lastSavedRevision }
-    bundle.readAssetBytes = async (packageId, resourceId, lifetime) => {
-      const readSignal = AbortSignal.any([lifetime, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
-      const resourceQuery = new URLSearchParams({ sourceRevision: current.sourceRevision, packageId, resourceId })
-      const bytes = await fetch(`${base}/resource-bytes?${resourceQuery}`, { signal: readSignal })
-      if (!bytes.ok) await sessionPreviewJson(bytes, readSignal)
-      return readBoundedResponse(bytes, MAKER_SESSION_READ_LIMITS.resourceMaxBytes, readSignal)
-    }
-    return bundle
+  }
+  const { project: current } = await getProject(project.projectId, options.signal)
+  if (current.bindingId !== project.bindingId || current.fairyguiProjectId !== project.fairyguiProjectId || current.fairyPath !== project.fairyPath || current.sourceOwner !== project.sourceOwner) {
+    throw new Error("工程绑定已改变，请从 Dashboard 重新打开。")
   }
   let sourceRevision = current.sourceRevision
   let document: Document
@@ -286,33 +343,84 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
   const frame = await connectViewerFrame(iframe, bundle, signal)
   if (signal.aborted) { frame.destroy(); signal.throwIfAborted() }
 
-  const bindDelivery = async (targetBundle: ViewerProjectBundle) => {
+  let generation = 0
+  type ActiveDelivery = {
+    delivery: Awaited<ReturnType<typeof startRendererDelivery>>
+    client: RenderSessionClient
+    stop: () => void
+  }
+  let active: ActiveDelivery | null = null
+
+  const stopActive = () => {
+    const previous = active
+    active = null
+    previous?.stop()
+  }
+
+  const bindDelivery = async (targetBundle: ViewerProjectBundle): Promise<ActiveDelivery> => {
+    const myGeneration = ++generation
     const initialView = { width: Math.max(1, Math.round(iframe.clientWidth)), height: Math.max(1, Math.round(iframe.clientHeight)) }
     await frame.setView(initialView)
     if (signal.aborted) signal.throwIfAborted()
+
+    const deliveryController = new AbortController()
+    const abortDelivery = () => deliveryController.abort(signal.reason)
+    signal.addEventListener("abort", abortDelivery, { once: true })
+    const cleanup = () => {
+      signal.removeEventListener("abort", abortDelivery)
+      deliveryController.abort()
+    }
+
     let boundClient: RenderSessionClient | undefined
-    const delivery = await startRendererDelivery(
-      (deliverySignal) => registerViewerRenderer({
-        projectId,
-        sourceRevision: targetBundle.sourceRevision,
-        protocolVersion: VIEWER_PROTOCOL_VERSION,
-        catalog: targetBundle.catalog,
-        view: initialView,
-      }, deliverySignal),
-      frame,
-      (command) => executeRendererCommand("Viewer", frame, command),
-      onError,
-      signal,
-      (state) => boundClient?.accept(state),
-    )
-    boundClient = createRenderSessionClient(delivery.session, onState, signal)
-    return { delivery, client: boundClient }
+    try {
+      const delivery = await startRendererDelivery(
+        (deliverySignal) => registerViewerRenderer({
+          projectId,
+          sourceRevision: targetBundle.sourceRevision,
+          protocolVersion: VIEWER_PROTOCOL_VERSION,
+          catalog: targetBundle.catalog,
+          view: initialView,
+        }, deliverySignal),
+        frame,
+        (command) => executeRendererCommand("Viewer", frame, command),
+        (error) => {
+          cleanup()
+          if (myGeneration !== generation || signal.aborted) return
+          onError(error)
+        },
+        deliveryController.signal,
+        (state) => {
+          if (myGeneration === generation) boundClient?.accept(state)
+        },
+      )
+      boundClient = createRenderSessionClient(delivery.session, onState, deliveryController.signal)
+      return {
+        delivery,
+        client: boundClient,
+        stop: () => {
+          delivery.stop()
+          cleanup()
+        },
+      }
+    } catch (error) {
+      cleanup()
+      throw error
+    }
   }
 
-  let active = await bindDelivery(bundle)
+  try {
+    active = await bindDelivery(bundle)
+  } catch (error) {
+    frame.destroy()
+    throw error
+  }
+
   const handle: ViewerRendererHandle = {
-    get client() { return active.client },
-    get renderSessionId() { return active.delivery.renderSessionId },
+    get client() {
+      if (!active) throw new Error("Viewer render delivery is not connected.")
+      return active.client
+    },
+    get renderSessionId() { return active?.delivery.renderSessionId ?? "" },
     setPickMode: (enabled: boolean) => frame.setPickMode(enabled),
     setPickHandler: (handler: Parameters<RendererFrameSession["setPickHandler"]>[0]) => frame.setPickHandler(handler),
     setSelectedTarget: (targetId: string | null) => frame.setSelectedTarget?.(targetId) ?? Promise.resolve({}),
@@ -322,14 +430,19 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
     setPanChangedHandler: (handler) => frame.setPanChangedHandler?.(handler),
     async hotSwap(nextBundle: ViewerProjectBundle) {
       signal.throwIfAborted()
-      active.delivery.stop()
+      generation += 1
+      stopActive()
       await frame.syncSourceRevision(nextBundle.sourceRevision)
       signal.throwIfAborted()
       frame.setBundle(nextBundle)
       active = await bindDelivery(nextBundle)
       return active.client
     },
-    stop: () => { active.delivery.stop(); frame.destroy() },
+    stop: () => {
+      generation += 1
+      stopActive()
+      frame.destroy()
+    },
   }
   return handle
 }
