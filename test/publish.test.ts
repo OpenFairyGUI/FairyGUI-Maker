@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import test from "node:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -8,6 +8,7 @@ import { Document } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 
 import { startMakerHost } from "../src/server/index"
+import { sanitizeDocumentIntegersForBinaryPublish } from "../src/server/publish-sanitize"
 
 test("publish_artifact turns a saved Backend session revision into a host-published Player artifact", async () => {
   // The default Host allowlist is process.cwd(), so the project must live under it.
@@ -84,4 +85,127 @@ test("publish_artifact turns a saved Backend session revision into a host-publis
     await host.close()
     await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
+})
+
+test("publishProject and exportToGame sanitize in-session float values after saveSession to match saved XML", async (t) => {
+  const root = await mkdtemp(join(process.cwd(), ".maker-float-publish-"))
+  const dataDir = join(root, "data")
+  const projectDir = join(root, "project")
+  const exportDir = join(root, "export")
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }))
+
+  const document = new Document()
+  document.getRoot().setProjectId("float-publish-test")
+  const pkg = document.createPackage("Main").setId("MAIN0001")
+  const panel = document.createComponent("Panel").setId("PANL0001").setExported(true).setSize(425, 240)
+  panel.addChild(
+    document.createGTextField("title")
+      .setId("n1")
+      .setXY(10, 18)
+      .setSize(100, 36)
+      .setFontSize(18)
+      .setText("Float coords"),
+  )
+  pkg.addResource(panel)
+  await mkdir(projectDir, { recursive: true })
+  await new NodeIO().writeProject(document, join(projectDir, "FloatPublish.fairy"))
+
+  const host = await startMakerHost({ port: 0, dataDir, desktopMode: true })
+  const client = new Client({ name: "float-publish-test", version: "1" })
+  t.after(async () => {
+    await client.close().catch(() => undefined)
+    await host.close()
+  })
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${host.token}` } },
+  }))
+
+  const opened = await host.desktop.openProject(projectDir)
+  // Inject a float via apply_transaction in the live session (425 * 0.55 === 233.75000000000003).
+  // saveSession writes Math.trunc(233.75000000000003) === 233 to XML while leaving the float in memory.
+  const tx = (await client.callTool({
+    name: "openfairygui_backend_apply_transaction",
+    arguments: {
+      sessionId: opened.session.sessionId,
+      expectedRevision: opened.session.revision,
+      operations: [{
+        kind: "setDisplayNodeProps",
+        selector: { packageId: "MAIN0001", componentResourceId: "PANL0001", displayNodeId: "n1" },
+        props: {
+          position: { x: 1066 + 425 * 0.46, y: 18.75 },
+          size: { width: 425 * 0.55, height: 36 },
+        },
+      }],
+    },
+  })).structuredContent as any
+  assert.equal(tx.backendResult.ok, true, JSON.stringify(tx))
+  const nextRevision = tx.backendResult.data.revision as number
+
+  const saved = await host.desktop.saveProject({
+    sessionId: opened.session.sessionId,
+    expectedRevision: nextRevision,
+  })
+  assert.equal(saved.summary.session.dirty, false)
+  const savedXml = await readFile(join(projectDir, "assets", "Main", "Panel.xml"), "utf8")
+  assert.match(savedXml, /xy="1261,18"/)
+  assert.match(savedXml, /size="233,36"/)
+
+  // Publishing immediately in the same session used to fail with:
+  // Error: int32 value is out of range: 233.75000000000003
+  const published = await host.desktop.publishProject(opened.session.sessionId, nextRevision)
+  assert.ok(published.artifactId)
+  assert.match(published.playerUrl, /\/artifacts\/artifact_[a-f0-9]{24}\/player$/)
+
+  const exported = await host.desktop.exportToGame({
+    sessionId: opened.session.sessionId,
+    expectedRevision: nextRevision,
+    outputDir: exportDir,
+    targetType: "layabox",
+  })
+  assert.equal(exported.ok, true, exported.ok ? "" : JSON.stringify(exported.error))
+  if (exported.ok) {
+    const fuiEntry = exported.files.find((file) => file.relativePath.endsWith(".fui"))
+    assert.ok(fuiEntry, "expected a published .fui file")
+    const binaryDoc = await new NodeIO().readBinary(join(exportDir, fuiEntry.relativePath))
+    const publishedPanel = binaryDoc.getRoot().listPackages()[0]?.getResourceById("PANL0001") as any
+    const publishedChild = publishedPanel?.listChildren?.()[0] as any
+    assert.equal(publishedChild?.getX(), 1261)
+    assert.equal(publishedChild?.getY(), 18)
+    assert.equal(publishedChild?.getWidth(), 233)
+    assert.equal(publishedChild?.getFontSize(), 18)
+  }
+})
+
+test("sanitizeDocumentIntegersForBinaryPublish truncates int32 and int16 fields consistently", () => {
+  const doc = new Document()
+  const pkg = doc.createPackage("Main").setId("MAIN0001")
+  const comp = doc.createComponent("Comp").setId("COMP0001").setSize(400.9, 240.6)
+  const text = doc.createGTextField("label")
+    .setId("n1")
+    .setXY(1066 + 425 * 0.46, 18.75)
+    .setSize(425 * 0.55, 36.9)
+    .setFontSize(18.9)
+    .setLeading(3.8)
+    .setLetterSpacing(1.5)
+  const list = doc.createGList("grid")
+    .setId("n2")
+    .setLineGap(8.9)
+    .setColumnGap(10.7)
+  comp.addChild(text)
+  comp.addChild(list)
+  pkg.addResource(comp)
+
+  sanitizeDocumentIntegersForBinaryPublish(doc)
+
+  assert.equal(comp.getWidth(), 400)
+  assert.equal(comp.getHeight(), 240)
+  assert.equal(text.getX(), 1261)
+  assert.equal(text.getY(), 18)
+  assert.equal(text.getWidth(), 233)
+  assert.equal(text.getHeight(), 36)
+  assert.equal(text.getFontSize(), 18)
+  assert.equal(text.getLeading(), 3)
+  assert.equal(text.getLetterSpacing(), 1)
+  assert.equal(list.getLineGap(), 8)
+  assert.equal(list.getColumnGap(), 10)
 })
