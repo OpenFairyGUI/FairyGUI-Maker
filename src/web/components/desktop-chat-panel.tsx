@@ -1,5 +1,7 @@
 import {
   AlertCircle,
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   BookOpen,
   Bot,
@@ -27,7 +29,7 @@ import {
   User,
   X,
 } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 
 import {
   BYOK_PREFS_EVENT,
@@ -79,6 +81,26 @@ const STARTER_PROMPTS = [
   "复用现有包资源优化当前界面配色和间距，先保持草稿",
   "审查工程里的断链与未使用资源并给出清理建议",
 ] as const
+
+function formatThreadTime(iso: string): string {
+  const ts = Date.parse(iso)
+  if (!Number.isFinite(ts)) return ""
+  const diffMs = Date.now() - ts
+  if (diffMs < 60_000) return "刚刚"
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}分钟前`
+  const date = new Date(ts)
+  const now = new Date()
+  const hh = String(date.getHours()).padStart(2, "0")
+  const mm = String(date.getMinutes()).padStart(2, "0")
+  if (
+    date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate()
+  ) {
+    return `${hh}:${mm}`
+  }
+  return `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+}
 
 type PendingAgentApproval = {
   approvalRequestId: string
@@ -152,6 +174,8 @@ export function DesktopChatPanel({
   onStreamingChange?: (streaming: boolean) => void
 }) {
   const desktop = getDesktopApi()!
+  const sessionPopoverId = useId()
+  const sessionPopoverRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const scrollEndRef = useRef<HTMLDivElement>(null)
@@ -192,7 +216,10 @@ export function DesktopChatPanel({
   const [rollingBackId, setRollingBackId] = useState("")
   const [figmaUrlInputOpen, setFigmaUrlInputOpen] = useState(false)
   const [figmaUrlDraft, setFigmaUrlDraft] = useState("")
-  const [confirmDeleteThreadOpen, setConfirmDeleteThreadOpen] = useState(false)
+  const [threadFilter, setThreadFilter] = useState<"active" | "archived">("active")
+  const [archivingThreadId, setArchivingThreadId] = useState("")
+  const [recentlyArchived, setRecentlyArchived] = useState<{ threadId: string; title: string } | null>(null)
+  const [pendingDeleteThread, setPendingDeleteThread] = useState<ChatThreadSummary | null>(null)
   const [deletingThread, setDeletingThread] = useState(false)
 
   const prefs = byokPrefs
@@ -216,6 +243,7 @@ export function DesktopChatPanel({
 
   const copyChatText = useCallback((value: string, label: string) => {
     void navigator.clipboard?.writeText(value).then(() => {
+      setRecentlyArchived(null)
       setChatNotice(`已复制${label}。`)
       window.setTimeout(() => setChatNotice((prev) => (prev === `已复制${label}。` ? "" : prev)), 1800)
     }).catch(() => undefined)
@@ -235,6 +263,10 @@ export function DesktopChatPanel({
     setStreamingMessage(null)
     setPendingApproval(null)
     setChatError("")
+    setChatNotice("")
+    setRecentlyArchived(null)
+    setPendingDeleteThread(null)
+    setThreadFilter("active")
     setFailedDraft(null)
     void refreshThreads()
   }, [summary.session.canonicalProjectPath])
@@ -383,13 +415,62 @@ export function DesktopChatPanel({
     return unsubscribe
   }, [desktop, onCanvasSync])
 
+  const closeSessionPopover = () => {
+    const el = sessionPopoverRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null
+    try {
+      el?.hidePopover?.()
+    } catch {
+      // Ignore if already closed or unsupported.
+    }
+  }
+
   const loadThread = async (threadId: string) => {
+    closeSessionPopover()
     if (!threadId) {
       setActiveThread(null)
+      setChatError("")
       return
     }
     const loaded = await desktop.getChatThread(summary.session.canonicalProjectPath, threadId)
     setActiveThread(loaded)
+    setChatError("")
+    setRecentlyArchived(null)
+  }
+
+  const handleArchiveThread = async (target: ChatThreadSummary, archived: boolean) => {
+    if (isStreaming || archivingThreadId) return
+    setArchivingThreadId(target.threadId)
+    setChatError("")
+    try {
+      const updated = await desktop.archiveChatThread(summary.session.canonicalProjectPath, target.threadId, archived)
+      await refreshThreads()
+      if (archived) {
+        if (activeThread?.threadId === target.threadId) {
+          setActiveThread(null)
+          closeSessionPopover()
+        }
+        setRecentlyArchived({ threadId: target.threadId, title: target.title || "未命名对话" })
+        setChatNotice(`已归档会话「${target.title || "未命名对话"}」，可在会话列表「已归档」中随时查看或恢复。`)
+      } else {
+        if (activeThread?.threadId === target.threadId && updated) {
+          setActiveThread(updated)
+        }
+        if (recentlyArchived?.threadId === target.threadId) {
+          setRecentlyArchived(null)
+        }
+        setThreadFilter("active")
+        setChatNotice(`已恢复会话「${target.title || "未命名对话"}」至进行中列表。`)
+      }
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setArchivingThreadId("")
+    }
+  }
+
+  const requestDeleteThread = (target: ChatThreadSummary) => {
+    closeSessionPopover()
+    setPendingDeleteThread(target)
   }
 
   const addImageFiles = async (fileList: FileList | File[]) => {
@@ -431,6 +512,7 @@ export function DesktopChatPanel({
 
     setChatError("")
     setChatNotice("")
+    setRecentlyArchived(null)
     setFailedDraft(null)
     lastTurnErroredRef.current = false
     const outgoingAttachments = overrideOptions?.attachments ? [...overrideOptions.attachments] : [...attachments]
@@ -615,23 +697,167 @@ export function DesktopChatPanel({
     ...(streamingMessage ? [streamingMessage] : []),
   ]
 
+  const activeThreads = threads.filter((item) => !item.archivedAt)
+  const archivedThreads = threads
+    .filter((item) => Boolean(item.archivedAt))
+    .sort((a, b) => (b.archivedAt ?? b.updatedAt).localeCompare(a.archivedAt ?? a.updatedAt))
+  const visibleThreads = threadFilter === "archived" ? archivedThreads : activeThreads
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Chat Header */}
       <div className="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <select
-            aria-label="切换对话会话"
-            value={activeThread?.threadId ?? ""}
-            onChange={(event) => void loadThread(event.target.value)}
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            popoverTarget={sessionPopoverId}
             disabled={isStreaming}
-            className="h-7 max-w-44 truncate rounded-md border bg-background px-2 text-xs"
+            aria-label={`切换或管理对话会话：${activeThread?.threadId ? activeThread.title : "新建对话"}`}
+            title="切换、归档或删除对话会话"
+            className="flex h-7 max-w-44 min-w-0 items-center gap-1.5 rounded-md border bg-background px-2 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
           >
-            <option value="">新建对话</option>
-            {threads.map((item) => (
-              <option key={item.threadId} value={item.threadId}>{item.title} ({item.messageCount})</option>
-            ))}
-          </select>
+            {activeThread?.archivedAt ? (
+              <Archive className="size-3 shrink-0 text-amber-500" aria-hidden="true" />
+            ) : null}
+            <span className="truncate">
+              {activeThread?.threadId ? activeThread.title : "新建对话"}
+            </span>
+            {activeThread?.threadId ? (
+              <span className="shrink-0 text-[10px] text-muted-foreground">({activeThread.messageCount})</span>
+            ) : archivedThreads.length > 0 ? (
+              <span className="shrink-0 text-[10px] text-muted-foreground">({activeThreads.length}/{archivedThreads.length})</span>
+            ) : null}
+            <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+
+          {/* Session Manager Popover (native top-layer light-dismiss + CSS Anchor Positioning) */}
+          <div
+            id={sessionPopoverId}
+            ref={sessionPopoverRef}
+            popover="auto"
+            className="maker-anchored-popover w-76 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border bg-popover p-0 text-popover-foreground shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-1 border-b bg-muted/30 px-2.5 py-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-pressed={threadFilter === "active"}
+                  onClick={() => setThreadFilter("active")}
+                  className={`inline-flex min-h-6 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                    threadFilter === "active"
+                      ? "bg-primary/15 text-primary"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  }`}
+                >
+                  <span>进行中</span>
+                  <span className="text-[10px] opacity-80">{activeThreads.length}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={threadFilter === "archived"}
+                  onClick={() => setThreadFilter("archived")}
+                  className={`inline-flex min-h-6 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                    threadFilter === "archived"
+                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  }`}
+                >
+                  <Archive className="size-3" aria-hidden="true" />
+                  <span>已归档</span>
+                  <span className="text-[10px] opacity-80">{archivedThreads.length}</span>
+                </button>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                disabled={isStreaming}
+                onClick={() => {
+                  closeSessionPopover()
+                  setActiveThread(null)
+                  setChatError("")
+                  setRecentlyArchived(null)
+                }}
+              >
+                <MessageSquarePlus className="size-3" aria-hidden="true" />
+                <span>新建</span>
+              </Button>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto p-1.5">
+              {visibleThreads.length === 0 ? (
+                <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                  {threadFilter === "archived" ? "暂无已归档会话" : "暂无进行中会话，发送消息即可自动创建"}
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {visibleThreads.map((item) => {
+                    const isCurrent = activeThread?.threadId === item.threadId
+                    const isArchived = Boolean(item.archivedAt)
+                    const isBusy = archivingThreadId === item.threadId
+                    const labelTitle = item.title || "未命名对话"
+                    return (
+                      <li
+                        key={item.threadId}
+                        className={`group flex items-center gap-1 rounded-lg border px-1.5 py-1 transition-colors ${
+                          isCurrent
+                            ? "border-primary/40 bg-primary/10"
+                            : "border-transparent hover:border-border/70 hover:bg-accent/70"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void loadThread(item.threadId)}
+                          title={labelTitle}
+                          className="min-w-0 flex-1 py-0.5 text-left"
+                        >
+                          <div className="truncate text-xs font-medium text-foreground">{labelTitle}</div>
+                          <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                            <span>{item.messageCount} 条消息</span>
+                            <span>{formatThreadTime(isArchived ? (item.archivedAt ?? item.updatedAt) : item.updatedAt)}</span>
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-6 min-h-6 min-w-6 text-muted-foreground hover:text-foreground"
+                            disabled={isStreaming || isBusy}
+                            title={isArchived ? "恢复至进行中" : "归档会话"}
+                            aria-label={isArchived ? `取消归档会话「${labelTitle}」` : `归档会话「${labelTitle}」`}
+                            onClick={() => void handleArchiveThread(item, !isArchived)}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                            ) : isArchived ? (
+                              <ArchiveRestore className="size-3.5" aria-hidden="true" />
+                            ) : (
+                              <Archive className="size-3.5" aria-hidden="true" />
+                            )}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-6 min-h-6 min-w-6 text-muted-foreground hover:text-destructive"
+                            disabled={isStreaming || isBusy}
+                            title="删除会话"
+                            aria-label={`删除会话「${labelTitle}」`}
+                            onClick={() => requestDeleteThread(item)}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+
           <Button
             type="button"
             variant="ghost"
@@ -640,23 +866,47 @@ export function DesktopChatPanel({
             title="新建对话"
             aria-label="新建对话"
             disabled={isStreaming}
-            onClick={() => { setActiveThread(null); setChatError("") }}
+            onClick={() => {
+              setActiveThread(null)
+              setChatError("")
+              setRecentlyArchived(null)
+            }}
           >
             <MessageSquarePlus className="size-3.5" />
           </Button>
           {activeThread?.threadId ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-              title="删除当前对话"
-              aria-label="删除当前对话"
-              disabled={isStreaming}
-              onClick={() => setConfirmDeleteThreadOpen(true)}
-            >
-              <Trash2 className="size-3.5" />
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                title={activeThread.archivedAt ? "取消归档当前对话" : "归档当前对话"}
+                aria-label={activeThread.archivedAt ? "取消归档当前对话" : "归档当前对话"}
+                disabled={isStreaming || archivingThreadId === activeThread.threadId}
+                onClick={() => void handleArchiveThread(activeThread, !activeThread.archivedAt)}
+              >
+                {archivingThreadId === activeThread.threadId ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : activeThread.archivedAt ? (
+                  <ArchiveRestore className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Archive className="size-3.5" aria-hidden="true" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                title="删除当前对话"
+                aria-label="删除当前对话"
+                disabled={isStreaming}
+                onClick={() => requestDeleteThread(activeThread)}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </>
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -688,6 +938,38 @@ export function DesktopChatPanel({
           </button>
         </div>
       </div>
+
+      {/* Archived Thread Banner */}
+      {activeThread?.threadId && activeThread.archivedAt ? (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Archive className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+            <span className="truncate">此会话已归档，发送新消息将自动恢复。</span>
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-6 px-2 text-[10px]"
+              disabled={isStreaming || archivingThreadId === activeThread.threadId}
+              onClick={() => void handleArchiveThread(activeThread, false)}
+            >
+              <ArchiveRestore className="size-3" aria-hidden="true" />取消归档
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-[10px] text-destructive hover:text-destructive"
+              disabled={isStreaming}
+              onClick={() => requestDeleteThread(activeThread)}
+            >
+              <Trash2 className="size-3" aria-hidden="true" />删除
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {/* External MCP active lock banner (suppressed while our own turn is streaming via external CLI) */}
       {externalBusy && !isStreaming ? (
@@ -942,8 +1224,30 @@ export function DesktopChatPanel({
           : null}
 
         {chatNotice ? (
-          <div role="status" className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-200">
-            {chatNotice}
+          <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-200">
+            <span className="min-w-0 flex-1">{chatNotice}</span>
+            {recentlyArchived ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-6 shrink-0 px-2 text-[11px]"
+                disabled={isStreaming || archivingThreadId === recentlyArchived.threadId}
+                onClick={() => {
+                  const target = threads.find((t) => t.threadId === recentlyArchived.threadId) ?? {
+                    threadId: recentlyArchived.threadId,
+                    projectPath: summary.session.canonicalProjectPath,
+                    title: recentlyArchived.title,
+                    updatedAt: new Date().toISOString(),
+                    messageCount: 0,
+                    archivedAt: new Date().toISOString(),
+                  }
+                  void handleArchiveThread(target, false)
+                }}
+              >
+                <ArchiveRestore className="size-3" aria-hidden="true" />撤销归档
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
@@ -1217,22 +1521,29 @@ export function DesktopChatPanel({
       </div>
 
       <ConfirmDialog
-        open={confirmDeleteThreadOpen}
-        title="删除当前对话记录？"
-        description={`将永久移除会话「${activeThread?.title || "未命名对话"}」中的 ${activeThread?.messages.length ?? 0} 条消息记录。`}
+        open={Boolean(pendingDeleteThread)}
+        title="删除对话记录？"
+        description={`将永久移除会话「${pendingDeleteThread?.title || "未命名对话"}」中的 ${pendingDeleteThread?.messageCount ?? 0} 条消息记录。`}
         detail="工程当前的草稿与磁盘文件不受影响，但对话上下文与本会话检查点索引将无法恢复。"
         confirmLabel="确认删除"
         confirmVariant="destructive"
         busy={deletingThread}
-        onCancel={() => setConfirmDeleteThreadOpen(false)}
+        onCancel={() => setPendingDeleteThread(null)}
         onConfirm={async () => {
-          if (!activeThread?.threadId) return
+          if (!pendingDeleteThread?.threadId) return
+          const target = pendingDeleteThread
           setDeletingThread(true)
           try {
-            await desktop.deleteChatThread(summary.session.canonicalProjectPath, activeThread.threadId)
-            setActiveThread(null)
+            await desktop.deleteChatThread(summary.session.canonicalProjectPath, target.threadId)
+            if (activeThread?.threadId === target.threadId) {
+              setActiveThread(null)
+            }
+            if (recentlyArchived?.threadId === target.threadId) {
+              setRecentlyArchived(null)
+            }
             await refreshThreads()
-            setConfirmDeleteThreadOpen(false)
+            setPendingDeleteThread(null)
+            setChatNotice(`已删除会话「${target.title || "未命名对话"}」。`)
           } finally {
             setDeletingThread(false)
           }

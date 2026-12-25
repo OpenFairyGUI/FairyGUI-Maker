@@ -885,6 +885,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
     const thread: ChatThread = existing
       ? {
         ...existing,
+        archivedAt: undefined,
         updatedAt: now,
         messages: [...existing.messages, userMessage],
         messageCount: existing.messages.length + 1,
@@ -897,6 +898,7 @@ export class ExternalCliAgentEngine implements AgentEngine {
         messageCount: 1,
         messages: [userMessage],
       }
+    if (thread.archivedAt === undefined) delete thread.archivedAt
 
     await this.deps.threadStore.saveThreadExternal(thread)
     const checkpoint = await this.deps.createCheckpoint?.({

@@ -909,9 +909,13 @@ function registerIpc(
   ipcMain.handle("maker:chat-get-thread", (_event, input: { projectPath: string; threadId: string }) =>
     host.desktop.agent.getThread(input.projectPath, input.threadId),
   )
-  ipcMain.handle("maker:chat-delete-thread", (_event, input: { projectPath: string; threadId: string }) =>
-    host.desktop.agent.deleteThread(input.projectPath, input.threadId),
+  ipcMain.handle("maker:chat-archive-thread", (_event, input: { projectPath: string; threadId: string; archived: boolean }) =>
+    host.desktop.agent.setThreadArchived(input.projectPath, input.threadId, input.archived),
   )
+  ipcMain.handle("maker:chat-delete-thread", (_event, input: { projectPath: string; threadId: string }) => {
+    host.desktop.abortAllExternalCliTurns(input.threadId)
+    return host.desktop.agent.deleteThread(input.projectPath, input.threadId)
+  })
   ipcMain.handle("maker:chat-abort-turn", (_event, threadId: string) => {
     host.desktop.agent.abortTurn(threadId)
     host.desktop.abortAllExternalCliTurns(threadId)

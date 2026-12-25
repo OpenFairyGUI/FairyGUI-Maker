@@ -93,6 +93,7 @@ const api: MakerDesktopApi = {
   compareVisualBaseline: (input) => ipcRenderer.invoke("maker:compare-visual-baseline", input),
   listChatThreads: (projectPath) => ipcRenderer.invoke("maker:chat-list-threads", projectPath),
   getChatThread: (projectPath, threadId) => ipcRenderer.invoke("maker:chat-get-thread", { projectPath, threadId }),
+  archiveChatThread: (projectPath, threadId, archived) => ipcRenderer.invoke("maker:chat-archive-thread", { projectPath, threadId, archived }),
   deleteChatThread: (projectPath, threadId) => ipcRenderer.invoke("maker:chat-delete-thread", { projectPath, threadId }),
   sendChatTurn: (input) => ipcRenderer.invoke("maker:chat-send-turn", input),
   abortChatTurn: (threadId) => ipcRenderer.invoke("maker:chat-abort-turn", threadId),

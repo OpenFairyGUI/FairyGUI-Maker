@@ -471,6 +471,7 @@ export type MakerDesktopApi = {
   compareVisualBaseline(input: DesktopCompareVisualBaselineInput): Promise<CompareVisualBaselinePngResult>
   listChatThreads(projectPath: string): Promise<ChatThreadSummary[]>
   getChatThread(projectPath: string, threadId: string): Promise<ChatThread | null>
+  archiveChatThread(projectPath: string, threadId: string, archived: boolean): Promise<ChatThread | null>
   deleteChatThread(projectPath: string, threadId: string): Promise<void>
   sendChatTurn(input: DesktopSendChatTurnInput): Promise<ChatThread>
   abortChatTurn(threadId: string): Promise<void>

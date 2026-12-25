@@ -274,3 +274,90 @@ test("DesktopAgentService preserves unsaved draft when user declines save approv
     await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
   }
 })
+
+test("DesktopAgentService supports archiving, unarchiving, auto-unarchiving on new turn, and deleting threads", async () => {
+  const tempRoot = await mkdtemp(join(os.tmpdir(), "fairygui-desktop-p2-archive-"))
+  const dataDir = join(tempRoot, "maker-data")
+  const projectDir = join(tempRoot, "ArchiveProject")
+  await createSampleProject(projectDir)
+
+  const mockModel = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "text-start", id: "t1" },
+          { type: "text-delta", id: "t1", delta: "收到，已处理。" },
+          { type: "text-end", id: "t1" },
+          { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: ZERO_USAGE },
+        ],
+      }),
+    }),
+  })
+
+  const host = await startMakerHost({
+    port: 0,
+    dataDir,
+    desktopMode: true,
+    createAgentModel: () => mockModel,
+  })
+
+  try {
+    const opened = await host.desktop.openProject(projectDir)
+    const projectPath = opened.session.canonicalProjectPath
+
+    const created = await host.desktop.agent.runTurn(
+      {
+        projectPath,
+        projectId: opened.project.projectId,
+        sessionId: opened.session.sessionId,
+        revision: opened.session.revision,
+        packages: opened.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
+        prompt: "先检查一下主面板布局",
+        modelConfig: { provider: "openai-compatible", model: "mock-vlm", apiKey: "mock-key", baseUrl: "http://127.0.0.1/v1", visionEnabled: false },
+      },
+      () => undefined,
+    )
+    assert.equal(created.archivedAt, undefined)
+
+    // Archive thread
+    const archived = await host.desktop.agent.setThreadArchived(projectPath, created.threadId, true)
+    assert.ok(archived?.archivedAt, "archiving must stamp archivedAt")
+    assert.equal(archived?.updatedAt, created.updatedAt, "archiving should preserve updatedAt")
+    const afterArchiveList = await host.desktop.agent.listThreads(projectPath)
+    assert.equal(afterArchiveList.length, 1)
+    assert.equal(afterArchiveList[0]?.archivedAt, archived?.archivedAt)
+
+    // Unarchive thread
+    const unarchived = await host.desktop.agent.setThreadArchived(projectPath, created.threadId, false)
+    assert.equal(unarchived?.archivedAt, undefined, "unarchiving must clear archivedAt")
+    const afterUnarchiveList = await host.desktop.agent.listThreads(projectPath)
+    assert.equal(afterUnarchiveList[0]?.archivedAt, undefined)
+
+    // Re-archive, then send a follow-up turn -> should auto-unarchive
+    await host.desktop.agent.setThreadArchived(projectPath, created.threadId, true)
+    const resumed = await host.desktop.agent.runTurn(
+      {
+        threadId: created.threadId,
+        projectPath,
+        projectId: opened.project.projectId,
+        sessionId: opened.session.sessionId,
+        revision: opened.session.revision,
+        packages: opened.packages.map(({ id, name, componentCount }) => ({ id, name, componentCount })),
+        prompt: "继续优化按钮边距",
+        modelConfig: { provider: "openai-compatible", model: "mock-vlm", apiKey: "mock-key", baseUrl: "http://127.0.0.1/v1", visionEnabled: false },
+      },
+      () => undefined,
+    )
+    assert.equal(resumed.archivedAt, undefined, "sending a new turn to an archived thread must auto-unarchive it")
+    assert.equal(resumed.messages.length, 4)
+
+    // Re-archive and permanently delete
+    await host.desktop.agent.setThreadArchived(projectPath, created.threadId, true)
+    await host.desktop.agent.deleteThread(projectPath, created.threadId)
+    assert.equal((await host.desktop.agent.listThreads(projectPath)).length, 0)
+    assert.equal(await host.desktop.agent.setThreadArchived(projectPath, created.threadId, false), null)
+  } finally {
+    await host.close()
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
+  }
+})

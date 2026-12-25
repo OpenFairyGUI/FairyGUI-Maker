@@ -122,6 +122,7 @@ export type ChatThreadSummary = {
   title: string
   updatedAt: string
   messageCount: number
+  archivedAt?: string
 }
 
 export type ChatThread = ChatThreadSummary & {
@@ -234,6 +235,7 @@ export interface AgentEngine {
 }
 
 const MAX_THREADS_PER_PROJECT = 30
+const MAX_ARCHIVED_THREADS_PER_PROJECT = 100
 const MAX_AGENT_STEPS = 24
 const MAX_KEPT_HISTORY_IMAGES = 2
 const MAX_SCREENSHOT_EDGE = 1280
@@ -557,6 +559,7 @@ const chatThreadSchema = z.object({
   title: z.string(),
   updatedAt: z.string(),
   messageCount: z.number().int().nonnegative(),
+  archivedAt: z.string().optional(),
   messages: z.array(z.any()),
   cliSessions: z.record(z.string(), z.string()).optional(),
 })
@@ -616,6 +619,7 @@ export class DesktopAgentService implements AgentEngine {
             title: parsed.data.title,
             updatedAt: parsed.data.updatedAt,
             messageCount: parsed.data.messageCount,
+            ...(parsed.data.archivedAt ? { archivedAt: parsed.data.archivedAt } : {}),
           })
         }
       } catch {
@@ -635,7 +639,21 @@ export class DesktopAgentService implements AgentEngine {
     }
   }
 
+  async setThreadArchived(projectPath: string, threadId: string, archived: boolean): Promise<ChatThread | null> {
+    const existing = await this.getThread(projectPath, threadId)
+    if (!existing) return null
+    const updated: ChatThread = { ...existing }
+    if (archived) {
+      updated.archivedAt = existing.archivedAt ?? new Date().toISOString()
+    } else {
+      delete updated.archivedAt
+    }
+    await this.saveThread(updated)
+    return updated
+  }
+
   async deleteThread(projectPath: string, threadId: string): Promise<void> {
+    this.abortTurn(threadId)
     await rm(this.threadFile(projectPath, threadId), { force: true }).catch(() => undefined)
   }
 
@@ -669,9 +687,13 @@ export class DesktopAgentService implements AgentEngine {
     await writeFile(temp, JSON.stringify(thread, null, 2), "utf-8")
     await rename(temp, target)
 
-    // Prune oldest threads past limit.
+    // Prune oldest active and archived threads independently so archiving preserves history.
     const all = await this.listThreads(thread.projectPath)
-    for (const stale of all.slice(MAX_THREADS_PER_PROJECT)) {
+    const activeThreads = all.filter((item) => !item.archivedAt)
+    const archivedThreads = all
+      .filter((item) => Boolean(item.archivedAt))
+      .sort((a, b) => (b.archivedAt ?? b.updatedAt).localeCompare(a.archivedAt ?? a.updatedAt))
+    for (const stale of [...activeThreads.slice(MAX_THREADS_PER_PROJECT), ...archivedThreads.slice(MAX_ARCHIVED_THREADS_PER_PROJECT)]) {
       await rm(this.threadFile(thread.projectPath, stale.threadId), { force: true }).catch(() => undefined)
     }
   }
@@ -831,6 +853,7 @@ export class DesktopAgentService implements AgentEngine {
     const thread: ChatThread = existing
       ? {
         ...existing,
+        archivedAt: undefined,
         updatedAt: now,
         messages: [...existing.messages, userMessage],
         messageCount: existing.messages.length + 1,
@@ -843,6 +866,7 @@ export class DesktopAgentService implements AgentEngine {
         messageCount: 1,
         messages: [userMessage],
       }
+    if (thread.archivedAt === undefined) delete thread.archivedAt
 
     await this.saveThread(thread)
 
