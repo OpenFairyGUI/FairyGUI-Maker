@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { createCanvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas"
 import { Resvg } from "@resvg/resvg-js"
 import { nodeId as figNodeId, parseFig, type FigDocument, type FigNode } from "openfig-core"
 import sharp from "sharp"
@@ -50,37 +49,106 @@ async function readFigBytes(filePath: string): Promise<{ bytes: Uint8Array; sha2
   return { bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), sha256, name: path.basename(filePath) }
 }
 
-function drawRoundedRectPath(
-  ctx: SKRSContext2D,
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;")
+}
+
+function fmtNum(n: number): string {
+  if (!Number.isFinite(n)) return "0"
+  return Math.abs(n - Math.round(n)) < 1e-4 ? String(Math.round(n)) : Number(n.toFixed(3)).toString()
+}
+
+function parseSvgColor(raw: string): { color: string; opacity?: number } {
+  const s = raw.trim()
+  const hex8 = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(s)
+  if (hex8) {
+    return { color: `#${hex8[1]}`, opacity: Number.parseInt(hex8[2]!, 16) / 255 }
+  }
+  const hex4 = /^#([0-9a-f])([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s)
+  if (hex4) {
+    return {
+      color: `#${hex4[1]}${hex4[1]}${hex4[2]}${hex4[2]}${hex4[3]}${hex4[3]}`,
+      opacity: Number.parseInt(`${hex4[4]}${hex4[4]}`, 16) / 255,
+    }
+  }
+  const rgba = /^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i.exec(s)
+  if (rgba) {
+    return {
+      color: `rgb(${rgba[1]},${rgba[2]},${rgba[3]})`,
+      opacity: Math.min(1, Math.max(0, Number.parseFloat(rgba[4]!))),
+    }
+  }
+  return { color: s || "#000000" }
+}
+
+function svgColorAttrs(prefix: "fill" | "stroke" | "flood", raw: string): string {
+  const parsed = parseSvgColor(raw)
+  const opAttr = parsed.opacity !== undefined && parsed.opacity < 0.999
+    ? ` ${prefix}-opacity="${fmtNum(parsed.opacity)}"`
+    : ""
+  return `${prefix}="${escapeXml(parsed.color)}"${opAttr}`
+}
+
+function roundedRectSvgPath(
   x: number,
   y: number,
   w: number,
   h: number,
   radii: [number, number, number, number] | null,
-): void {
+): string {
   if (!radii || radii.every((r) => r <= 0)) {
-    ctx.rect(x, y, w, h)
-    return
+    return `M${fmtNum(x)} ${fmtNum(y)}H${fmtNum(x + w)}V${fmtNum(y + h)}H${fmtNum(x)}Z`
   }
   const maxR = Math.min(w, h) / 2
   const tl = Math.min(maxR, Math.max(0, radii[0]))
   const tr = Math.min(maxR, Math.max(0, radii[1]))
   const br = Math.min(maxR, Math.max(0, radii[2]))
   const bl = Math.min(maxR, Math.max(0, radii[3]))
-  ctx.moveTo(x + tl, y)
-  ctx.lineTo(x + w - tr, y)
-  if (tr > 0) ctx.quadraticCurveTo(x + w, y, x + w, y + tr)
-  ctx.lineTo(x + w, y + h - br)
-  if (br > 0) ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h)
-  ctx.lineTo(x + bl, y + h)
-  if (bl > 0) ctx.quadraticCurveTo(x, y + h, x, y + h - bl)
-  ctx.lineTo(x, y + tl)
-  if (tl > 0) ctx.quadraticCurveTo(x, y, x + tl, y)
-  ctx.closePath()
+  const parts: string[] = [
+    `M${fmtNum(x + tl)} ${fmtNum(y)}`,
+    `L${fmtNum(x + w - tr)} ${fmtNum(y)}`,
+  ]
+  if (tr > 0) parts.push(`Q${fmtNum(x + w)} ${fmtNum(y)} ${fmtNum(x + w)} ${fmtNum(y + tr)}`)
+  parts.push(`L${fmtNum(x + w)} ${fmtNum(y + h - br)}`)
+  if (br > 0) parts.push(`Q${fmtNum(x + w)} ${fmtNum(y + h)} ${fmtNum(x + w - br)} ${fmtNum(y + h)}`)
+  parts.push(`L${fmtNum(x + bl)} ${fmtNum(y + h)}`)
+  if (bl > 0) parts.push(`Q${fmtNum(x)} ${fmtNum(y + h)} ${fmtNum(x)} ${fmtNum(y + h - bl)}`)
+  parts.push(`L${fmtNum(x)} ${fmtNum(y + tl)}`)
+  if (tl > 0) parts.push(`Q${fmtNum(x)} ${fmtNum(y)} ${fmtNum(x + tl)} ${fmtNum(y)}`)
+  parts.push("Z")
+  return parts.join("")
+}
+
+async function toRasterDataUri(node: ImportImage): Promise<string | null> {
+  try {
+    if (node.format === "svg") {
+      const pngBytes = new Resvg(new TextDecoder().decode(node.bytes), {
+        fitTo: { mode: "width", value: Math.max(1, Math.round(node.width)) },
+        font: { loadSystemFonts: false },
+      }).render().asPng()
+      return `data:image/png;base64,${Buffer.from(pngBytes).toString("base64")}`
+    }
+    const raw = Buffer.from(node.bytes.buffer, node.bytes.byteOffset, node.bytes.byteLength)
+    if (raw.byteLength >= 8 && raw[0] === 0x89 && raw[1] === 0x50 && raw[2] === 0x4e && raw[3] === 0x47) {
+      return `data:image/png;base64,${raw.toString("base64")}`
+    }
+    if (raw.byteLength >= 3 && raw[0] === 0xff && raw[1] === 0xd8 && raw[2] === 0xff) {
+      return `data:image/jpeg;base64,${raw.toString("base64")}`
+    }
+    const pngBuf = await sharp(raw).png().toBuffer()
+    return `data:image/png;base64,${pngBuf.toString("base64")}`
+  } catch {
+    return null
+  }
 }
 
 /**
- * Renders a high-fidelity offline reference PNG for an ImportFrame using `@napi-rs/canvas` (Skia),
+ * Renders a high-fidelity offline reference PNG for an ImportFrame using `@resvg/resvg-js` (tiny-skia) + `sharp`,
  * supporting rounded corners, strokes, drop shadows, clipContent, rotation, opacity, real PNG/SVG slices, and text.
  */
 export async function renderFigmaBoardWithSkia(
@@ -93,41 +161,63 @@ export async function renderFigmaBoardWithSkia(
   const width = Math.max(1, Math.round(logicalW * scale))
   const height = Math.max(1, Math.round(logicalH * scale))
 
-  const canvas = createCanvas(width, height)
-  const ctx = canvas.getContext("2d")
-  ctx.fillStyle = board.backgroundColor ?? "#181a20"
-  ctx.fillRect(0, 0, width, height)
-  ctx.scale(scale, scale)
+  const defs: string[] = []
+  let defSeq = 0
+  let hasText = false
 
-  const drawNode = async (node: ImportNode, isRoot = false, depth = 0): Promise<void> => {
-    if (!node.visible || node.opacity <= 0 || depth > 40) return
-    ctx.save()
-    if (!isRoot) {
-      ctx.translate(node.x, node.y)
+  const addClipRect = (w: number, h: number): string => {
+    const id = `c${++defSeq}`
+    defs.push(`<clipPath id="${id}"><rect x="0" y="0" width="${fmtNum(w)}" height="${fmtNum(h)}"/></clipPath>`)
+    return id
+  }
+
+  const addDropShadow = (offsetX: number, offsetY: number, stdDev: number, color: string): string => {
+    const id = `s${++defSeq}`
+    defs.push(
+      `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%">`
+      + `<feDropShadow dx="${fmtNum(offsetX)}" dy="${fmtNum(offsetY)}" stdDeviation="${fmtNum(stdDev)}" ${svgColorAttrs("flood", color)}/>`
+      + `</filter>`,
+    )
+    return id
+  }
+
+  const renderNode = async (node: ImportNode, isRoot = false, depth = 0): Promise<string> => {
+    if (!node.visible || node.opacity <= 0 || depth > 40) return ""
+    const transforms: string[] = []
+    if (!isRoot && (Math.abs(node.x) > 1e-4 || Math.abs(node.y) > 1e-4)) {
+      transforms.push(`translate(${fmtNum(node.x)} ${fmtNum(node.y)})`)
     }
     if (Math.abs(node.rotation) > 1e-4) {
-      ctx.rotate((node.rotation * Math.PI) / 180)
+      transforms.push(`rotate(${fmtNum(node.rotation)})`)
     }
     if (Math.abs(node.scaleX - 1) > 1e-4 || Math.abs(node.scaleY - 1) > 1e-4) {
-      ctx.scale(node.scaleX, node.scaleY)
+      transforms.push(`scale(${fmtNum(node.scaleX)} ${fmtNum(node.scaleY)})`)
     }
-    ctx.globalAlpha *= Math.min(1, Math.max(0, node.opacity))
+    const op = Math.min(1, Math.max(0, node.opacity))
+    const openGroup = () => {
+      const attrs: string[] = []
+      if (transforms.length > 0) attrs.push(`transform="${transforms.join(" ")}"`)
+      if (op < 0.999) attrs.push(`opacity="${fmtNum(op)}"`)
+      return attrs.length > 0 ? `<g ${attrs.join(" ")}>` : "<g>"
+    }
 
     if (node.kind === "frame") {
+      const parts: string[] = []
       if (node.backgroundColor && node.width > 0 && node.height > 0) {
-        ctx.fillStyle = node.backgroundColor
-        ctx.fillRect(0, 0, node.width, node.height)
+        parts.push(`<rect x="0" y="0" width="${fmtNum(node.width)}" height="${fmtNum(node.height)}" ${svgColorAttrs("fill", node.backgroundColor)}/>`)
+      }
+      const childMarkup: string[] = []
+      for (const child of node.children) {
+        const rendered = await renderNode(child, false, depth + 1)
+        if (rendered) childMarkup.push(rendered)
       }
       if (node.clipContent && node.width > 0 && node.height > 0) {
-        ctx.beginPath()
-        ctx.rect(0, 0, node.width, node.height)
-        ctx.clip()
+        const clipId = addClipRect(node.width, node.height)
+        parts.push(`<g clip-path="url(#${clipId})">${childMarkup.join("")}</g>`)
+      } else if (childMarkup.length > 0) {
+        parts.push(childMarkup.join(""))
       }
-      for (const child of node.children) {
-        await drawNode(child, false, depth + 1)
-      }
-      ctx.restore()
-      return
+      return `${openGroup()}${parts.join("")}</g>`
     }
 
     if (node.kind === "instance") {
@@ -135,92 +225,87 @@ export async function renderFigmaBoardWithSkia(
       if (master) {
         const sx = master.width > 0 ? node.width / master.width : 1
         const sy = master.height > 0 ? node.height / master.height : 1
-        ctx.scale(sx, sy)
-        await drawNode({ ...master, x: 0, y: 0, visible: true, opacity: 1, rotation: 0, scaleX: 1, scaleY: 1 }, true, depth + 1)
-      } else {
-        ctx.fillStyle = "rgba(120, 140, 220, 0.25)"
-        ctx.fillRect(0, 0, node.width, node.height)
+        if (Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4) {
+          transforms.push(`scale(${fmtNum(sx)} ${fmtNum(sy)})`)
+        }
+        const inner = await renderNode(
+          { ...master, x: 0, y: 0, visible: true, opacity: 1, rotation: 0, scaleX: 1, scaleY: 1 },
+          true,
+          depth + 1,
+        )
+        return `${openGroup()}${inner}</g>`
       }
-      ctx.restore()
-      return
+      return `${openGroup()}<rect x="0" y="0" width="${fmtNum(node.width)}" height="${fmtNum(node.height)}" fill="rgb(120,140,220)" fill-opacity="0.25"/></g>`
     }
 
     if (node.kind === "shape") {
       const firstShadow = node.shadows[0]
-      if (firstShadow) {
-        ctx.shadowColor = firstShadow.color
-        ctx.shadowOffsetX = firstShadow.offsetX
-        ctx.shadowOffsetY = firstShadow.offsetY
-        ctx.shadowBlur = 4
-      }
-      ctx.beginPath()
+      const filterAttr = firstShadow
+        ? ` filter="url(#${addDropShadow(firstShadow.offsetX, firstShadow.offsetY, 2, firstShadow.color)})"`
+        : ""
+      const strokeAttr = node.strokeColor && node.strokeWidth > 0
+        ? ` ${svgColorAttrs("stroke", node.strokeColor)} stroke-width="${fmtNum(node.strokeWidth)}"`
+        : ""
+      const fillAttr = svgColorAttrs("fill", node.fillColor)
+      let geom: string
       if (node.shape === "ellipse") {
-        ctx.ellipse(node.width / 2, node.height / 2, Math.max(0, node.width / 2), Math.max(0, node.height / 2), 0, 0, Math.PI * 2)
+        const rx = Math.max(0, node.width / 2)
+        const ry = Math.max(0, node.height / 2)
+        geom = `<ellipse cx="${fmtNum(rx)}" cy="${fmtNum(ry)}" rx="${fmtNum(rx)}" ry="${fmtNum(ry)}" ${fillAttr}${strokeAttr}${filterAttr}/>`
       } else if (node.shape === "polygon" && node.points && node.points.length >= 6) {
-        ctx.moveTo(node.points[0]!, node.points[1]!)
-        for (let i = 2; i < node.points.length; i += 2) {
-          ctx.lineTo(node.points[i]!, node.points[i + 1]!)
+        const pts: string[] = []
+        for (let i = 0; i < node.points.length; i += 2) {
+          pts.push(`${fmtNum(node.points[i]!)},${fmtNum(node.points[i + 1]!)}`)
         }
-        ctx.closePath()
+        geom = `<polygon points="${pts.join(" ")}" ${fillAttr}${strokeAttr}${filterAttr}/>`
       } else {
-        drawRoundedRectPath(ctx, 0, 0, node.width, node.height, node.cornerRadius)
+        const d = roundedRectSvgPath(0, 0, node.width, node.height, node.cornerRadius)
+        geom = `<path d="${d}" ${fillAttr}${strokeAttr}${filterAttr}/>`
       }
-      ctx.fillStyle = node.fillColor
-      ctx.fill()
-      ctx.shadowColor = "transparent"
-      if (node.strokeColor && node.strokeWidth > 0) {
-        ctx.strokeStyle = node.strokeColor
-        ctx.lineWidth = node.strokeWidth
-        ctx.stroke()
-      }
-      ctx.restore()
-      return
+      return `${openGroup()}${geom}</g>`
     }
 
     if (node.kind === "image") {
       if (node.width > 0 && node.height > 0) {
-        try {
-          const pngBytes = node.format === "svg"
-            ? Buffer.from(new Resvg(new TextDecoder().decode(node.bytes), {
-              fitTo: { mode: "width", value: Math.max(1, Math.round(node.width)) },
-            }).render().asPng())
-            : Buffer.from(node.bytes.buffer, node.bytes.byteOffset, node.bytes.byteLength)
-          const img = await loadImage(pngBytes)
-          ctx.drawImage(img, 0, 0, node.width, node.height)
-        } catch {
-          // Ignore single undecodable slice during offline reference rendering.
+        const uri = await toRasterDataUri(node)
+        if (uri) {
+          return `${openGroup()}<image href="${uri}" x="0" y="0" width="${fmtNum(node.width)}" height="${fmtNum(node.height)}" preserveAspectRatio="none"/></g>`
         }
       }
-      ctx.restore()
-      return
+      return ""
     }
 
     if (node.kind === "text") {
+      hasText = true
       const fontSize = Math.max(6, node.fontSize)
-      const weight = node.bold ? "bold " : ""
-      const style = node.italic ? "italic " : ""
-      ctx.font = `${style}${weight}${fontSize}px "${node.fontFamily}", sans-serif`
-      ctx.fillStyle = node.color
-      ctx.textBaseline = "top"
-      ctx.textAlign = node.align
-      if (node.shadow) {
-        ctx.shadowColor = node.shadow.color
-        ctx.shadowOffsetX = node.shadow.offsetX
-        ctx.shadowOffsetY = node.shadow.offsetY
-        ctx.shadowBlur = 2
-      }
+      const weightAttr = node.bold ? ' font-weight="bold"' : ""
+      const styleAttr = node.italic ? ' font-style="italic"' : ""
+      const anchor = node.align === "center" ? "middle" : node.align === "right" ? "end" : "start"
       const tx = node.align === "center" ? node.width / 2 : node.align === "right" ? node.width : 0
       const lineStep = node.lineHeight && node.lineHeight > 0 ? node.lineHeight : fontSize * 1.25
+      const filterAttr = node.shadow
+        ? ` filter="url(#${addDropShadow(node.shadow.offsetX, node.shadow.offsetY, 1, node.shadow.color)})"`
+        : ""
+      const family = escapeXml(`${node.fontFamily}, sans-serif`)
       const lines = node.text.split(/\r?\n/)
-      lines.forEach((line, idx) => {
-        ctx.fillText(line.slice(0, 200), tx, idx * lineStep)
-      })
-      ctx.restore()
+      const tspans = lines
+        .map((line, idx) => `<tspan x="${fmtNum(tx)}" y="${fmtNum(idx * lineStep + fontSize * 0.85)}">${escapeXml(line.slice(0, 200))}</tspan>`)
+        .join("")
+      return `${openGroup()}<text font-family="${family}" font-size="${fmtNum(fontSize)}"${weightAttr}${styleAttr} text-anchor="${anchor}" ${svgColorAttrs("fill", node.color)}${filterAttr}>${tspans}</text></g>`
     }
+
+    return ""
   }
 
-  await drawNode(board, true, 0)
-  const png = await canvas.encode("png")
+  const body = await renderNode(board, true, 0)
+  const defsBlock = defs.length > 0 ? `<defs>${defs.join("")}</defs>` : ""
+  const bgRect = `<rect x="0" y="0" width="${fmtNum(logicalW)}" height="${fmtNum(logicalH)}" ${svgColorAttrs("fill", board.backgroundColor ?? "#181a20")}/>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${fmtNum(logicalW)} ${fmtNum(logicalH)}">${defsBlock}${bgRect}${body}</svg>`
+
+  const png = new Resvg(svg, {
+    fitTo: { mode: "width", value: width },
+    font: { loadSystemFonts: hasText, defaultFontFamily: "sans-serif" },
+  }).render().asPng()
   return new Uint8Array(png.buffer, png.byteOffset, png.byteLength)
 }
 

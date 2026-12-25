@@ -1,4 +1,4 @@
-import { createCanvas, type SKRSContext2D } from "@napi-rs/canvas"
+import { Resvg } from "@resvg/resvg-js"
 import type {
   BezierPath,
   ColorStop,
@@ -213,43 +213,41 @@ export function renderGradientSurface(
 }
 
 function snapCoord(v: number): number {
+  if (!Number.isFinite(v)) return 0
   const rounded = Math.round(v)
-  return Math.abs(v - rounded) < 1e-3 ? rounded : v
+  return Math.abs(v - rounded) < 1e-3 ? rounded : Number(v.toFixed(4))
 }
 
-function traceBezierPath(ctx: SKRSContext2D, subpath: BezierPath): void {
+function bezierPathToSvgD(subpath: BezierPath): string {
   const knots = subpath.knots
-  if (!knots || knots.length < 2) return
+  if (!knots || knots.length < 2) return ""
   const first = knots[0]!.points
-  ctx.moveTo(snapCoord(first[2]!), snapCoord(first[3]!))
+  const parts: string[] = [`M${snapCoord(first[2]!)} ${snapCoord(first[3]!)}`]
   for (let i = 1; i < knots.length; i += 1) {
     const prev = knots[i - 1]!.points
     const curr = knots[i]!.points
-    ctx.bezierCurveTo(
-      snapCoord(prev[4]!),
-      snapCoord(prev[5]!),
-      snapCoord(curr[0]!),
-      snapCoord(curr[1]!),
-      snapCoord(curr[2]!),
-      snapCoord(curr[3]!),
+    parts.push(
+      `C${snapCoord(prev[4]!)} ${snapCoord(prev[5]!)} ${snapCoord(curr[0]!)} ${snapCoord(curr[1]!)} ${snapCoord(curr[2]!)} ${snapCoord(curr[3]!)}`,
     )
   }
   if (!subpath.open) {
     const last = knots[knots.length - 1]!.points
-    ctx.bezierCurveTo(
-      snapCoord(last[4]!),
-      snapCoord(last[5]!),
-      snapCoord(first[0]!),
-      snapCoord(first[1]!),
-      snapCoord(first[2]!),
-      snapCoord(first[3]!),
+    parts.push(
+      `C${snapCoord(last[4]!)} ${snapCoord(last[5]!)} ${snapCoord(first[0]!)} ${snapCoord(first[1]!)} ${snapCoord(first[2]!)} ${snapCoord(first[3]!)}Z`,
     )
-    ctx.closePath()
   }
+  return parts.join("")
+}
+
+function renderSvgPixels(svg: string): Uint8Array {
+  return new Resvg(svg, {
+    fitTo: { mode: "original" },
+    font: { loadSystemFonts: false },
+  }).render().pixels
 }
 
 /**
- * Rasterizes a Photoshop `LayerVectorMask` via `@napi-rs/canvas` (Skia) into a 0..255 alpha buffer
+ * Rasterizes a Photoshop `LayerVectorMask` via `@resvg/resvg-js` (tiny-skia) into a 0..255 alpha buffer
  * aligned to `[left, top, width, height]` in document coordinates.
  */
 export function rasterizeVectorMaskAlpha(
@@ -265,37 +263,72 @@ export function rasterizeVectorMaskAlpha(
   const h = Math.min(MAX_CANVAS_EDGE, Math.max(0, Math.round(height)))
   if (w <= 0 || h <= 0) return null
 
-  const canvas = createCanvas(w, h)
-  const ctx = canvas.getContext("2d")
-  ctx.save()
-  ctx.translate(-left, -top)
-
-  if (vectorMask.fillStartsWithAllPixels) {
-    ctx.fillStyle = "#ffffff"
-    ctx.fillRect(left, top, w, h)
-  }
-
+  const validPaths: Array<{ d: string; op: string; fillRule: "evenodd" | "nonzero" }> = []
   for (const subpath of vectorMask.paths) {
     if (!subpath.knots || subpath.knots.length < 2) continue
-    const op = subpath.operation ?? "combine"
-    if (op === "subtract") ctx.globalCompositeOperation = "destination-out"
-    else if (op === "intersect") ctx.globalCompositeOperation = "destination-in"
-    else if (op === "exclude") ctx.globalCompositeOperation = "xor"
-    else ctx.globalCompositeOperation = "source-over"
-
-    ctx.beginPath()
-    traceBezierPath(ctx, subpath)
-    ctx.fillStyle = "#ffffff"
-    ctx.fill(subpath.fillRule === "even-odd" ? "evenodd" : "nonzero")
+    const d = bezierPathToSvgD(subpath)
+    if (!d) continue
+    validPaths.push({
+      d,
+      op: subpath.operation ?? "combine",
+      fillRule: subpath.fillRule === "even-odd" ? "evenodd" : "nonzero",
+    })
   }
-  ctx.restore()
 
-  const img = ctx.getImageData(0, 0, w, h).data
   let alpha = new Uint8Array(w * h)
-  const invert = vectorMask.invert === true
-  for (let i = 0; i < alpha.length; i += 1) {
-    const a = img[i * 4 + 3]!
-    alpha[i] = invert ? 255 - a : a
+  if (vectorMask.fillStartsWithAllPixels) {
+    alpha.fill(255)
+  }
+
+  const allCombine = !vectorMask.fillStartsWithAllPixels && validPaths.every((p) => p.op === "combine")
+  if (allCombine && validPaths.length > 0) {
+    const pathEls = validPaths
+      .map((p) => `<path d="${p.d}" fill="#ffffff" fill-rule="${p.fillRule}"/>`)
+      .join("")
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${left} ${top} ${w} ${h}">${pathEls}</svg>`
+    const pixels = renderSvgPixels(svg)
+    const count = Math.min(alpha.length, Math.floor(pixels.length / 4))
+    for (let i = 0; i < count; i += 1) {
+      alpha[i] = pixels[i * 4 + 3]!
+    }
+  } else {
+    for (const p of validPaths) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${left} ${top} ${w} ${h}"><path d="${p.d}" fill="#ffffff" fill-rule="${p.fillRule}"/></svg>`
+      const pixels = renderSvgPixels(svg)
+      const count = Math.min(alpha.length, Math.floor(pixels.length / 4))
+      if (p.op === "subtract") {
+        for (let i = 0; i < count; i += 1) {
+          const srcA = pixels[i * 4 + 3]! / 255
+          if (srcA === 0) continue
+          alpha[i] = clampByte(alpha[i]! * (1 - srcA))
+        }
+      } else if (p.op === "intersect") {
+        for (let i = 0; i < count; i += 1) {
+          const srcA = pixels[i * 4 + 3]! / 255
+          alpha[i] = clampByte(alpha[i]! * srcA)
+        }
+      } else if (p.op === "exclude") {
+        for (let i = 0; i < count; i += 1) {
+          const srcA = pixels[i * 4 + 3]! / 255
+          if (srcA === 0) continue
+          const dstA = alpha[i]! / 255
+          alpha[i] = clampByte((srcA * (1 - dstA) + dstA * (1 - srcA)) * 255)
+        }
+      } else {
+        for (let i = 0; i < count; i += 1) {
+          const srcA = pixels[i * 4 + 3]! / 255
+          if (srcA === 0) continue
+          const dstA = alpha[i]! / 255
+          alpha[i] = clampByte((srcA + dstA * (1 - srcA)) * 255)
+        }
+      }
+    }
+  }
+
+  if (vectorMask.invert === true) {
+    for (let i = 0; i < alpha.length; i += 1) {
+      alpha[i] = 255 - alpha[i]!
+    }
   }
 
   const feather = Math.max(0, options.feather ?? 0)
@@ -400,26 +433,36 @@ export function rasterizeVectorShapeLayer(layer: Layer, docWidth: number, docHei
 
   if (layer.vectorStroke?.strokeEnabled && strokeWidth > 0 && layer.vectorStroke.content?.type === "color") {
     const sc = colorToRgba(layer.vectorStroke.content.color)
-    const canvas = createCanvas(width, height)
-    const ctx = canvas.getContext("2d")
-    ctx.save()
-    ctx.translate(-left, -top)
-    ctx.strokeStyle = `rgba(${sc.r},${sc.g},${sc.b},${clamp01(layer.vectorStroke.opacity ?? 1)})`
-    ctx.lineWidth = strokeWidth
-    ctx.lineJoin = layer.vectorStroke.lineJoinType ?? "miter"
-    ctx.lineCap = layer.vectorStroke.lineCapType ?? "butt"
-    for (const subpath of vm.paths) {
-      ctx.beginPath()
-      traceBezierPath(ctx, subpath)
-      ctx.stroke()
+    const strokeOpacity = clamp01(layer.vectorStroke.opacity ?? 1)
+    const lineJoin = layer.vectorStroke.lineJoinType ?? "miter"
+    const lineCap = layer.vectorStroke.lineCapType ?? "butt"
+    const pathEls = vm.paths
+      .map((subpath) => bezierPathToSvgD(subpath))
+      .filter((d) => d.length > 0)
+      .map((d) => `<path d="${d}" fill="none" stroke="#ffffff" stroke-width="${strokeWidth}" stroke-linejoin="${lineJoin}" stroke-linecap="${lineCap}"/>`)
+      .join("")
+    if (pathEls) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}">${pathEls}</svg>`
+      const coveragePixels = renderSvgPixels(svg)
+      const strokeData = new Uint8ClampedArray(width * height * 4)
+      const count = Math.min(width * height, Math.floor(coveragePixels.length / 4))
+      for (let i = 0; i < count; i += 1) {
+        const cov = coveragePixels[i * 4 + 3]!
+        if (cov === 0) continue
+        const a = Math.round((cov * strokeOpacity * sc.a) / 255)
+        if (a === 0) continue
+        const off = i * 4
+        strokeData[off] = sc.r
+        strokeData[off + 1] = sc.g
+        strokeData[off + 2] = sc.b
+        strokeData[off + 3] = a
+      }
+      compositeSurface(
+        surface,
+        { left, top, width, height, data: strokeData },
+        { blendMode: layer.vectorStroke.blendMode ?? "normal", opacity: 1 },
+      )
     }
-    ctx.restore()
-    const strokePixels = ctx.getImageData(0, 0, width, height).data
-    compositeSurface(
-      surface,
-      { left, top, width, height, data: new Uint8ClampedArray(strokePixels) },
-      { blendMode: layer.vectorStroke.blendMode ?? "normal", opacity: 1 },
-    )
   }
 
   return surface

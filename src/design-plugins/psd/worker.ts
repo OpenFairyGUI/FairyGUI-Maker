@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { createCanvas } from "@napi-rs/canvas"
+import { Resvg } from "@resvg/resvg-js"
 import { getCompositeImageData, initializeCanvas, readPsd, type Layer, type PixelData } from "ag-psd"
 import sharp from "sharp"
 
@@ -221,16 +221,17 @@ function replaceNodesInTree(node: ImportNode, replacements: Map<string, ImportIm
 
 runDesignPluginWorker({
   health() {
-    // Verify Skia (@napi-rs/canvas) native addon is functional inside this child process.
-    const probe = createCanvas(2, 2)
-    const ctx = probe.getContext("2d")
-    ctx.fillStyle = "#ffffff"
-    ctx.fillRect(0, 0, 2, 2)
+    // Verify @resvg/resvg-js (tiny-skia) native addon is functional inside this child process.
+    const probe = new Resvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#ffffff"/></svg>',
+      { font: { loadSystemFonts: false } },
+    ).render().asPng()
+    if (probe.byteLength === 0) throw new Error("resvg probe returned empty PNG")
     return {
       id: PLUGIN_ID,
       version: PLUGIN_VERSION,
       ready: true,
-      details: "ag-psd + @napi-rs/canvas (Skia) + sharp + Phase B offline PSD compositor",
+      details: "ag-psd + @resvg/resvg-js (tiny-skia) + sharp + Phase B offline PSD compositor",
     }
   },
 

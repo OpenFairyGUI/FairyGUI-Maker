@@ -1,4 +1,4 @@
-import { createCanvas } from "@napi-rs/canvas"
+import { Resvg } from "@resvg/resvg-js"
 
 import { runDesignPluginWorker } from "../worker-runtime"
 import { extractOfflineFigFile, inspectOfflineFigFile } from "./fig-offline"
@@ -9,15 +9,16 @@ const PLUGIN_VERSION = "1.1.0"
 
 runDesignPluginWorker({
   health() {
-    const probe = createCanvas(2, 2)
-    const ctx = probe.getContext("2d")
-    ctx.fillStyle = "#ffffff"
-    ctx.fillRect(0, 0, 2, 2)
+    const probe = new Resvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#ffffff"/></svg>',
+      { font: { loadSystemFonts: false } },
+    ).render().asPng()
+    if (probe.byteLength === 0) throw new Error("resvg probe returned empty PNG")
     return {
       id: PLUGIN_ID,
       version: PLUGIN_VERSION,
       ready: true,
-      details: "openfig-core + @napi-rs/canvas (Skia) + @resvg/resvg-js + Figma REST API (dual-mode)",
+      details: "openfig-core + @resvg/resvg-js (tiny-skia) + sharp + Figma REST API (dual-mode)",
     }
   },
 

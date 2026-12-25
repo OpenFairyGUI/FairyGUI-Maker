@@ -79,7 +79,7 @@ test("Mode A (offline .fig): two-stage inspect & selective extract with Skia ref
   try {
     const health = await host.health("maker.builtin.figma")
     assert.equal(health.ready, true)
-    assert.match(health.details ?? "", /@napi-rs\/canvas/)
+    assert.match(health.details ?? "", /@resvg\/resvg-js/)
     assert.match(health.details ?? "", /dual-mode/)
 
     for (const fixtureName of ["basic-shapes.fig", "clip-test.fig", "medium-complex.fig"]) {

@@ -200,7 +200,7 @@ test("Phase B PSD compositor renders pixel masks, Skia vector masks, clipping ch
   try {
     const health = await host.health("maker.builtin.psd")
     assert.equal(health.ready, true)
-    assert.match(health.details ?? "", /@napi-rs\/canvas/)
+    assert.match(health.details ?? "", /@resvg\/resvg-js/)
 
     await host.extract({
       handoffId: "ho_phaseb_mask",
