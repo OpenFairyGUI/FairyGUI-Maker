@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   build:
+    name: Build website static bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -28,6 +29,8 @@ jobs:
         working-directory: website
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.14.0
@@ -38,8 +41,89 @@ jobs:
           cache-dependency-path: website/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Verify required static output files
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -f dist/_headers
+          test -f dist/demos/jelly-match-demo.zip
       - uses: actions/upload-artifact@v4
         with:
           name: website-dist-${{ github.run_id }}
           path: website/dist/
           retention-days: 7
+          if-no-files-found: error
+
+  deploy:
+    name: Publish to Cloudflare Pages
+    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: cloudflare-pages
+      url: https://maker.fairygui.dev
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Download website build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: website-dist-${{ github.run_id }}
+          path: dist
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: Resolve Cloudflare Pages production branch
+        id: cf-project
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT_NAME: ${{ vars.CF_PAGES_PROJECT_NAME || 'fairygui-maker' }}
+          CF_PAGES_PRODUCTION_BRANCH: ${{ vars.CF_PAGES_PRODUCTION_BRANCH }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
+            exit 1
+          fi
+          if ! printf '%s' "${CF_PAGES_PROJECT_NAME}" | grep -Eq '^[a-z0-9-]+$'; then
+            echo "::error::Invalid Cloudflare Pages project name: ${CF_PAGES_PROJECT_NAME}"
+            exit 1
+          fi
+          echo "project_name=${CF_PAGES_PROJECT_NAME}" >> "$GITHUB_OUTPUT"
+          if [ -n "${CF_PAGES_PRODUCTION_BRANCH}" ]; then
+            branch="${CF_PAGES_PRODUCTION_BRANCH}"
+          else
+            response=$(curl -sS \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${CF_PAGES_PROJECT_NAME}")
+            if ! printf '%s' "$response" | jq -e '.success == true' >/dev/null; then
+              echo "::error::Cloudflare Pages API lookup failed for project '${CF_PAGES_PROJECT_NAME}': $(printf '%s' "$response" | jq -c '.errors // .')"
+              exit 1
+            fi
+            branch=$(printf '%s' "$response" | jq -er '.result.production_branch | select(type == "string" and length > 0)')
+          fi
+          if ! printf '%s' "${branch}" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::error::Invalid Cloudflare Pages production branch: ${branch}"
+            exit 1
+          fi
+          echo "Resolved Cloudflare Pages target: project=${CF_PAGES_PROJECT_NAME}, production_branch=${branch}"
+          echo "production_branch=${branch}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: npm
+          command: >-
+            pages deploy dist
+            --project-name=${{ steps.cf-project.outputs.project_name }}
+            --branch=${{ steps.cf-project.outputs.production_branch }}
+            --commit-hash=${{ github.sha }}
+            --commit-dirty=true

@@ -29,17 +29,21 @@ pnpm preview  # 本地预览生产静态构建
 
 - `website/src/assets/showcase/player_*.png`：由 `examples/jelly-match-demo/` 经原生 LayaAir `3.4.4` Player 采集的 9 张高清实拍图（大厅中/英 + `en` Branch、七日签到、任务成就、商店礼包、排行榜、系统设置叠加大厅底图，以及局内战斗 HUD 对局态/胜利态叠加海岛暗海背景），在首页与 `/showcase/` 专题页展示。
 - `website/public/demos/jelly-match-demo.zip`：标准 POSIX 路径离线示例包，已配合 `website/public/_headers` 为 `/demos/*` 开放 `Access-Control-Allow-Origin: *`，支持 `https://editor.fairygui.dev/?asset=...&format=zip&name=JellyMatchDemo&projectKey=fairygui-maker-jelly-match-demo-v02&pkg=...&com=...` 远程深链一键导入及官网宽屏 `<dialog>` 懒加载在线交互预览。
-  - 若在 `FairyGUI-Editor-Online` 部署环境变量中补充 `VITE_TRUSTED_ASSET_ORIGINS=https://maker.fairygui.dev`，还可跳过首次跨源导入确认弹窗。
+  - `FairyGUI-Editor-Online` 生产部署流水线已默认注入 `VITE_TRUSTED_ASSET_ORIGINS=https://maker.fairygui.dev`，可跳过首次跨源导入确认弹窗。
 
-## Cloudflare Pages 部署（`maker.fairygui.dev`）
+## Cloudflare Pages 自动部署（`maker.fairygui.dev`）
 
-推荐与 `editor.fairygui.dev` 一致，托管于 Cloudflare Pages：
+官网由 `.github/workflows/website.yml` 通过 Cloudflare Pages Direct Upload 自动构建并发布至 **`fairygui-maker`** 项目（无需手动上传静态目录）：
 
-- **Root directory**：`website`
-- **Build command**：`pnpm install --frozen-lockfile && pnpm build`
-- **Build output directory**：`dist`
-- **Node version**：`24`
-- **Custom domain**：`maker.fairygui.dev`（在 `fairygui.dev` DNS 添加对应 CNAME）
+- **触发时机**：改动 `website/**` 或 `.github/workflows/website.yml` 时，PR 仅运行只读构建与产物校验（不接触部署密钥）；合并到 `main` 或手动触发 `workflow_dispatch` 后自动执行 `deploy` job。
+- **必需 Secrets**（推荐在 `OpenFairyGUI` GitHub Organization 级配置并共享给 `FairyGUI-Maker` 与 `FairyGUI-Editor-Online`）：
+  - `CLOUDFLARE_API_TOKEN`：最小权限自定义 Token（`Account → Cloudflare Pages → Edit`）
+  - `CLOUDFLARE_ACCOUNT_ID`：Cloudflare Account ID
+- **可选 Variables**：
+  - `CF_PAGES_PROJECT_NAME`：默认 `fairygui-maker`
+  - `CF_PAGES_PRODUCTION_BRANCH`：留空时自动查询 Cloudflare Pages API 获取项目当前 `production_branch`，确保 Direct Upload 始终命中生产环境而非 Preview
+- **构建产物**：`website/dist/`（包含 `public/_headers` 与 `public/demos/jelly-match-demo.zip`）
+- **Custom domain**：`maker.fairygui.dev`（在 `fairygui.dev` DNS 绑定至该 Cloudflare Pages 项目）
 
 上线后建议同步：
 1. 在 `OpenFairyGUI` 主站（`fairygui.dev`）首页「推荐项目」补充 **FairyGUI Maker** 卡片指向 `https://maker.fairygui.dev/`；
