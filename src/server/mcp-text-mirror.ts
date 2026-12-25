@@ -177,7 +177,99 @@ export function wrapServerForClientMetadataArgs(server: McpServer): boolean {
 }
 
 const APPLY_TRANSACTION_TOOL = "openfairygui_backend_apply_transaction"
+const PREFLIGHT_TRANSACTION_TOOL = "openfairygui_backend_preflight_transaction"
 const WRAPPED_CRAFT_LINT = Symbol("fairyguiMakerPostTransactionCraftLint")
+const WRAPPED_PREFLIGHT_NORMALIZE = Symbol("fairyguiMakerPreflightComponentNameNormalize")
+
+export type NormalizedComponentNameEntry = {
+  opKind: "addComponent" | "renameResource"
+  from: string
+  to: string
+}
+
+/**
+ * Strips redundant trailing `.xml` extension(s) from a FairyGUI component logical name.
+ * FairyGUI `ProjectWriter` unconditionally appends `.xml` when writing component files
+ * and `package.xml`, so a logical component name like `"BtnPrimary.xml"` would otherwise
+ * be written to disk as `"BtnPrimary.xml.xml"`.
+ */
+export function normalizeComponentNameExtension(name: string): string {
+  if (!/\.xml$/i.test(name)) return name
+  const stripped = name.replace(/(?:\.xml)+$/i, "")
+  return stripped.trim() ? stripped : name
+}
+
+/**
+ * Immutably strips accidental trailing `.xml` suffixes from component logical names in
+ * `addComponent` and component-targeted `renameResource` operations without affecting
+ * binary/misc asset resources that genuinely carry file extensions.
+ */
+export function normalizeTransactionComponentNames(
+  args: unknown,
+  runtime: OpenFairyGuiBackendRuntime,
+): { args: unknown; normalized: NormalizedComponentNameEntry[] } {
+  if (!isPlainRecord(args) || !Array.isArray(args.operations)) {
+    return { args, normalized: [] }
+  }
+  const sessionId = typeof args.sessionId === "string" ? args.sessionId : ""
+  let sessionProject: ReturnType<OpenFairyGuiBackendRuntime["readSessionState"]> | null = null
+  const isTargetComponent = (packageId: string, resourceId: string): boolean => {
+    if (!sessionId || !packageId || !resourceId) return false
+    if (!sessionProject) {
+      sessionProject = runtime.readSessionState({ sessionId })
+    }
+    if (!sessionProject.ok) return false
+    const pkg = sessionProject.data.project.packages.find((p) => p.id === packageId)
+    return Boolean(pkg?.resources.some((r) => r.kind === "component" && r.id === resourceId))
+  }
+
+  const normalized: NormalizedComponentNameEntry[] = []
+  let changed = false
+  const nextOps = args.operations.map((op) => {
+    if (!isPlainRecord(op) || typeof op.kind !== "string") return op
+    if (op.kind === "addComponent" && isPlainRecord(op.component) && typeof op.component.name === "string") {
+      const cleaned = normalizeComponentNameExtension(op.component.name)
+      if (cleaned !== op.component.name) {
+        changed = true
+        normalized.push({ opKind: "addComponent", from: op.component.name, to: cleaned })
+        return {
+          ...op,
+          component: {
+            ...op.component,
+            name: cleaned,
+          },
+        }
+      }
+      return op
+    }
+    if (
+      op.kind === "renameResource"
+      && typeof op.newName === "string"
+      && isPlainRecord(op.selector)
+      && typeof op.selector.packageId === "string"
+      && typeof op.selector.resourceId === "string"
+      && /\.xml$/i.test(op.newName)
+      && isTargetComponent(op.selector.packageId, op.selector.resourceId)
+    ) {
+      const cleaned = normalizeComponentNameExtension(op.newName)
+      if (cleaned !== op.newName) {
+        changed = true
+        normalized.push({ opKind: "renameResource", from: op.newName, to: cleaned })
+        return {
+          ...op,
+          newName: cleaned,
+        }
+      }
+    }
+    return op
+  })
+
+  if (!changed) return { args, normalized: [] }
+  return {
+    args: { ...args, operations: nextOps },
+    normalized,
+  }
+}
 
 const COMPONENT_MUTATING_OP_KINDS = new Set([
   "addComponent",
@@ -330,23 +422,66 @@ export function attachPostTransactionCraftLintNotice<T>(
   } as T
 }
 
+function attachComponentNameNormalizationNotice<T>(
+  rawResult: T,
+  normalized: readonly NormalizedComponentNameEntry[],
+): T {
+  if (normalized.length === 0 || !isPlainRecord(rawResult)) return rawResult
+  const result = rawResult as McpToolCallResultLike
+  if (result.isError) return rawResult
+  const structured = isPlainRecord(result.structuredContent) ? result.structuredContent : null
+  const backendResult = structured && isPlainRecord(structured.backendResult) ? structured.backendResult : null
+  if (!backendResult || backendResult.ok !== true) return rawResult
+
+  const preview = normalized.slice(0, 6).map((item) => `${item.from} → ${item.to}`).join("、")
+  const suffix = normalized.length > 6 ? ` 等 ${normalized.length} 处` : ""
+  const text = `[componentNameNormalized] 已自动剥离组件逻辑名末尾多余的 .xml 后缀（防止落盘生成 .xml.xml）：${preview}${suffix}。后续调用 addComponent / renameResource 时，组件逻辑名请勿携带 .xml 后缀。`
+  const existingContent = Array.isArray(result.content) ? result.content : []
+  return {
+    ...result,
+    content: [...existingContent, { type: "text", text }],
+  } as T
+}
+
 /**
- * Wraps `openfairygui_backend_apply_transaction` on the MCP server so successful component edits
- * automatically append a lightweight incremental `craftLintNotice` text block (`content[1]`)
- * when error/warning issues exist, keeping `content[0]` and `structuredContent` 100% untouched.
+ * Wraps `openfairygui_backend_apply_transaction` (and `preflight_transaction`) on the MCP server:
+ * 1. Automatically strips accidental trailing `.xml` extensions from component logical names
+ *    (`addComponent` and component-targeted `renameResource`) before execution to prevent `.xml.xml` files.
+ * 2. Appends lightweight incremental `craftLintNotice` / `componentNameNormalized` text blocks
+ *    (`content[1+]`) on success, keeping `content[0]` and `structuredContent` 100% untouched.
  */
 export function wrapApplyTransactionWithCraftLint(server: McpServer, runtime: OpenFairyGuiBackendRuntime): boolean {
   const registry = (server as unknown as { _registeredTools?: Record<string, InternalRegisteredTool> })._registeredTools
   if (!registry || typeof registry !== "object") return false
+  let wrappedAny = false
+
+  const preflightTool = registry[PREFLIGHT_TRANSACTION_TOOL]
+  if (preflightTool && typeof preflightTool.handler === "function") {
+    const originalPreflight = preflightTool.handler as ((...handlerArgs: unknown[]) => Promise<unknown>) & {
+      [WRAPPED_PREFLIGHT_NORMALIZE]?: boolean
+    }
+    if (!originalPreflight[WRAPPED_PREFLIGHT_NORMALIZE]) {
+      const wrappedPreflight = async (...handlerArgs: unknown[]) => {
+        const { args: normalizedArgs } = normalizeTransactionComponentNames(handlerArgs[0], runtime)
+        return await originalPreflight(normalizedArgs, ...handlerArgs.slice(1))
+      }
+      ;(wrappedPreflight as unknown as { [WRAPPED_PREFLIGHT_NORMALIZE]?: boolean })[WRAPPED_PREFLIGHT_NORMALIZE] = true
+      preflightTool.handler = wrappedPreflight
+      wrappedAny = true
+    }
+  }
+
   const tool = registry[APPLY_TRANSACTION_TOOL]
-  if (!tool || typeof tool.handler !== "function") return false
+  if (!tool || typeof tool.handler !== "function") return wrappedAny
   const original = tool.handler as ((...handlerArgs: unknown[]) => Promise<unknown>) & { [WRAPPED_CRAFT_LINT]?: boolean }
-  if (original[WRAPPED_CRAFT_LINT]) return false
+  if (original[WRAPPED_CRAFT_LINT]) return wrappedAny
 
   const wrapped = async (...handlerArgs: unknown[]) => {
-    const rawResult = await original(...handlerArgs)
+    const { args: normalizedArgs, normalized } = normalizeTransactionComponentNames(handlerArgs[0], runtime)
+    const rawResult = await original(normalizedArgs, ...handlerArgs.slice(1))
     try {
-      return attachPostTransactionCraftLintNotice(rawResult, handlerArgs[0], runtime)
+      const withCraft = attachPostTransactionCraftLintNotice(rawResult, normalizedArgs, runtime)
+      return attachComponentNameNormalizationNotice(withCraft, normalized)
     } catch {
       return rawResult
     }

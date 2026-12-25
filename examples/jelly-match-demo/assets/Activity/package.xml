@@ -3,14 +3,14 @@
   <resources>
     <image id="17xc1cmx" name="signin_palm_emblem.png" path="/handoff/" exported="true" width="125" height="125"/>
     <image id="6tqenwry" name="signin_day7_banner.png" path="/handoff/" exported="true" scale="9grid" scale9grid="36,16,238,24" width="306" height="58"/>
-    <component id="actc0001" name="SignDayCard.xml.xml" path="/" exported="true"/>
-    <component id="actc0011" name="SignDayCardClaimed.xml.xml" path="/" exported="true"/>
-    <component id="actc0012" name="SignDayCardActive.xml.xml" path="/" exported="true"/>
-    <component id="actc0002" name="DailySignInPopup.xml.xml" path="/" exported="true"/>
-    <component id="actc0003" name="TaskItem.xml.xml" path="/" exported="true"/>
-    <component id="actc0013" name="TaskItemReady.xml.xml" path="/" exported="true"/>
-    <component id="actc0014" name="TaskItemDone.xml.xml" path="/" exported="true"/>
-    <component id="actc0004" name="TaskPopup.xml.xml" path="/" exported="true"/>
+    <component id="actc0001" name="SignDayCard.xml" path="/" exported="true"/>
+    <component id="actc0011" name="SignDayCardClaimed.xml" path="/" exported="true"/>
+    <component id="actc0012" name="SignDayCardActive.xml" path="/" exported="true"/>
+    <component id="actc0002" name="DailySignInPopup.xml" path="/" exported="true"/>
+    <component id="actc0003" name="TaskItem.xml" path="/" exported="true"/>
+    <component id="actc0013" name="TaskItemReady.xml" path="/" exported="true"/>
+    <component id="actc0014" name="TaskItemDone.xml" path="/" exported="true"/>
+    <component id="actc0004" name="TaskPopup.xml" path="/" exported="true"/>
   </resources>
   <publish name="Activity" packageCount="2" maxAtlasIndex="0">
   </publish>

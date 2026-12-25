@@ -8,7 +8,7 @@
 
 - README、包简介与 GitHub Release 说明须保持一致，明确开发初期状态、仅供实验评估及暂不能用于实际项目开发；不得将测试通过或成功发布表述为生产可用。
 - `package.json` 中包名为 `@openfairygui/fairygui-maker`、许可证为 MIT，repository/homepage/issues 指向 `OpenFairyGUI/FairyGUI-Maker`；发布 tag 必须为 `v<package-version>`。CLI 名称仍为 `fairygui-maker`。
-- `vendor-runtime.lock.json` 是三个浏览器 runtime 文件来源、上游信息、字节数和 SHA-256 的单一清单（当前为 `layaair-3.4.4/fairygui` 混合预编译基线：LayaAir `3.4.4` 压缩官方分发件 + `FairyGUI-Editor-Online` 冻结的 `fairygui.js`）。第三方声明与 tarball 内 `dist/web/viewer-runtime/` 必须与它一致。
+- `vendor-runtime.lock.json` 是所有浏览器 runtime 文件（当前共 9 个：`laya.core.js`、`laya.webgl_2D.js`、`laya.spine.js`、`spine-core-3.7.js` ~ `spine-core-4.2.js` 与 `fairygui.js`）来源、上游信息、字节数和 SHA-256 的单一清单（当前为 `layaair-3.4.4/fairygui` 混合预编译基线：LayaAir `3.4.4` 压缩官方分发件 + `FairyGUI-Editor-Online` 冻结的 `fairygui.js`）。第三方声明与 tarball 内 `dist/web/viewer-runtime/` 必须与它一致。
 - 预编译资产保持字节原样，不做文本改写或换行转换；`.gitattributes` 禁止这些文件的 Git 文本转换。
 - 该来源链校验分发的预编译字节，不证明 LayaAir/FairyGUI 原始源码构建可复现。若以后需要从源码重建引擎，必须另行固定引擎源码 commit、工具链与构建命令，不能从版本标签推断。
 

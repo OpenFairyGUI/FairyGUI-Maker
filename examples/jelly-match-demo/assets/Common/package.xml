@@ -75,33 +75,33 @@
     <image id="m5p0ktye" name="ic_booster_shuffle.png" path="/ai_generated/" exported="true" width="256" height="256"/>
     <image id="8smjbktl" name="ic_booster_bomb.png" path="/ai_generated/" exported="true" width="256" height="256"/>
     <image id="wutus83y" name="ic_booster_steps.png" path="/ai_generated/" exported="true" width="256" height="256"/>
-    <component id="cmnb0001" name="BtnPrimary.xml.xml" path="/" exported="true"/>
-    <component id="cmnb0002" name="BtnSecondary.xml.xml" path="/" exported="true"/>
-    <component id="cmnb0003" name="BtnAmber.xml.xml" path="/" exported="true"/>
-    <component id="cmnb0004" name="BtnTab.xml.xml" path="/" exported="true"/>
-    <component id="cmnb0005" name="BtnClose.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0001" name="DialogFrame.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0002" name="ItemSlot.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0003" name="ProgressBarJelly.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0004" name="ToggleSwitch.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0005" name="SliderThumb.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0006" name="SliderVolume.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0007" name="ComboItem.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0008" name="ComboPopup.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0009" name="ComboBoxJelly.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0010" name="MascotPreview.xml.xml" path="/" exported="true"/>
-    <component id="cmnc0011" name="CardPanel.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0001" name="PanelCream.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0002" name="PanelHighlight.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0003" name="PanelLocked.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0004" name="PanelRow.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0005" name="PanelRowGold.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0006" name="PanelRowSilver.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0007" name="PanelRowBronze.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0008" name="PanelRibbon.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0009" name="PanelHudTop.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0010" name="PanelHudDock.xml.xml" path="/" exported="true"/>
-    <component id="cmnp0011" name="PanelInput.xml.xml" path="/" exported="true"/>
+    <component id="cmnb0001" name="BtnPrimary.xml" path="/" exported="true"/>
+    <component id="cmnb0002" name="BtnSecondary.xml" path="/" exported="true"/>
+    <component id="cmnb0003" name="BtnAmber.xml" path="/" exported="true"/>
+    <component id="cmnb0004" name="BtnTab.xml" path="/" exported="true"/>
+    <component id="cmnb0005" name="BtnClose.xml" path="/" exported="true"/>
+    <component id="cmnc0001" name="DialogFrame.xml" path="/" exported="true"/>
+    <component id="cmnc0002" name="ItemSlot.xml" path="/" exported="true"/>
+    <component id="cmnc0003" name="ProgressBarJelly.xml" path="/" exported="true"/>
+    <component id="cmnc0004" name="ToggleSwitch.xml" path="/" exported="true"/>
+    <component id="cmnc0005" name="SliderThumb.xml" path="/" exported="true"/>
+    <component id="cmnc0006" name="SliderVolume.xml" path="/" exported="true"/>
+    <component id="cmnc0007" name="ComboItem.xml" path="/" exported="true"/>
+    <component id="cmnc0008" name="ComboPopup.xml" path="/" exported="true"/>
+    <component id="cmnc0009" name="ComboBoxJelly.xml" path="/" exported="true"/>
+    <component id="cmnc0010" name="MascotPreview.xml" path="/" exported="true"/>
+    <component id="cmnc0011" name="CardPanel.xml" path="/" exported="true"/>
+    <component id="cmnp0001" name="PanelCream.xml" path="/" exported="true"/>
+    <component id="cmnp0002" name="PanelHighlight.xml" path="/" exported="true"/>
+    <component id="cmnp0003" name="PanelLocked.xml" path="/" exported="true"/>
+    <component id="cmnp0004" name="PanelRow.xml" path="/" exported="true"/>
+    <component id="cmnp0005" name="PanelRowGold.xml" path="/" exported="true"/>
+    <component id="cmnp0006" name="PanelRowSilver.xml" path="/" exported="true"/>
+    <component id="cmnp0007" name="PanelRowBronze.xml" path="/" exported="true"/>
+    <component id="cmnp0008" name="PanelRibbon.xml" path="/" exported="true"/>
+    <component id="cmnp0009" name="PanelHudTop.xml" path="/" exported="true"/>
+    <component id="cmnp0010" name="PanelHudDock.xml" path="/" exported="true"/>
+    <component id="cmnp0011" name="PanelInput.xml" path="/" exported="true"/>
   </resources>
   <publish name="Common">
   </publish>

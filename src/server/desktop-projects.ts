@@ -578,7 +578,11 @@ export class DesktopProjectService {
     const input = createDesktopProjectInputSchema.parse(rawInput)
     const projectName = validateSafeProjectSegment(input.name, "工程名称")
     const mainPackageName = validateSafeProjectSegment(input.initialPackageName, "初始主包名")
-    const mainComponentName = validateSafeProjectSegment(input.initialComponentName, "初始组件名")
+    const strippedInitialComponent = input.initialComponentName.trim().replace(/(?:\.xml)+$/i, "")
+    const mainComponentName = validateSafeProjectSegment(
+      strippedInitialComponent || input.initialComponentName,
+      "初始组件名",
+    )
 
     const parentResolved = path.resolve(input.parentDir)
     let parentInfo

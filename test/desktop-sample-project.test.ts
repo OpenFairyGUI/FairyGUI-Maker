@@ -44,6 +44,15 @@ test("Desktop sample project: lists, initializes writable copy, preserves edits,
   assert.equal(firstSummary.packages.length, 7)
   const totalComponents = firstSummary.packages.reduce((acc, pkg) => acc + pkg.componentCount, 0)
   assert.equal(totalComponents, 56)
+  const craftReport = host.desktop.lintComponentCraft({ sessionId: firstSummary.session.sessionId, maxIssues: 500 })
+  assert.equal(craftReport.ok, true)
+  if (craftReport.ok) {
+    assert.deepEqual(
+      craftReport.issues.filter((issue) => issue.ruleId === "component-name-trailing-xml"),
+      [],
+      "Official sample project must not have any component with a redundant trailing .xml suffix",
+    )
+  }
 
   const installedDir = firstSummary.session.canonicalProjectPath
   assert.equal(
@@ -71,6 +80,8 @@ test("Desktop sample project: lists, initializes writable copy, preserves edits,
   const snapshot = await createHostProjectSnapshot(installedDir)
   assert.ok(snapshot.readFile("assets/Common/spine/jelly_mascot.atlas"))
   assert.ok(snapshot.readFile("assets/Common/spine/jelly_mascot.png"))
+  assert.ok(snapshot.readFile("assets/Common/BtnPrimary.xml"))
+  assert.equal(snapshot.readFile("assets/Common/BtnPrimary.xml.xml"), null)
 
   // 4. Re-opening without reset preserves user modifications in the working copy.
   const sentinelPath = path.join(installedDir, "user-note.txt")
@@ -131,5 +142,11 @@ test("Website online demo archive jelly-match-demo.zip is valid PKZIP with POSIX
   assert.ok(names.includes("JellyMatchDemo/i18n/en-US.xml"))
   assert.ok(names.includes("JellyMatchDemo/i18n/ja-JP.xml"))
   assert.ok(names.includes("JellyMatchDemo/assets/Common/spine/jelly_mascot.atlas"))
+  assert.ok(names.includes("JellyMatchDemo/assets/Common/BtnPrimary.xml"))
   assert.ok(names.includes("JellyMatchDemo/assets/Main/ai_generated/jelly_logo_en.png"))
+  assert.deepEqual(
+    names.filter((entry) => /\.xml\.xml$/i.test(entry)),
+    [],
+    "Demo archive must never contain double .xml.xml component files",
+  )
 })

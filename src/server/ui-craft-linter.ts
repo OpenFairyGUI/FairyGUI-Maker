@@ -322,6 +322,20 @@ export function lintUamProjectCraft(project: UamProject, options: CraftLintOptio
       if (res.kind !== "component") continue
       if (options.componentId && res.id !== options.componentId) continue
       checkedComponents += 1
+      if (/\.xml$/i.test(res.name)) {
+        const cleanedName = res.name.replace(/(?:\.xml)+$/i, "") || res.name
+        pushIssue({
+          ruleId: "component-name-trailing-xml",
+          severity: "error",
+          category: "layout",
+          packageId: pkg.id,
+          packageName: pkg.name,
+          componentId: res.id,
+          componentName: res.name,
+          message: `组件逻辑名「${res.name}」包含多余的 .xml 后缀，保存时会落盘为「${res.name}.xml」并污染导出的组件名称。`,
+          suggestion: `使用 renameResource 将该组件重命名为「${cleanedName}」（FairyGUI 组件逻辑名不应携带 .xml 后缀，保存时会自动补齐 .xml）。`,
+        })
+      }
       const comp = res.component
       const compW = Math.max(1, comp.size.width)
       const compH = Math.max(1, comp.size.height)

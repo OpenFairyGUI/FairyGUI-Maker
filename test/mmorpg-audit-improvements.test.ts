@@ -801,6 +801,37 @@ test("MCP 3-layer UI craft guardrails: instructions + guide tool, post-transacti
     assert.equal(fixedContent.length, 1, "fixing slider grip relation should clear craftLintNotice")
     rev = (fixedSliderTx.structuredContent as { backendResult: { data: { revision: number } } }).backendResult.data.revision
 
+    // Layer 2d: renaming a component with accidental trailing .xml auto-strips .xml to prevent .xml.xml on disk
+    const renameXmlTx = await client.callTool({
+      name: "openfairygui_backend_apply_transaction",
+      arguments: {
+        sessionId: opened.sessionId,
+        expectedRevision: rev,
+        operations: [{
+          kind: "renameResource",
+          selector: { packageId: "COMM0001", resourceId: "MAIN0001" },
+          newName: "MainPanel.xml.xml",
+        }],
+      },
+    })
+    assert.equal(Boolean(renameXmlTx.isError), false, JSON.stringify(renameXmlTx))
+    const renameXmlContent = renameXmlTx.content as Array<{ type: string; text?: string }>
+    assert.deepEqual(Object.keys(renameXmlTx.structuredContent as Record<string, unknown>), ["backendResult"])
+    assert.deepEqual(JSON.parse(renameXmlContent[0]!.text!), (renameXmlTx.structuredContent as { backendResult: unknown }).backendResult)
+    assert.ok(
+      renameXmlContent.some((c) => c.type === "text" && /\[componentNameNormalized\]/.test(c.text ?? "")),
+      `Expected [componentNameNormalized] notice in content[], got: ${JSON.stringify(renameXmlContent)}`,
+    )
+    rev = (renameXmlTx.structuredContent as { backendResult: { data: { revision: number } } }).backendResult.data.revision
+
+    const outlineAfterRename = await client.callTool({
+      name: "openfairygui_backend_get_project_outline",
+      arguments: { sessionId: opened.sessionId },
+    })
+    const outlinePkgs = (outlineAfterRename.structuredContent as { backendResult: { data: { packages: Array<{ id: string; resources: Array<{ id: string; name: string }> }> } } }).backendResult.data.packages
+    const renamedMain = outlinePkgs.find((p) => p.id === "COMM0001")?.resources.find((r) => r.id === "MAIN0001")
+    assert.equal(renamedMain?.name, "MainPanel", "MCP apply_transaction must strip trailing .xml from component names")
+
     // Layer 3a: import_image_assets returns non-blocking warnings for square sprite-sheet icons & large Common images
     const importedRes = await client.callTool({
       name: "import_image_assets",
@@ -824,4 +855,44 @@ test("MCP 3-layer UI craft guardrails: instructions + guide tool, post-transacti
     await client.close().catch(() => undefined)
     await host.close()
   }
+})
+
+test("lintUamProjectCraft flags component-name-trailing-xml as an error", () => {
+  const project: UamProject = {
+    schemaVersion: "1.0",
+    projectId: "XML00001",
+    projectType: ProjectType.LayaBox,
+    version: "3.0",
+    fairyFile: "XmlTrap.fairy",
+    branches: [],
+    settings: {},
+    packages: [{
+      id: "COMM0001",
+      name: "Common",
+      resources: [{
+        kind: "component",
+        id: "CMP00001",
+        name: "BtnPrimary.xml",
+        path: "/",
+        exported: true,
+        favorite: false,
+        branch: "",
+        branchItemIds: [],
+        component: {
+          size: { width: 200, height: 64 },
+          customData: "",
+          properties: { extensionType: "", pivot: { x: 0, y: 0 }, pivotAsAnchor: false, opaque: true },
+          displayList: [],
+          controllers: [],
+          transitions: [],
+        },
+      }],
+    }],
+  } as unknown as UamProject
+
+  const report = lintUamProjectCraft(project)
+  const hit = report.issues.find((i) => i.ruleId === "component-name-trailing-xml")
+  assert.ok(hit, "Expected component-name-trailing-xml issue")
+  assert.equal(hit.severity, "error")
+  assert.match(hit.suggestion, /BtnPrimary/)
 })

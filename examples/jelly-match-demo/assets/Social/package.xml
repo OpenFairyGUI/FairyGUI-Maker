@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <packageDescription id="socl0001">
   <resources>
-    <component id="socc0001" name="RankItem.xml.xml" path="/" exported="true"/>
-    <component id="socc0011" name="RankItemGold.xml.xml" path="/" exported="true"/>
-    <component id="socc0012" name="RankItemSilver.xml.xml" path="/" exported="true"/>
-    <component id="socc0013" name="RankItemBronze.xml.xml" path="/" exported="true"/>
-    <component id="socc0002" name="RankPopup.xml.xml" path="/" exported="true"/>
+    <component id="socc0001" name="RankItem.xml" path="/" exported="true"/>
+    <component id="socc0011" name="RankItemGold.xml" path="/" exported="true"/>
+    <component id="socc0012" name="RankItemSilver.xml" path="/" exported="true"/>
+    <component id="socc0013" name="RankItemBronze.xml" path="/" exported="true"/>
+    <component id="socc0002" name="RankPopup.xml" path="/" exported="true"/>
   </resources>
   <publish name="Social" packageCount="2" maxAtlasIndex="0">
   </publish>

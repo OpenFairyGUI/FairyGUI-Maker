@@ -1,7 +1,7 @@
 # FairyGUI Maker 外部媒体资源与运行时升级方案
 
-> 状态：Phase 1（LayaAir 3.4.4 运行时升级）已完成；Phase 2–4（音效 / 位图字体 / 序列帧 / Spine）规划待实施
-> 范围：LayaAir 3.4.4 运行时升级 + 音效（Sound）+ 位图字体（BitmapFont / `.fnt`）+ 序列帧（MovieClip / `.jta`）+ Spine 资源包（`SpineResource` + `GLoader3D`）+ Agent / Skill / 桌面端导入衔接
+> 状态：Phase 1–4 及 LayaAir 3.4.4 Spine 运行时（3.7–4.2 多版本实时骨骼渲染）均已落地
+> 范围：LayaAir 3.4.4 运行时升级（含 `laya.spine.js` + `spine-core-3.7..4.2.js`）+ 音效（Sound）+ 位图字体（BitmapFont / `.fnt`）+ 序列帧（MovieClip / `.jta`）+ Spine 资源包（`SpineResource` + `GLoader3D` 实渲染）+ Agent / Skill / 桌面端导入衔接
 
 ---
 
@@ -20,7 +20,7 @@ FairyGUI Maker 当前已经打通了图片切图导入（`slice-import`）、矢
 | :--- | :--- | :--- |
 | **核心内置确定性工具（`src/server/` + MCP）** | 二进制编解码、多文件依赖校验、图集排版、元数据提取、Backend 内存会话入包事务（严格遵守 Revision 与 Save Grant） | `Sound`、`BitmapFont`、`MovieClip`、`Spine` 数据包导入与打包 |
 | **Agent + Skill** | 设计意图决策、素材风格规划、从零生成字符图/帧图/基础音效、组件装配（`GButton.sound` / `GTextField.font` / `GMovieClip` / `GLoader3D` / `Transition`） | 全部四类资源的编排与使用规范 |
-| **可选扩展插件（预留，不在 v1 主体打包）** | 存在强版本碎片化（Spine 3.7–4.2 二进制不兼容）与商业授权约束（Esoteric Spine License）的画布实时骨骼渲染运行时 | 后续按需挂接 `GLoader3D` 实时播放插件 |
+| **实时 Spine 骨骼渲染运行时（`public/viewer-runtime/` + `src/runtime/spine-runtime.ts`）** | 基于 LayaAir 3.4.4 官方 `laya.spine.js`（MIT）与 `spine-core-3.7..4.2.js`（保留完整 Esoteric Spine Runtimes License 声明）实现多版本隔离按需加载与 Viewer/Player 双向实时骨骼渲染 | `GLoader3D` 实时播放、换肤、`gearAni` 与缺图降级占位 |
 
 ---
 
@@ -107,12 +107,11 @@ FairyGUI Maker 当前已经打通了图片切图导入（`slice-import`）、矢
   - `@openfairygui/functions` 发布器会自动沿 `requireIds` 带出全部 `.atlas` 与 `.png`，确保导出的 `.fui` 在 Laya / Unity / Cocos / Unreal 中直接可用；
   - 返回 `resourceId`、`uiUrl`、`width`、`height`、`anchor`、`spineVersion`、`animations`、`skins`、`requiredResources`。
 
-### 4.2 Viewer `GLoader3D` 结构化占位预览
-- 在 `src/runtime/viewer-runtime.ts` 中补齐 `node.kind === "loader3D"` 支持（消除原有的空白节点与 `node_runtime_partial` 静默降级）：
-  - 解析 `node.url` 指向的 `spine` / `dragonBones` 资源，应用真实 `dimensions`、`align` / `vAlign` / `fill` / `autoSize` 布局；
-  - 绘制半透明深色骨架占位容器：虚线边框 + 锚点十字线 + `SPINE` / `DB` 徽标 + 资源名称 + `anim: <animationName>` / `skin: <skinName>` / `loop` 状态标签；
-  - 当引用资源缺失或指定 `animationName` / `skinName` 不在解析列表中时，发出明确 `ViewerDiagnostic` 警告并在占位框上高亮提示；
-  - 支持 Pick 拾取、选中高亮、截图回归与 Inspector 检查。
+### 4.2 Viewer / Player `GLoader3D` 实时 Spine 骨骼渲染与降级占位
+- 静态打包 LayaAir 3.4.4 的 `laya.spine.js` 与 `spine-core-3.7.js` ~ `spine-core-4.2.js`（默认随入口预加载 `4.2`，其余版本按需以匿名隔离 `<script>` 动态载入），在 `src/runtime/spine-runtime.ts` 中提供纯内存 `SpineTemplet` 构建（不绕过沙箱 CSP 与预算校验）与多版本同画布共存切换；
+- 在 `src/runtime/viewer-runtime.ts` 中对有效 Spine 资源直接创建原生 `fgui.GLoader3D` + `Laya.SpineSkeleton`，支持 `align` / `vAlign` / `fill` / `autoSize` / `animationName` / `skinName` / `playing` / `frame` / `loop` / `color` 与 `gearAni` 控制器实时换肤切动作；
+- 在 `src/runtime/player-runtime.ts` 中自动发现已发布 Artifact 内 Spine 配套的 `.atlas`/`.atlas.txt` 与纹理页并预解码到 `UIPackage` `PackageItem.templet`；
+- 当引用资源缺失、外部 URL、DragonBones 或骨骼/纹理损坏时，继续回退到结构化深色占位框并发出明确 `ViewerDiagnostic` 诊断。
 
 ---
 
