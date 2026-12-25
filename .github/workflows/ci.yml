@@ -49,6 +49,12 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Ensure baseline sans-serif TrueType font on Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          if ! ls /usr/share/fonts/truetype/*/*.ttf >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+          fi
       - if: matrix.run_extras
         run: pnpm verify:runtime
       - run: pnpm test

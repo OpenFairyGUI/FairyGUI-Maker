@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { existsSync } from "node:fs"
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
-import { Resvg } from "@resvg/resvg-js"
+import { Resvg, type ResvgRenderOptions } from "@resvg/resvg-js"
 import sharp from "sharp"
 import { z } from "zod"
 
@@ -453,6 +454,74 @@ export function validateAndNormalizeSvg(
   return { ok: true, svg: normalized }
 }
 
+const LINUX_FALLBACK_SANS_FAMILIES: ReadonlyArray<{ family: string; files: readonly string[] }> = [
+  {
+    family: "DejaVu Sans",
+    files: [
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ],
+  },
+  {
+    family: "Liberation Sans",
+    files: [
+      "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+      "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+      "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+      "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+    ],
+  },
+  {
+    family: "Ubuntu",
+    files: [
+      "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+      "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+      "/usr/share/fonts/truetype/ubuntu/Ubuntu[wdth,wght].ttf",
+    ],
+  },
+  {
+    family: "Noto Sans",
+    files: [
+      "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+      "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+    ],
+  },
+  {
+    family: "FreeSans",
+    files: [
+      "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+      "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+    ],
+  },
+]
+
+let cachedLinuxFallbackFont: { family: string; files: string[] } | null | undefined
+
+function resolveResvgFontOptions(loadSystemFonts: boolean): ResvgRenderOptions["font"] {
+  if (!loadSystemFonts) return { loadSystemFonts: false }
+  if (process.platform === "linux") {
+    if (cachedLinuxFallbackFont === undefined) {
+      cachedLinuxFallbackFont = null
+      for (const candidate of LINUX_FALLBACK_SANS_FAMILIES) {
+        const present = candidate.files.filter((filePath) => existsSync(filePath))
+        if (present.length > 0) {
+          cachedLinuxFallbackFont = { family: candidate.family, files: present }
+          break
+        }
+      }
+    }
+    if (cachedLinuxFallbackFont) {
+      return {
+        loadSystemFonts: true,
+        fontFiles: cachedLinuxFallbackFont.files,
+        defaultFontFamily: cachedLinuxFallbackFont.family,
+        sansSerifFamily: cachedLinuxFallbackFont.family,
+      }
+    }
+  }
+  return { loadSystemFonts: true }
+}
+
 export async function rasterizeSvgAsset(input: {
   svg: string
   width: number
@@ -498,7 +567,7 @@ export async function rasterizeSvgAsset(input: {
   try {
     const renderer = new Resvg(validated.svg, {
       fitTo: { mode: "width", value: input.width },
-      font: { loadSystemFonts: input.loadSystemFonts ?? false },
+      font: resolveResvgFontOptions(input.loadSystemFonts ?? false),
     })
     rawPng = new Uint8Array(renderer.render().asPng())
   } catch (error) {
