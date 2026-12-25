@@ -691,6 +691,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   app.get("/viewer-runtime/*", serveStatic({ root: webDist }))
   app.get("/viewer-runtime.html", serveStatic({ root: webDist, path: "viewer-runtime.html" }))
   app.get("/player-runtime.html", serveStatic({ root: webDist, path: "player-runtime.html" }))
+  app.get("/favicon.svg", serveStatic({ root: webDist, path: "favicon.svg" }))
   const indexFile = serveStatic({ root: webDist, path: "index.html" })
   app.get("/", indexFile)
   app.get("/viewer", indexFile)

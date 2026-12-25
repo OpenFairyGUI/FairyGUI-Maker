@@ -190,17 +190,14 @@ export async function spineRuntimeSmoke(
   const errors: string[] = []
   page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`))
   page.on("response", (res) => {
-    if (res.status() >= 400 && !res.url().endsWith("/favicon.svg") && !res.url().endsWith("/favicon.ico")) {
+    if (res.status() >= 400) {
       errors.push(`http ${res.status()}: ${res.url()}`)
     }
   })
   page.on("console", (msg) => {
-    if (msg.type() !== "error") return
-    const text = msg.text()
-    // Ignore top-level workbench favicon 404 noise while still catching every runtime/WebGL/Spine error.
-    if (text.includes("status of 404") && msg.location().url?.endsWith("/favicon.svg")) return
-    if (text === "Failed to load resource: the server responded with a status of 404 (Not Found)") return
-    errors.push(`console.error: ${text}`)
+    if (msg.type() === "error") {
+      errors.push(`console.error: ${msg.text()}`)
+    }
   })
 
   const call = async (name: string, args: Record<string, unknown>) => {
