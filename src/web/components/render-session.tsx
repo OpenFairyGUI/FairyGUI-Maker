@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import type { RenderSessionClient } from "@/lib/render-session"
+import { brokerRendered, type RenderSessionClient } from "@/lib/render-session"
 import type { ViewerCatalogPackage, ViewerComponent, ViewerOperation, ViewerRendered, RenderSessionState } from "../../viewer-protocol"
+
+export { brokerRendered }
 
 type ViewerListRow =
   | { kind: "package"; key: string; packageId: string; packageName: string; count: number }
@@ -55,11 +57,6 @@ export function ViewerComponentList({ packages, selected, onSelect, collapsedPac
       </div>
     </div>
   )
-}
-
-export function brokerRendered(state: RenderSessionState | null): ViewerRendered | null {
-  if (!state?.rendered) return null
-  return { ...state.rendered, ...(state.observation ?? { controllers: [], availableTransitions: [] }) }
 }
 
 export function RenderCommandStatus({ state, error, dismiss }: { state: RenderSessionState | null; error: string; dismiss(): void }) {
@@ -112,7 +109,7 @@ export function RenderStateControls({ rendered, session, onError, compact = fals
                 disabled={busy}
                 aria-label="选择 Controller"
                 title="选择 Controller"
-                className="h-8 max-w-32 rounded-md border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-8 w-28 truncate rounded-md border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {controllers.map((item, index) => <option key={`${item.targetId}:${item.name}`} value={index}>{item.name}</option>)}
               </select>
@@ -125,7 +122,7 @@ export function RenderStateControls({ rendered, session, onError, compact = fals
               disabled={busy || controller.pages.length < 2}
               aria-label={`切换 Controller ${controller.name} Page`}
               title={`切换状态页 (${controller.name})`}
-              className="h-8 max-w-28 rounded-md border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-8 w-28 truncate rounded-md border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {controller.pages.map((page) => <option key={page.id} value={page.id}>{page.name || page.id}</option>)}
             </select>
@@ -139,7 +136,7 @@ export function RenderStateControls({ rendered, session, onError, compact = fals
               disabled={busy}
               aria-label="选择 Transition"
               title="选择 Transition 动效"
-              className="h-8 max-w-28 rounded-md border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-8 w-28 truncate rounded-md border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {transitions.map((item, index) => <option key={`${item.targetId}:${item.name}`} value={index}>{item.name}</option>)}
             </select>

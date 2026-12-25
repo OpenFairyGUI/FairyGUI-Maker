@@ -3,10 +3,11 @@ import { artifactPackageClosure } from "./artifact-resources"
 import { playRuntimeAudio, prepareRuntimeAudio } from "./audio-budget"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
+import { computeStageRootLayout } from "@openfairygui/preview-kit"
 import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
-import { checkBudget, checkImageDimensions, checkRuntimeMetadata, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
+import { checkBudget, checkImageDimensions, checkRuntimeMetadata, createMetadataBudget, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
 import { parseStringsXmlToRecord } from "./strings-xml"
 import {
   type ViewerCommand,
@@ -108,7 +109,10 @@ async function boot() {
   bindInteractionEvents()
   pickOverlay = createPickOverlay({
     getRoot: () => runtime.current,
-    getStageSize: () => ({ width: runtime.width, height: runtime.height }),
+    getStageSize: () => ({
+      width: Math.max(1, Number(Laya.stage?.width) || runtime.width),
+      height: Math.max(1, Number(Laya.stage?.height) || runtime.height),
+    }),
     getObjectId: (obj) => runtime.paths.get(obj),
     getObjectById: (targetId) => runtime.objects.get(targetId),
     onPick: (picked) => post({ kind: "element-picked", value: picked }),
@@ -119,6 +123,10 @@ async function boot() {
       layoutCurrent()
     },
     onPanEnd: () => post({ kind: "pan-changed", panX: runtime.panX, panY: runtime.panY }),
+  })
+  window.addEventListener("resize", () => {
+    syncStageCanvasFit(runtime.width, runtime.height)
+    pickOverlay?.refreshSelected()
   })
   resize()
 }
@@ -360,7 +368,7 @@ async function loadArtifact(source: PlayerRenderSource) {
   const packages = artifactPackageClosure(artifact.packages, source.packageId)
   let inflatedBytes = 0
   let packageItems = 0
-  const metadataBudget = new ObservationBudget()
+  const metadataBudget = createMetadataBudget()
   for (const pkg of packages) {
     const binaryUrl = artifactFileUrl(artifact.artifactId, pkg.binaryPath)
     const signal = AbortSignal.any([runtime.loading.signal, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
@@ -441,11 +449,11 @@ function validatePackageMetadata(bytes: Uint8Array<ArrayBuffer>, budget: Observa
   const start = buffer.pos
   if (!buffer.seek(start, 4)) throw new Error("FairyGUI string table is missing")
   const count = buffer.getInt32()
-  checkBudget(count, RUNTIME_LIMITS.observationEntries, "package_strings")
+  checkBudget(count, RUNTIME_LIMITS.metadataEntries, "package_strings")
   for (let index = 0; index < count; index++) { budget.entry(); budget.text(buffer.readUTFString()) }
   if (buffer.seek(start, 5)) {
     const count = buffer.getInt32()
-    checkBudget(count, RUNTIME_LIMITS.observationEntries, "package_strings")
+    checkBudget(count, RUNTIME_LIMITS.metadataEntries, "package_strings")
     for (let index = 0; index < count; index++) {
       budget.entry()
       buffer.skip(2)
@@ -785,9 +793,24 @@ function updateCheckerboard() {
   }
 }
 
+function syncStageCanvasFit(width: number, height: number) {
+  if (!Laya.stage) return
+  const vw = Math.max(1, window.innerWidth || width)
+  const vh = Math.max(1, window.innerHeight || height)
+  const needsFitDown = width > vw || height > vh
+  const targetScaleMode = needsFitDown ? "showall" : "noscale"
+  const targetAlignH = needsFitDown ? "center" : "left"
+  const targetAlignV = needsFitDown ? "middle" : "top"
+  if (Laya.stage.scaleMode !== targetScaleMode) Laya.stage.scaleMode = targetScaleMode
+  if (Laya.stage.alignH !== targetAlignH) Laya.stage.alignH = targetAlignH
+  if (Laya.stage.alignV !== targetAlignV) Laya.stage.alignV = targetAlignV
+  Laya.stage.needUpdateCanvasSize?.()
+}
+
 function resize() {
   if (!fgui.GRoot?.inst) return
   Laya.stage.size(runtime.width, runtime.height)
+  syncStageCanvasFit(runtime.width, runtime.height)
   fgui.GRoot.inst.setSize(runtime.width, runtime.height)
   updateCheckerboard()
   layoutCurrent()
@@ -796,35 +819,26 @@ function resize() {
 function layoutCurrent() {
   const current = runtime.current
   if (!current) return
-  if (runtime.fitMode === "fullscreen") {
-    const targetW = Math.max(1, Math.round(fgui.GRoot.inst.width))
-    const targetH = Math.max(1, Math.round(fgui.GRoot.inst.height))
-    if (current.width !== targetW || current.height !== targetH) {
-      current.setSize(targetW, targetH, true)
-    }
-  } else {
-    const designW = Math.max(1, Number(runtime.rootDesignWidth || current.sourceWidth || current.width || 1))
-    const designH = Math.max(1, Number(runtime.rootDesignHeight || current.sourceHeight || current.height || 1))
-    if (current.width !== designW || current.height !== designH) {
-      current.setSize(designW, designH, true)
-    }
+  const designW = Math.max(1, Number(runtime.rootDesignWidth || current.sourceWidth || current.width || 1))
+  const designH = Math.max(1, Number(runtime.rootDesignHeight || current.sourceHeight || current.height || 1))
+  const layout = computeStageRootLayout({
+    stageWidth: Number(fgui.GRoot.inst.width),
+    stageHeight: Number(fgui.GRoot.inst.height),
+    designWidth: designW,
+    designHeight: designH,
+    fitMode: runtime.fitMode,
+    zoom: runtime.zoom,
+    panX: runtime.panX,
+    panY: runtime.panY,
+    pivotX: Number(current.pivotX || 0),
+    pivotY: Number(current.pivotY || 0),
+    pivotAsAnchor: Boolean(current.pivotAsAnchor),
+  })
+  if (current.width !== layout.targetWidth || current.height !== layout.targetHeight) {
+    current.setSize(layout.targetWidth, layout.targetHeight, true)
   }
-  const width = Math.max(1, Number(current.width || 1))
-  const height = Math.max(1, Number(current.height || 1))
-  const scale = runtime.fitMode === "fullscreen"
-    ? Math.max(0.05, runtime.zoom)
-    : Math.max(0.05, Math.min((fgui.GRoot.inst.width - 48) / width, (fgui.GRoot.inst.height - 48) / height, 1) * runtime.zoom)
-  const pivotX = Number(current.pivotX || 0)
-  const pivotY = Number(current.pivotY || 0)
-  const anchorOffsetX = current.pivotAsAnchor ? pivotX * width : 0
-  const anchorOffsetY = current.pivotAsAnchor ? pivotY * height : 0
-  const desiredVisualX = Math.round((fgui.GRoot.inst.width - width * scale) / 2 + runtime.panX)
-  const desiredVisualY = Math.round((fgui.GRoot.inst.height - height * scale) / 2 + runtime.panY)
-  current.setScale(scale, scale)
-  current.setXY(
-    Math.round(desiredVisualX + anchorOffsetX - pivotX * width * (1 - scale)),
-    Math.round(desiredVisualY + anchorOffsetY - pivotY * height * (1 - scale)),
-  )
+  current.setScale(layout.scale, layout.scale)
+  current.setXY(layout.x, layout.y)
   pickOverlay?.refreshSelected()
 }
 

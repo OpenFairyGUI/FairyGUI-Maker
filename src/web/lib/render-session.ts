@@ -1,21 +1,52 @@
-import type { RenderSessionState, ViewerOperation, ViewerViewState } from "../../viewer-protocol"
+import type { RenderSessionState, ViewerOperation, ViewerRendered, ViewerViewState } from "../../viewer-protocol"
 import { getRenderSession, isHostHeadlessBrowser, RendererRequestError, sendRenderCommand } from "./api"
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never
 
 export { isHostHeadlessBrowser }
 
+export function brokerRendered(state: RenderSessionState | null): ViewerRendered | null {
+  if (!state?.rendered) return null
+  return state.observation ? { ...state.rendered, ...state.observation } : state.rendered
+}
+
+function renderedComponentKey(state: RenderSessionState): string | null {
+  return state.rendered
+    ? `${state.sourceRevision}:${state.rendered.packageId}:${state.rendered.componentId}`
+    : null
+}
+
 /** Workbench commands use HTTP; only the renderer delivery loop owns the MessageChannel. */
 export function createRenderSessionClient(initial: RenderSessionState, onState: (state: RenderSessionState) => void, signal: AbortSignal) {
   let state = initial
+  let lastObservation: RenderSessionState["observation"] = initial.observation
+  let lastRenderedKey = renderedComponentKey(initial)
   let observing = false
+  const scheduleObserve = () => {
+    if (signal.aborted || isHostHeadlessBrowser() || !state.rendered || state.observation || observing) return
+    observing = true
+    void observe()
+      .then(() => {
+        observing = false
+        if (!signal.aborted && state.rendered && !state.observation) scheduleObserve()
+      })
+      .catch(() => { observing = false })
+  }
   const accept = (next: RenderSessionState) => {
     if (signal.aborted || next.renderSessionId !== state.renderSessionId || next.stateSeq < state.stateSeq) return
-    state = next
-    onState(state)
-    if (!isHostHeadlessBrowser() && state.rendered && !state.observation && !observing) {
-      observing = true
-      void observe().catch(() => undefined).finally(() => { observing = false })
+    const nextKey = renderedComponentKey(next)
+    if (nextKey !== lastRenderedKey) {
+      lastRenderedKey = nextKey
+      lastObservation = null
     }
+    if (next.observation) lastObservation = next.observation
+    state = next
+    // Preserve the last observation for the same rendered component while auto-observe refreshes
+    // after an in-canvas interaction, so controller controls never unmount or change toolbar height.
+    const presented = !next.observation && next.rendered && lastObservation
+      ? { ...next, observation: lastObservation }
+      : next
+    onState(presented)
+    scheduleObserve()
   }
   const refresh = async () => { accept((await getRenderSession(state.renderSessionId, signal)).session) }
   const send = async (input: WithoutRequestId<Parameters<typeof sendRenderCommand>[1]>) => {

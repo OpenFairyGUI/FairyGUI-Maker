@@ -1,4 +1,6 @@
+import type { FguiRect } from "@openfairygui/preview-kit"
 import type { ViewerPickedElement } from "../viewer-protocol"
+import { hitTestClippedFguiObjectTree, readClippedFguiObjectGlobalBounds } from "./pick-mask-clip"
 
 export type PickOverlayController = {
   setEnabled(enabled: boolean): void
@@ -7,50 +9,7 @@ export type PickOverlayController = {
   clear(): void
 }
 
-type HitBounds = { x: number; y: number; width: number; height: number }
-
-function readGlobalBounds(obj: any): HitBounds | null {
-  if (!obj || obj.visible === false || Number(obj.alpha ?? 1) <= 0) return null
-  const w = Number(obj.width ?? 0)
-  const h = Number(obj.height ?? 0)
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null
-  if (typeof obj.localToGlobal !== "function") return null
-  try {
-    const topLeft = obj.localToGlobal(0, 0)
-    const bottomRight = obj.localToGlobal(w, h)
-    const minX = Math.min(Number(topLeft.x), Number(bottomRight.x))
-    const minY = Math.min(Number(topLeft.y), Number(bottomRight.y))
-    const maxX = Math.max(Number(topLeft.x), Number(bottomRight.x))
-    const maxY = Math.max(Number(topLeft.y), Number(bottomRight.y))
-    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return null
-    return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) }
-  } catch {
-    return null
-  }
-}
-
-function hitTestRecursive(
-  obj: any,
-  stageX: number,
-  stageY: number,
-  getObjectId: (candidate: any) => string | undefined,
-): { obj: any; targetId: string; bounds: HitBounds } | null {
-  if (!obj || obj.visible === false || Number(obj.alpha ?? 1) <= 0) return null
-  const childCount = Number(obj.numChildren ?? 0)
-  for (let index = childCount - 1; index >= 0; index -= 1) {
-    const child = obj.getChildAt?.(index)
-    const hit = hitTestRecursive(child, stageX, stageY, getObjectId)
-    if (hit) return hit
-  }
-  const bounds = readGlobalBounds(obj)
-  if (!bounds) return null
-  if (stageX < bounds.x || stageX > bounds.x + bounds.width || stageY < bounds.y || stageY > bounds.y + bounds.height) {
-    return null
-  }
-  const targetId = getObjectId(obj)
-  if (!targetId) return null
-  return { obj, targetId, bounds }
-}
+type HitBounds = FguiRect
 
 /**
  * Transparent DOM pick overlay mounted inside the opaque-origin runtime iframe.
@@ -115,12 +74,12 @@ export function createPickOverlay(options: {
   }
 
   const refreshSelected = () => {
-    if (!selectedTargetId || !options.getObjectById) {
+    if (!enabled || !selectedTargetId || !options.getObjectById) {
       hideSelected()
       return
     }
     const obj = options.getObjectById(selectedTargetId)
-    const bounds = readGlobalBounds(obj)
+    const bounds = readClippedFguiObjectGlobalBounds(obj)
     if (!obj || !bounds) {
       hideSelected()
       return
@@ -148,7 +107,7 @@ export function createPickOverlay(options: {
     const objH = Math.round(Number(obj?.height ?? bounds.height))
     selectedLabel.style.display = "block"
     selectedLabel.textContent = `${name} · ${objW}×${objH}`
-    selectedLabel.style.left = `${Math.max(4, Math.min(x, window.innerWidth - 200))}px`
+    selectedLabel.style.left = `${Math.max(4, Math.min(x, Math.max(4, window.innerWidth - 200)))}px`
     selectedLabel.style.top = `${y > 22 ? y - 20 : y + height + 4}px`
   }
 
@@ -234,7 +193,23 @@ export function createPickOverlay(options: {
 
   window.addEventListener("pointerup", () => endPan(), true)
   window.addEventListener("pointercancel", () => endPan(), true)
-  window.addEventListener("resize", () => refreshSelected())
+  let resizeRaf = 0
+  const scheduleRefreshSelected = () => {
+    refreshSelected()
+    if (resizeRaf) cancelAnimationFrame(resizeRaf)
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0
+      refreshSelected()
+    })
+  }
+  window.addEventListener("resize", scheduleRefreshSelected)
+  if (typeof ResizeObserver === "function") {
+    const canvas = document.querySelector("canvas")
+    if (canvas) {
+      const observer = new ResizeObserver(scheduleRefreshSelected)
+      observer.observe(canvas)
+    }
+  }
 
   const locateAt = (clientX: number, clientY: number, fallbackRoot = false) => {
     const root = options.getRoot()
@@ -250,7 +225,7 @@ export function createPickOverlay(options: {
       y: Number(Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)).toFixed(4)),
     }
     const stagePoint = { x: Math.round(stageX), y: Math.round(stageY) }
-    const hit = hitTestRecursive(root, stageX, stageY, options.getObjectId)
+    const hit = hitTestClippedFguiObjectTree(root, stageX, stageY, options.getObjectId)
     if (!hit) {
       if (!fallbackRoot) return null
       const rootId = options.getObjectId(root) ?? "root"
@@ -330,7 +305,12 @@ export function createPickOverlay(options: {
       enabled = next
       overlay.style.pointerEvents = next ? "auto" : "none"
       overlay.style.cursor = next ? "crosshair" : "default"
-      if (!next) hideHighlight()
+      if (!next) {
+        hideHighlight()
+        hideSelected()
+      } else {
+        refreshSelected()
+      }
     },
     setSelectedTarget(targetId) {
       selectedTargetId = targetId

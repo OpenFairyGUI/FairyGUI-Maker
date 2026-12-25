@@ -2,6 +2,7 @@ import { parseJta, type UamAssetResource, type UamComponentResource, type UamDis
 import { playRuntimeAudio } from "./audio-budget"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
+import { computeStageRootLayout, readFguiObjectGlobalBounds } from "@openfairygui/preview-kit"
 import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
@@ -209,7 +210,10 @@ async function boot() {
   installResourceLoadBudget(runtime.loaderUrls, runtime.imageUrls)
   pickOverlay = createPickOverlay({
     getRoot: () => runtime.current,
-    getStageSize: () => ({ width: runtime.width, height: runtime.height }),
+    getStageSize: () => ({
+      width: Math.max(1, Number(Laya.stage?.width) || runtime.width),
+      height: Math.max(1, Number(Laya.stage?.height) || runtime.height),
+    }),
     getObjectId: (obj) => objectPath(obj),
     getObjectById: (targetId) => runtime.objects.get(targetId),
     onPick: (picked) => post({ kind: "element-picked", value: picked }),
@@ -220,6 +224,10 @@ async function boot() {
       layoutCurrent()
     },
     onPanEnd: () => post({ kind: "pan-changed", panX: runtime.panX, panY: runtime.panY }),
+  })
+  window.addEventListener("resize", () => {
+    syncStageCanvasFit(runtime.width, runtime.height)
+    pickOverlay?.refreshSelected()
   })
   resize()
 }
@@ -1588,6 +1596,7 @@ function setControllerPage(record: ComponentRecord, controllerName: string, page
   record.controllers.set(controller.name, nextIndex)
   applyRecordGears(record, animate)
   if (runActions) runControllerActions(record, controller, previousIndex, nextIndex, depth, animate)
+  if (depth === 0) pickOverlay?.refreshSelected()
   return true
 }
 
@@ -2209,19 +2218,13 @@ function snapshotObject(object: any, budget: ObservationBudget, depth = 1, fonts
     if (Number.isFinite(measuredH) && measuredH >= 0) snapshot.textHeight = Math.round(measuredH)
     if (typeof object.singleLine === "boolean") snapshot.singleLine = object.singleLine
     if (typeof object.autoSize === "number") snapshot.autoSize = object.autoSize
-    if (typeof object.localToGlobal === "function" && snapshot.width > 0 && snapshot.height > 0) {
-      try {
-        const tl = object.localToGlobal(0, 0)
-        const br = object.localToGlobal(snapshot.width, snapshot.height)
-        const gx = Math.min(Number(tl.x), Number(br.x))
-        const gy = Math.min(Number(tl.y), Number(br.y))
-        const gw = Math.abs(Number(br.x) - Number(tl.x))
-        const gh = Math.abs(Number(br.y) - Number(tl.y))
-        if ([gx, gy, gw, gh].every(Number.isFinite)) {
-          snapshot.globalBounds = { x: Math.round(gx), y: Math.round(gy), width: Math.round(gw), height: Math.round(gh) }
-        }
-      } catch {
-        // Ignore global bounds errors on detached nodes.
+    const globalBounds = readFguiObjectGlobalBounds(object)
+    if (globalBounds) {
+      snapshot.globalBounds = {
+        x: Math.round(globalBounds.x),
+        y: Math.round(globalBounds.y),
+        width: Math.round(globalBounds.width),
+        height: Math.round(globalBounds.height),
       }
     }
   }
@@ -2311,55 +2314,28 @@ function layoutCurrent() {
   if (!current) return
   const root = fgui.GRoot.inst
   const rootControl = runtime.rootRecord ? runtime.controls.get(runtime.rootRecord.path) : undefined
-  if (runtime.fitMode === "fullscreen") {
-    const targetW = Math.max(1, Math.round(root.width))
-    const targetH = Math.max(1, Math.round(root.height))
-    if (current.width !== targetW || current.height !== targetH) {
-      current.setSize(targetW, targetH, true)
-      syncValueControlsAfterLayout()
-    }
-    const scale = Math.max(0.05, runtime.zoom)
-    const effectiveScale = rootControl?.downScaled && rootControl.downAppliedScale > 0
-      ? scale * rootControl.downAppliedScale
-      : scale
-    const pivotX = Number(current.pivotX || 0)
-    const pivotY = Number(current.pivotY || 0)
-    const anchorOffsetX = current.pivotAsAnchor ? pivotX * targetW : 0
-    const anchorOffsetY = current.pivotAsAnchor ? pivotY * targetH : 0
-    const desiredVisualX = Math.round((root.width - targetW * scale) / 2 + runtime.panX)
-    const desiredVisualY = Math.round((root.height - targetH * scale) / 2 + runtime.panY)
-    current.setScale(effectiveScale, effectiveScale)
-    current.setXY(
-      Math.round(desiredVisualX + anchorOffsetX - pivotX * targetW * (1 - scale)),
-      Math.round(desiredVisualY + anchorOffsetY - pivotY * targetH * (1 - scale)),
-    )
-    pickOverlay?.refreshSelected()
-    return
-  }
   const designW = Math.max(1, Number(runtime.rootDesignWidth || current.sourceWidth || current.width || 1))
   const designH = Math.max(1, Number(runtime.rootDesignHeight || current.sourceHeight || current.height || 1))
-  if (current.width !== designW || current.height !== designH) {
-    current.setSize(designW, designH, true)
+  const layout = computeStageRootLayout({
+    stageWidth: Number(root.width),
+    stageHeight: Number(root.height),
+    designWidth: designW,
+    designHeight: designH,
+    fitMode: runtime.fitMode,
+    zoom: runtime.zoom,
+    panX: runtime.panX,
+    panY: runtime.panY,
+    pivotX: Number(current.pivotX || 0),
+    pivotY: Number(current.pivotY || 0),
+    pivotAsAnchor: Boolean(current.pivotAsAnchor),
+    downAppliedScale: rootControl?.downScaled && rootControl.downAppliedScale > 0 ? rootControl.downAppliedScale : 1,
+  })
+  if (current.width !== layout.targetWidth || current.height !== layout.targetHeight) {
+    current.setSize(layout.targetWidth, layout.targetHeight, true)
     syncValueControlsAfterLayout()
   }
-  const width = Math.max(1, Number(current.width || 1))
-  const height = Math.max(1, Number(current.height || 1))
-  const fit = Math.min((root.width - 48) / width, (root.height - 48) / height, 1)
-  const scale = Math.max(0.05, fit * runtime.zoom)
-  const effectiveScale = rootControl?.downScaled && rootControl.downAppliedScale > 0
-    ? scale * rootControl.downAppliedScale
-    : scale
-  const pivotX = Number(current.pivotX || 0)
-  const pivotY = Number(current.pivotY || 0)
-  const anchorOffsetX = current.pivotAsAnchor ? pivotX * width : 0
-  const anchorOffsetY = current.pivotAsAnchor ? pivotY * height : 0
-  const desiredVisualX = Math.round((root.width - width * scale) / 2 + runtime.panX)
-  const desiredVisualY = Math.round((root.height - height * scale) / 2 + runtime.panY)
-  current.setScale(effectiveScale, effectiveScale)
-  current.setXY(
-    Math.round(desiredVisualX + anchorOffsetX - pivotX * width * (1 - scale)),
-    Math.round(desiredVisualY + anchorOffsetY - pivotY * height * (1 - scale)),
-  )
+  current.setScale(layout.effectiveScale, layout.effectiveScale)
+  current.setXY(layout.x, layout.y)
   pickOverlay?.refreshSelected()
 }
 
@@ -2371,9 +2347,24 @@ function syncValueControlsAfterLayout() {
   }
 }
 
+function syncStageCanvasFit(width: number, height: number) {
+  if (!Laya.stage) return
+  const vw = Math.max(1, window.innerWidth || width)
+  const vh = Math.max(1, window.innerHeight || height)
+  const needsFitDown = width > vw || height > vh
+  const targetScaleMode = needsFitDown ? "showall" : "noscale"
+  const targetAlignH = needsFitDown ? "center" : "left"
+  const targetAlignV = needsFitDown ? "middle" : "top"
+  if (Laya.stage.scaleMode !== targetScaleMode) Laya.stage.scaleMode = targetScaleMode
+  if (Laya.stage.alignH !== targetAlignH) Laya.stage.alignH = targetAlignH
+  if (Laya.stage.alignV !== targetAlignV) Laya.stage.alignV = targetAlignV
+  Laya.stage.needUpdateCanvasSize?.()
+}
+
 function resize() {
   const { width, height } = runtime
   Laya.stage?.size?.(width, height)
+  syncStageCanvasFit(width, height)
   fgui.GRoot?.inst?.setSize(width, height)
   updateCheckerboard()
   layoutCurrent()

@@ -67,6 +67,7 @@
 		"@openfairygui/core": "0.14.0",
 		"@openfairygui/functions": "0.14.0",
 		"@openfairygui/mcp": "0.14.0",
+		"@openfairygui/preview-kit": "0.15.0",
 		"@resvg/resvg-js": "2.6.2",
 		"ag-psd": "31.0.2",
 		"ai": "7.1.15",

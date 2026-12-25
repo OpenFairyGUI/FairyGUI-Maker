@@ -1821,9 +1821,9 @@ function DesktopStudioWorkspace({
   useEffect(() => {
     const target = stageMode === "player" ? playerPickApiRef.current : viewerPickApiRef.current
     if (!target) return
-    const activeTargetId = boardMode === "single" ? (selectedNode?.id ?? null) : null
+    const activeTargetId = boardMode === "single" && canvasTool === "pick" ? (selectedNode?.id ?? null) : null
     void target.setSelectedTarget(activeTargetId).catch(() => undefined)
-  }, [selectedNode?.id, stageMode, boardMode, viewerSession, playerSession, rendered?.packageId, rendered?.componentId])
+  }, [selectedNode?.id, canvasTool, stageMode, boardMode, viewerSession, playerSession, rendered?.packageId, rendered?.componentId])
 
   // Clear pan indicator when switching component.
   useEffect(() => {
@@ -2527,7 +2527,7 @@ function DesktopStudioWorkspace({
         renderer.setPickHandler(handleElementPicked)
         renderer.setWheelZoomHandler(handleWheelZoom)
         renderer.setPanChangedHandler(setStagePan)
-        if (pickMode) void renderer.setPickMode(true).catch(() => undefined)
+        if (canvasToolRef.current !== "interact") void renderer.setPickMode(true).catch(() => undefined)
         if (stageBgModeRef.current === "checker" || stageMutedRef.current) {
           void renderer.setStageDisplay({
             ...(stageBgModeRef.current === "checker" ? { checkerboard: true } : {}),
@@ -3210,6 +3210,8 @@ function DesktopStudioWorkspace({
           event.preventDefault()
           setCanvasTool("interact")
           setDraftPin(null)
+          setSelectedNode(null)
+          setInspectedNode(null)
           return
         }
         if (event.key === "2" && stageMode !== "diff") {
@@ -3235,6 +3237,8 @@ function DesktopStudioWorkspace({
             setDraftPin(null)
           } else if (canvasTool !== "interact") {
             setCanvasTool("interact")
+            setSelectedNode(null)
+            setInspectedNode(null)
           } else if (inspectedNode || selectedNode) {
             setInspectedNode(null)
             setSelectedNode(null)
@@ -3907,6 +3911,8 @@ function DesktopStudioWorkspace({
                       resolveLayerNodeInfo(viewerBundle.data?.project, rendered.packageId, rendered.componentId, targetPath)
                     }
                     onSelect={(node) => {
+                      setBoardMode("single")
+                      setCanvasTool("pick")
                       setSelectedNode(node)
                       setPinnedContext({
                         packageId: rendered.packageId,
@@ -4153,7 +4159,11 @@ function DesktopStudioWorkspace({
                       key={mode.id}
                       type="button"
                       aria-pressed={stageMode === mode.id}
-                      onClick={() => setStageMode(mode.id)}
+                      onClick={() => {
+                        setStageMode(mode.id)
+                        setSelectedNode(null)
+                        setInspectedNode(null)
+                      }}
                       className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${stageMode === mode.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >
                       {mode.label}
@@ -4169,7 +4179,12 @@ function DesktopStudioWorkspace({
                       <button
                         type="button"
                         aria-pressed={canvasTool === "interact"}
-                        onClick={() => { setCanvasTool("interact"); setDraftPin(null) }}
+                        onClick={() => {
+                          setCanvasTool("interact")
+                          setDraftPin(null)
+                          setSelectedNode(null)
+                          setInspectedNode(null)
+                        }}
                         title="正常交互测试按钮、列表与滚动"
                         className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "interact" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
                       >
@@ -4214,6 +4229,8 @@ function DesktopStudioWorkspace({
                               if (item.id !== "single") {
                                 setCanvasTool("interact")
                                 setDraftPin(null)
+                                setSelectedNode(null)
+                                setInspectedNode(null)
                               }
                             }}
                             className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${boardMode === item.id ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
@@ -4971,6 +4988,7 @@ function DesktopStudioWorkspace({
           setBoardMode("single")
           setStageMode("viewer")
           if (issue.nodeId) {
+            setCanvasTool("pick")
             setSelectedNode({ id: `/${issue.packageId}/${issue.componentId}/${issue.nodeId}`, name: issue.nodeName || issue.nodeId, type: "GObject" })
           }
         }}

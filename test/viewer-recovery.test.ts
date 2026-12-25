@@ -17,6 +17,7 @@ import { startMakerHost } from "../src/server/index"
 import { ViewerRenderBroker } from "../src/server/viewer"
 import { VIEWER_PROTOCOL_VERSION } from "../src/viewer-protocol"
 import { isHostHeadlessBrowser, RendererRequestError, sendRenderCommand } from "../src/web/lib/api"
+import { brokerRendered, createRenderSessionClient } from "../src/web/lib/render-session"
 import { startRendererDelivery } from "../src/web/lib/renderer-delivery"
 import { classifyViewerDeliveryError, readViewerProject } from "../src/web/lib/viewer"
 
@@ -614,4 +615,113 @@ test("rapid 12-revision mutation burst converges cleanly to the latest revision 
   )
   assert.ok(delivery.renderSessionId)
   delivery.stop()
+})
+
+test("brokerRendered and createRenderSessionClient preserve controllers across interaction observation refreshes", async (t) => {
+  const makeController = (selectedIndex: number) => ({
+    targetId: "root",
+    name: "screen",
+    selectedIndex,
+    pageId: String(selectedIndex),
+    pageName: `page_${selectedIndex}`,
+    pages: [
+      { id: "0", name: "page_0" },
+      { id: "1", name: "page_1" },
+      { id: "2", name: "page_2" },
+    ],
+  })
+  const baseRendered = {
+    packageId: "PKG1",
+    componentId: "COMP1",
+    packageName: "Main",
+    componentName: "MainPanel",
+    width: 1920,
+    height: 1080,
+    transitions: [],
+    diagnostics: [],
+    objectTree: { id: "root", name: "MainPanel", type: "GComponent", x: 0, y: 0, width: 1920, height: 1080, visible: true },
+    controllers: [makeController(0)],
+    availableTransitions: [],
+  }
+  const makeState = (
+    stateSeq: number,
+    semanticStateVersion: number,
+    observation: ReturnType<typeof makeController> | null,
+    overrides: Partial<{ sourceRevision: string; rendered: typeof baseRendered }> = {},
+  ) => ({
+    renderSessionId: "render_test_1",
+    sourceRevision: overrides.sourceRevision ?? "rev_1",
+    stateSeq,
+    stateVersion: semanticStateVersion,
+    semanticStateVersion,
+    viewStateVersion: 0,
+    commandSeq: stateSeq,
+    lastAcceptedRuntimeEventSeq: semanticStateVersion,
+    rendered: overrides.rendered ?? baseRendered,
+    observation: observation
+      ? { objectTree: baseRendered.objectTree, controllers: [observation], availableTransitions: [] }
+      : null,
+    view: { zoom: 1, background: "#202226", width: 1280, height: 720 },
+  })
+
+  // Direct brokerRendered fallback must never wipe controllers to [] when observation is null.
+  const withoutObservation = brokerRendered(makeState(1, 1, null))
+  assert.equal(withoutObservation?.controllers.length, 1)
+  assert.equal(withoutObservation?.controllers[0]?.pageId, "0")
+
+  // Simulate two consecutive canvas interactions where the broker clears observation between auto-observe rounds.
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator")
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "Mozilla/5.0 Chrome/130.0.0.0" } })
+  let resolveObserve!: (value: Response) => void
+  let observeCalls = 0
+  t.mock.method(globalThis, "fetch", async () => {
+    observeCalls += 1
+    return await new Promise<Response>((resolve) => {
+      resolveObserve = resolve
+    })
+  })
+  const ac = new AbortController()
+  t.after(() => {
+    ac.abort()
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator)
+    else Reflect.deleteProperty(globalThis, "navigator")
+  })
+
+  const emitted: Array<{ pageId: string | undefined; count: number }> = []
+  const client = createRenderSessionClient(
+    makeState(2, 1, makeController(1)),
+    (next) => {
+      const r = brokerRendered(next)
+      emitted.push({ pageId: r?.controllers[0]?.pageId, count: r?.controllers.length ?? 0 })
+    },
+    ac.signal,
+  )
+
+  // Interaction clears observation in Broker; UI state must keep page "1" (no unmount, no flash back to "0").
+  client.accept(makeState(3, 2, null))
+  assert.equal(observeCalls, 1)
+  assert.deepEqual(emitted, [
+    { pageId: "1", count: 1 },
+    { pageId: "1", count: 1 },
+  ])
+
+  // Auto-observe completes with page "2".
+  resolveObserve(new Response(JSON.stringify({
+    session: makeState(4, 2, makeController(2)),
+    result: { value: {} },
+  }), { status: 200, headers: { "Content-Type": "application/json" } }))
+  await sleep(10)
+  assert.equal(emitted.at(-1)?.pageId, "2")
+  assert.equal(emitted.at(-1)?.count, 1)
+
+  // Switching to a different component clears the cached observation from the previous component.
+  const otherRendered = {
+    ...baseRendered,
+    componentId: "COMP2",
+    componentName: "HeroSheet",
+    controllers: [{ ...makeController(0), name: "heroTab" }],
+  }
+  client.accept(makeState(5, 3, null, { rendered: otherRendered }))
+  assert.equal(brokerRendered(makeState(5, 3, null, { rendered: otherRendered }))?.controllers[0]?.name, "heroTab")
+  assert.equal(emitted.at(-1)?.pageId, "0")
 })

@@ -18,8 +18,13 @@ export const RUNTIME_LIMITS = {
   nodes: 5_000,
   depth: 64,
   stringLength: 16_384,
-  observationEntries: 10_000,
+  observationEntries: 25_000,
   observationCharacters: 1024 * 1024,
+  // UAM ViewerScene / Player metadata expands each display node into ~12–20 nested JS objects
+  // (position, size, pivot, scale, relations, gears, textProperties, etc.), so a 1,000–5,000 node
+  // project routinely carries 20k–120k metadata objects while staying well under modelMaxBytes (32 MiB).
+  metadataEntries: 250_000,
+  metadataCharacters: 16 * 1024 * 1024,
 } as const
 
 export function checkBudget(value: number, limit: number, resource: string) {
@@ -127,10 +132,28 @@ export class ResourceBudget {
   }
 }
 
+export type ObservationBudgetOptions = {
+  maxEntries?: number
+  maxCharacters?: number
+  entriesResource?: string
+  charactersResource?: string
+}
+
 export class ObservationBudget {
   private entries = 0
   private characters = 0
   private nodes = 0
+  private readonly maxEntries: number
+  private readonly maxCharacters: number
+  private readonly entriesResource: string
+  private readonly charactersResource: string
+
+  constructor(options: ObservationBudgetOptions = {}) {
+    this.maxEntries = options.maxEntries ?? RUNTIME_LIMITS.observationEntries
+    this.maxCharacters = options.maxCharacters ?? RUNTIME_LIMITS.observationCharacters
+    this.entriesResource = options.entriesResource ?? "observation_entries"
+    this.charactersResource = options.charactersResource ?? "observation_characters"
+  }
 
   node(depth: number) {
     this.entry(depth)
@@ -139,24 +162,33 @@ export class ObservationBudget {
 
   entry(depth = 1) {
     checkBudget(depth, RUNTIME_LIMITS.depth, "observation_depth")
-    checkBudget(++this.entries, RUNTIME_LIMITS.observationEntries, "observation_entries")
+    checkBudget(++this.entries, this.maxEntries, this.entriesResource)
   }
 
   text(value: unknown): string {
     const text = String(value ?? "")
     checkBudget(text.length, RUNTIME_LIMITS.stringLength, "observation_string")
     this.characters += text.length
-    checkBudget(this.characters, RUNTIME_LIMITS.observationCharacters, "observation_characters")
+    checkBudget(this.characters, this.maxCharacters, this.charactersResource)
     return text
   }
 }
 
+export function createMetadataBudget() {
+  return new ObservationBudget({
+    maxEntries: RUNTIME_LIMITS.metadataEntries,
+    maxCharacters: RUNTIME_LIMITS.metadataCharacters,
+    entriesResource: "metadata_entries",
+    charactersResource: "metadata_characters",
+  })
+}
+
 // Covers strings/arrays in source metadata too, before text/layout or native constructors run.
-export function checkRuntimeMetadata(value: unknown, depth = 0, budget = new ObservationBudget()) {
+export function checkRuntimeMetadata(value: unknown, depth = 0, budget = createMetadataBudget()) {
   checkBudget(depth, RUNTIME_LIMITS.depth * 2, "metadata_depth")
   if (typeof value === "string") { budget.text(value); return }
-  if (!value || typeof value !== "object" || value instanceof ArrayBuffer) return
-  if (Array.isArray(value)) checkBudget(value.length, RUNTIME_LIMITS.observationEntries, "metadata_items")
+  if (!value || typeof value !== "object" || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return
+  if (Array.isArray(value)) checkBudget(value.length, RUNTIME_LIMITS.metadataEntries, "metadata_items")
   budget.entry()
   for (const key in value) {
     budget.text(key)

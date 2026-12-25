@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
 import { deflateRawSync } from "node:zlib"
 import test from "node:test"
-import { checkImageDimensions, checkPngDimensions, checkRuntimeMetadata, decompressFuiIfNeeded, ObservationBudget, probeWebpDimensions, readBoundedResponse, readBoundedStream, ResourceBudget, RUNTIME_LIMITS, withRuntimeLoad } from "../src/runtime/resource-budget"
+import { checkImageDimensions, checkPngDimensions, checkRuntimeMetadata, createMetadataBudget, decompressFuiIfNeeded, ObservationBudget, probeWebpDimensions, readBoundedResponse, readBoundedStream, ResourceBudget, RUNTIME_LIMITS, withRuntimeLoad } from "../src/runtime/resource-budget"
 
 function fui(payload: Uint8Array, compressed = true) {
   const header = Buffer.alloc(33)
@@ -173,5 +173,24 @@ test("observation budgets bound strings, aggregate characters, entries and nesti
   assert.throws(() => checkRuntimeMetadata(cycle), /metadata_depth/)
   assert.throws(() => checkRuntimeMetadata({ text: "x".repeat(16_385) }), /observation_string/)
   assert.throws(() => checkRuntimeMetadata(new Array(100_000_000)), /metadata_items/)
-  assert.doesNotThrow(() => checkRuntimeMetadata({ data: new ArrayBuffer(100), text: "valid" }))
+  assert.doesNotThrow(() => checkRuntimeMetadata({ data: new ArrayBuffer(100), bytes: new Uint8Array(64), text: "valid" }))
+  // Realistic multi-component ViewerScene metadata easily exceeds 10,000 nested JS objects
+  // (~12–20 nested structs per display node) while staying well within metadataEntries.
+  const largeSceneMetadata = {
+    components: Array.from({ length: 120 }, (_, c) => ({
+      id: `comp_${c}`,
+      nodes: Array.from({ length: 15 }, (_, n) => ({
+        id: `n${n}`,
+        position: { x: n, y: c },
+        size: { width: 100, height: 32 },
+        pivot: { x: 0.5, y: 0.5 },
+        scale: { x: 1, y: 1 },
+        relations: [{ targetId: "", pairs: [{ type: 1 }] }],
+      })),
+    })),
+  }
+  assert.doesNotThrow(() => checkRuntimeMetadata(largeSceneMetadata))
+  const metadataEntries = createMetadataBudget()
+  for (let i = 0; i < RUNTIME_LIMITS.metadataEntries; i++) metadataEntries.entry()
+  assert.throws(() => metadataEntries.entry(), /metadata_entries/)
 })

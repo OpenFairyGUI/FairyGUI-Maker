@@ -41,6 +41,9 @@ importers:
       '@openfairygui/mcp':
         specifier: 0.14.0
         version: 0.14.0(@types/node@26.1.2)
+      '@openfairygui/preview-kit':
+        specifier: 0.15.0
+        version: 0.15.0
       '@resvg/resvg-js':
         specifier: 2.6.2
         version: 2.6.2
@@ -785,6 +788,10 @@ packages:
     resolution: {integrity: sha512-0kaQk//hzxFui//CZNblNY2+0+aaKx/bggQl12dzZEZI4H6ZTOVi+kNOZoWLKUZvsIOYOMDaLBrHSgjB4nJh1A==}
     engines: {node: '>=22'}
     hasBin: true
+
+  '@openfairygui/preview-kit@0.15.0':
+    resolution: {integrity: sha512-kmcwTUNDmrR1pZrC8hE6/G/UPHSEJgGjyaeiRudhF7gEVWBjdPHt1fVaufTIsipTkQz/67pPFwc82WgxDQdbkg==}
+    engines: {node: '>=22'}
 
   '@oxc-project/types@0.143.0':
     resolution: {integrity: sha512-u6JZdLBTLotrNC9Vd6vPssINdzcCzleKAH6EJKImQb7GtYvX5keN2dxkoK44stCc4tffE6QQRtZTXVSzsLUlWA==}
@@ -4979,6 +4986,8 @@ snapshots:
       - '@cfworker/json-schema'
       - '@types/node'
       - supports-color
+
+  '@openfairygui/preview-kit@0.15.0': {}
 
   '@oxc-project/types@0.143.0': {}
 
