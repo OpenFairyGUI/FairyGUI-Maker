@@ -3,10 +3,13 @@
 FairyGUI Maker redistributes the following frozen browser runtimes for its Viewer and Player iframes:
 
 - LayaAir 3.4.4 — MIT, Copyright (c) 2022 layabox, https://github.com/layabox/LayaAir
+- Spine Runtimes 3.7–4.2 (bundled via LayaAir 3.4.4) — Spine Runtimes License Agreement, Copyright (c) 2013-2020 Esoteric Software LLC, https://github.com/EsotericSoftware/spine-runtimes
 - FairyGUI for Layabox — MIT, Copyright (c) 2015 fairygui.com, https://github.com/fairygui/FairyGUI-layabox
 
-`laya.core.js` and `laya.webgl_2D.js` are minified from the official LayaAir 3.4.4 engine distribution
-(`engine/libs/laya.core.js` and `engine/libs/laya.webgl_2D.js`) with MIT notices preserved.
+`laya.core.js`, `laya.webgl_2D.js`, and `laya.spine.js` are minified from the official LayaAir 3.4.4 engine distribution
+(`engine/libs/laya.core.js`, `engine/libs/laya.webgl_2D.js`, and `engine/libs/laya.spine.js`) with MIT notices preserved.
+`spine-core-3.7.js` through `spine-core-4.2.js` are minified from the official LayaAir 3.4.4 engine distribution
+(`engine/libs/spine-core-*.js`) with the Esoteric Software Spine Runtimes License Agreement and copyright notices preserved.
 `fairygui.js` is copied byte-for-byte from the prebuilt asset in
 [`FairyGUI-Editor-Online` at `7eb13112f97f1ce3881e31490e3c852dc40d6f79`](https://github.com/OpenFairyGUI/FairyGUI-Editor-Online/tree/7eb13112f97f1ce3881e31490e3c852dc40d6f79).
 `vendor-runtime.lock.json` records the exact source paths, sizes and SHA-256 values.
@@ -17,6 +20,12 @@ disabled for these assets so Windows and Linux distribute the same bytes.
 |---|---:|---|
 | `public/viewer-runtime/laya.core.js` | 882525 | `f26775fdb56197dd97e503635bcf39ec7a45081ff5bf0afd44892c19e9a90f09` |
 | `public/viewer-runtime/laya.webgl_2D.js` | 290572 | `eb06ea6891e11430379e26565b0a3ed8f9d826ba9fdc5d3ba222e4e2ba45228f` |
+| `public/viewer-runtime/laya.spine.js` | 135557 | `9439ef1cbaaa20cd2db3a12f3ddc42591d64f0d3730476da6f375ffc61da3a7c` |
+| `public/viewer-runtime/spine-core-3.7.js` | 114995 | `9e8e8b7f09b2e58c9272e56951df291282828bdb11c53a2d66310424ebd6ee2d` |
+| `public/viewer-runtime/spine-core-3.8.js` | 141120 | `8d4f94caa1033effc1dbbca76968843ccf0b7a9b5f44410386515f423f5de49b` |
+| `public/viewer-runtime/spine-core-4.0.js` | 146342 | `6b50f66f6ff822bdfef1f411319322b7d87390220a0ffa7b0f216bc3cad31571` |
+| `public/viewer-runtime/spine-core-4.1.js` | 153038 | `e25c8f3f287ebc4e04e9ad61ac2256c6eb870bca675053faa0523256b5fa794e` |
+| `public/viewer-runtime/spine-core-4.2.js` | 170643 | `bf7d3e6f868dae5176e795eee2fb1e5b4db7ee864a73b90085cd13be0477b7e0` |
 | `public/viewer-runtime/fairygui.js` | 681357 | `ca6ebabaedba26ade51470d74242c14f0a1c1fb5ff57f5eab84e009941202c69` |
 
 `fairygui.js` also retains two third-party easing notices embedded by the upstream bundle:
@@ -104,6 +113,35 @@ This license becomes null and void if any of the above conditions are not met.
 ### DISCLAIMER
 
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+## Spine Runtimes License Agreement text
+
+Spine Runtimes License Agreement
+Last updated January 1, 2020. Replaces all prior versions.
+
+Copyright (c) 2013-2020, Esoteric Software LLC
+
+Integration of the Spine Runtimes into software or otherwise creating
+derivative works of the Spine Runtimes is permitted under the terms and
+conditions of Section 2 of the Spine Editor License Agreement:
+http://esotericsoftware.com/spine-editor-license
+
+Otherwise, it is permitted to integrate the Spine Runtimes into software
+or otherwise create derivative works of the Spine Runtimes (collectively,
+"Products"), provided that each user of the Products must obtain their own
+Spine Editor license and redistribution of the Products in any form must
+include this license and copyright notice.
+
+THE SPINE RUNTIMES ARE PROVIDED BY ESOTERIC SOFTWARE LLC "AS IS" AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL ESOTERIC SOFTWARE LLC BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES,
+BUSINESS INTERRUPTION, OR LOSS OF USE, DATA, OR PROFITS) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THE SPINE RUNTIMES, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## MIT License text
 

@@ -7,6 +7,7 @@ import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
+import { buildSpineTempletFromMemory, createSpineSkeletonForTemplet, DEFAULT_SPINE_VERSION, initSpineRuntime, isSpineRuntimeAvailable } from "./spine-runtime"
 import { parseStringsXmlToMap } from "./strings-xml"
 import {
   type ViewerControlKind,
@@ -117,6 +118,10 @@ type PreparedAsset = {
   texture?: any
   frames?: Array<{ addDelay: number; texture?: any }>
   skeleton?: PreparedSkeletonInfo
+  spineTemplet?: any
+  spineVersionResolved?: string
+  spineVersionExact?: boolean
+  spineError?: string
 }
 
 const runtime = {
@@ -145,6 +150,7 @@ const runtime = {
   loaderUrls: new Set<string>(),
   imageUrls: new Set<string>(),
   ownedTextures: [] as any[],
+  ownedSpineTemplets: [] as any[],
   ownedObjects: new Set<any>(),
   budget: new ResourceBudget(),
   loading: new AbortController(),
@@ -202,10 +208,11 @@ async function boot() {
     alignH: "left",
     screenMode: "none",
   }
-  Object.assign(Laya.PlayerConfig, { resolution: stageConfig })
+  Object.assign(Laya.PlayerConfig, { resolution: stageConfig, spineVersion: DEFAULT_SPINE_VERSION })
   Object.assign(Laya.Config, { FPS: 60, isAntialias: true, useRetinalCanvas: false, isAlpha: false })
   disableRuntimeStorage()
   await Laya.init(stageConfig)
+  initSpineRuntime()
   if (!fgui.GRoot.inst.displayObject.parent) Laya.stage.addChild(fgui.GRoot.inst.displayObject)
   installResourceLoadBudget(runtime.loaderUrls, runtime.imageUrls)
   pickOverlay = createPickOverlay({
@@ -502,6 +509,11 @@ async function prepareAssets() {
   for (const [key, entry] of runtime.assets) {
     if (entry.resource.kind === "font") prepareBitmapFont(key, entry.resource as UamAssetResource, entry.data)
   }
+  for (const [key, entry] of runtime.assets) {
+    if (entry.resource.kind === "spine") {
+      await prepareSpineAsset(key, entry.resource as UamAssetResource, entry.data)
+    }
+  }
 }
 
 async function loadTexture(data: ArrayBuffer, path: string) {
@@ -716,9 +728,13 @@ async function buildNode(record: ComponentRecord, node: UamDisplayNode, path: st
   else if (node.kind === "tree") object = newObject(fgui.GTree)
   else if (node.kind === "loader") object = await buildLoader(record, node, path, ancestry)
   else if (node.kind === "loader3D") {
-    object = newObject(fgui.GComponent)
     const ref = parseFairyUrl(node.url)
-    const prepared = ref ? runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId)) : undefined
+    const prepared = ref ? runtime.prepared.get(resolveBranchedAssetKey(ref.packageId, ref.resourceId)) : undefined
+    if (prepared?.spineTemplet && typeof fgui.GLoader3D === "function") {
+      object = newObject(fgui.GLoader3D)
+    } else {
+      object = newObject(fgui.GComponent)
+    }
     if (prepared?.skeleton) {
       naturalWidth = prepared.skeleton.width
       naturalHeight = prepared.skeleton.height
@@ -861,7 +877,11 @@ async function applyNodeSpecific(record: ComponentRecord, object: any, node: Uam
     object.fillAmount = normalizeFillAmount(node.fillAmount)
     object.updateLayout?.()
   } else if (node.kind === "loader3D") {
-    renderLoader3DPlaceholder(object, node, path)
+    if (object instanceof fgui.GLoader3D) {
+      applyLoader3DSpine(object, node, path)
+    } else {
+      renderLoader3DPlaceholder(object, node, path)
+    }
   } else if (["button", "label", "comboBox", "progressBar", "slider"].includes(node.kind)) {
     applyDerivedProperties(record, object, node)
   }
@@ -1699,8 +1719,8 @@ function captureGearBaseline(object: any, gear: Exclude<UamGearBinding, { kind: 
     }
   }
   if (gear.kind === "animation") {
-    const { frame, playing } = object
-    return () => applyGearValue(object, gear, { frame, playing })
+    const { frame, playing, animationName, skinName } = object
+    return () => applyGearValue(object, gear, { frame, playing, animationName, skinName })
   }
   if (gear.kind === "fontSize") {
     const target = "fontSize" in object ? object : findChildByName(object, "title")
@@ -1787,8 +1807,10 @@ function applyGearValue(object: any, gear: Exclude<UamGearBinding, { kind: "disp
     setObjectColor(object, value.color)
     if (value.outlineColor && "strokeColor" in object) object.strokeColor = value.outlineColor
   } else if (gear.kind === "animation") {
-    if ("frame" in object) object.frame = value.frame
-    if ("playing" in object) object.playing = value.playing
+    if ("frame" in object && value.frame !== undefined) object.frame = value.frame
+    if ("playing" in object && value.playing !== undefined) object.playing = value.playing
+    if ("animationName" in object && typeof value.animationName === "string") object.animationName = value.animationName
+    if ("skinName" in object && typeof value.skinName === "string") object.skinName = value.skinName
   } else if (gear.kind === "text") setTextTarget(object, value.text)
   else if (gear.kind === "icon") setIconTarget(object, value.icon)
   else if (gear.kind === "fontSize") {
@@ -2384,6 +2406,10 @@ function resetScene() {
   runtime.rootRecord = null
   for (const fontName of runtime.bitmapFonts) Laya.Text.unregisterBitmapFont?.(fontName, true)
   runtime.bitmapFonts = []
+  for (const templet of runtime.ownedSpineTemplets) {
+    try { templet.destroy?.() } catch {}
+  }
+  runtime.ownedSpineTemplets = []
   for (const texture of runtime.ownedTextures) {
     try { texture.destroy?.() } catch {}
   }
@@ -2605,9 +2631,177 @@ function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuf
   return { kind, spineVersion, width: width || 120, height: height || 120, anchorX, anchorY, animations, skins }
 }
 
+function resourceFileName(resource: UamAssetResource): string {
+  return (
+    ("fileName" in resource && resource.fileName ? resource.fileName : "")
+    || ("file" in resource && resource.file ? resource.file : "")
+    || resource.name
+    || ""
+  )
+}
+
+function resourceFolderPath(resource: UamAssetResource): string {
+  const raw = (resource.path || "/").replaceAll("\\", "/")
+  return raw.endsWith("/") ? raw : `${raw}/`
+}
+
+async function prepareSpineAsset(key: string, resource: UamAssetResource, data: ArrayBuffer) {
+  const prepared = runtime.prepared.get(key)
+  if (!prepared || resource.kind !== "spine") return
+  if (!isSpineRuntimeAvailable()) {
+    prepared.spineError = "LayaAir Spine 运行时未加载"
+    return
+  }
+
+  const [packageId] = splitResourceKey(key)
+  const skeletonFile = resourceFileName(resource)
+  const skeletonFolder = resourceFolderPath(resource)
+  const stem = skeletonFile.replace(/\.(?:json|skel(?:\.bytes)?|bin)$/i, "").toLowerCase()
+  const pmaStem = stem.replace(/-(?:pro|ess)$/i, "-pma")
+  const requireIds = resource.skeleton?.requireIds ?? []
+  const atlasNames = (resource.skeleton?.atlasNames ?? []).map((name) => name.toLowerCase())
+
+  // 1. Locate companion `.atlas` / `.atlas.txt` bytes (prefer explicit requireIds, then same-package folder fallback).
+  let atlasEntry: ViewerScene["assets"][number] | undefined
+  for (const reqId of requireIds) {
+    const candidate = runtime.assets.get(resourceKey(packageId, reqId))
+    if (!candidate) continue
+    const name = resourceFileName(candidate.resource as UamAssetResource).toLowerCase()
+    if (candidate.resource.kind === "misc" || /\.atlas(?:\.txt)?$/i.test(name)) {
+      atlasEntry = candidate
+      break
+    }
+  }
+  if (!atlasEntry) {
+    const candidateNames = new Set([
+      `${stem}.atlas`,
+      `${stem}.atlas.txt`,
+      `${pmaStem}.atlas`,
+      `${pmaStem}.atlas.txt`,
+      ...atlasNames.flatMap((name) => [name, `${name}.atlas`, `${name}.atlas.txt`]),
+    ])
+    for (const [assetKey, candidate] of runtime.assets) {
+      if (!assetKey.startsWith(`${packageId}/`)) continue
+      const res = candidate.resource as UamAssetResource
+      const file = resourceFileName(res).toLowerCase()
+      const base = file.slice(file.lastIndexOf("/") + 1)
+      if (!candidateNames.has(base) && !candidateNames.has(res.name.toLowerCase())) continue
+      if (resourceFolderPath(res) === skeletonFolder || !atlasEntry) {
+        atlasEntry = candidate
+        if (resourceFolderPath(res) === skeletonFolder) break
+      }
+    }
+  }
+  if (!atlasEntry) {
+    prepared.spineError = `缺少 Spine 配套 .atlas 资源 (${skeletonFile})`
+    return
+  }
+
+  const atlasText = new TextDecoder("utf-8").decode(new Uint8Array(atlasEntry.data))
+
+  // 2. Build texture lookup: explicit requireIds first, then same-folder / same-package images by basename.
+  const requiredImagesByBase = new Map<string, any>()
+  for (const reqId of requireIds) {
+    const reqPrepared = runtime.prepared.get(resourceKey(packageId, reqId))
+    if (reqPrepared?.resource.kind !== "image" || !reqPrepared.texture) continue
+    const file = resourceFileName(reqPrepared.resource).replaceAll("\\", "/")
+    const base = file.slice(file.lastIndexOf("/") + 1).toLowerCase()
+    if (base) requiredImagesByBase.set(base, reqPrepared.texture)
+    if (reqPrepared.resource.name) requiredImagesByBase.set(reqPrepared.resource.name.toLowerCase(), reqPrepared.texture)
+  }
+
+  const resolveTexture2D = (pageName: string) => {
+    const lower = pageName.toLowerCase()
+    const direct = requiredImagesByBase.get(lower)
+    if (direct) return direct
+    let packageFallback: any
+    for (const [assetKey, candidate] of runtime.prepared) {
+      if (!assetKey.startsWith(`${packageId}/`) || candidate.resource.kind !== "image" || !candidate.texture) continue
+      const file = resourceFileName(candidate.resource).replaceAll("\\", "/")
+      const base = file.slice(file.lastIndexOf("/") + 1).toLowerCase()
+      if (base !== lower && candidate.resource.name.toLowerCase() !== lower) continue
+      if (resourceFolderPath(candidate.resource) === skeletonFolder) return candidate.texture
+      packageFallback ??= candidate.texture
+    }
+    return packageFallback
+  }
+
+  try {
+    const signal = AbortSignal.any([runtime.loading.signal, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
+    const built = await buildSpineTempletFromMemory({
+      fileName: skeletonFile,
+      skeletonBytes: data,
+      atlasText,
+      resolveTexture2D,
+      declaredSpineVersion: prepared.skeleton?.spineVersion,
+      signal,
+    })
+    runtime.ownedSpineTemplets.push(built.templet)
+    prepared.spineTemplet = built.templet
+    prepared.spineVersionResolved = built.version
+    prepared.spineVersionExact = built.exactVersion
+    if (prepared.skeleton) {
+      if (prepared.skeleton.animations.length === 0 && built.animations.length > 0) {
+        prepared.skeleton.animations = built.animations
+      }
+      if (prepared.skeleton.skins.length === 0 && built.skins.length > 0) {
+        prepared.skeleton.skins = built.skins
+      }
+      if (!prepared.skeleton.spineVersion && built.detectedVersion) {
+        prepared.skeleton.spineVersion = built.detectedVersion
+      }
+    }
+  } catch (error) {
+    prepared.spineError = formatError(error)
+  }
+}
+
+function applyLoader3DSpine(object: any, node: Extract<UamDisplayNode, { kind: "loader3D" }>, path: string) {
+  const ref = parseFairyUrl(node.url)
+  const prepared = ref ? runtime.prepared.get(resolveBranchedAssetKey(ref.packageId, ref.resourceId)) : undefined
+  const skeleton = prepared?.skeleton
+  const templet = prepared?.spineTemplet
+  if (!prepared || !skeleton || !templet) return
+
+  if (prepared.spineVersionExact === false && skeleton.spineVersion) {
+    addDiagnostic(
+      "warning",
+      "loader3d_spine_version_fallback",
+      path,
+      `Spine 版本 "${skeleton.spineVersion}" 未精确匹配，已使用 Spine ${prepared.spineVersionResolved} 运行时兼容渲染。`,
+    )
+  }
+  if (node.animationName && skeleton.animations.length > 0 && !skeleton.animations.includes(node.animationName)) {
+    addDiagnostic("warning", "loader3d_animation_missing", path, `Spine 动画 "${node.animationName}" 不在可用列表 [${skeleton.animations.join(", ")}] 中。`)
+  }
+  if (node.skinName && skeleton.skins.length > 0 && !skeleton.skins.includes(node.skinName)) {
+    addDiagnostic("warning", "loader3d_skin_missing", path, `Spine 皮肤 "${node.skinName}" 不在可用列表 [${skeleton.skins.join(", ")}] 中。`)
+  }
+
+  const srcW = Math.max(1, skeleton.width || Math.round(Number(templet.width) || 0) || Math.round(object.width) || 120)
+  const srcH = Math.max(1, skeleton.height || Math.round(Number(templet.height) || 0) || Math.round(object.height) || 120)
+  object.sourceWidth = srcW
+  object.sourceHeight = srcH
+  object._align = horizontalAlign(node.align)
+  object._verticalAlign = verticalAlign(node.vAlign)
+  object._fill = node.fill
+  object._shrinkOnly = node.shrinkOnly
+  object._autoSize = node.autoSize
+  object._animationName = node.animationName || ""
+  object._skinName = node.skinName || ""
+  object._playing = node.playing
+  object._frame = node.frame
+  object._loop = node.loop
+  object._color = node.color || "#FFFFFF"
+
+  const spineSkeleton = createSpineSkeletonForTemplet(templet)
+  const anchor = new Laya.Point(skeleton.anchorX, skeleton.anchorY)
+  object.setSkeleton(spineSkeleton, anchor)
+}
+
 function renderLoader3DPlaceholder(object: any, node: Extract<UamDisplayNode, { kind: "loader3D" }>, path: string) {
   const ref = parseFairyUrl(node.url)
-  const prepared = ref ? runtime.prepared.get(resourceKey(ref.packageId, ref.resourceId)) : undefined
+  const prepared = ref ? runtime.prepared.get(resolveBranchedAssetKey(ref.packageId, ref.resourceId)) : undefined
   const skeleton = prepared?.skeleton
   const boxW = Math.max(24, Math.round(object.width || skeleton?.width || 120))
   const boxH = Math.max(24, Math.round(object.height || skeleton?.height || 120))
@@ -2626,6 +2820,10 @@ function renderLoader3DPlaceholder(object: any, node: Extract<UamDisplayNode, { 
     statusColor = "#ef4444"
     statusNote = "骨骼资源缺失"
     addDiagnostic("error", "loader3d_resource_missing", path, `Loader3D 骨骼资源缺失：${node.url}`)
+  } else if (prepared.spineError) {
+    statusColor = "#ef4444"
+    statusNote = "Spine 加载失败"
+    addDiagnostic("error", "loader3d_spine_load_failed", path, `Spine 运行时加载失败：${prepared.spineError}`)
   } else {
     if (node.animationName && skeleton.animations.length > 0 && !skeleton.animations.includes(node.animationName)) {
       statusColor = "#f59e0b"

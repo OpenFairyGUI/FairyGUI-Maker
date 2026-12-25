@@ -8,6 +8,7 @@ import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
 import { checkBudget, checkImageDimensions, checkRuntimeMetadata, createMetadataBudget, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
+import { buildSpineTempletFromMemory, DEFAULT_SPINE_VERSION, initSpineRuntime, isSpineRuntimeAvailable } from "./spine-runtime"
 import { parseStringsXmlToRecord } from "./strings-xml"
 import {
   type ViewerCommand,
@@ -39,6 +40,8 @@ const runtime = {
   audios: new Map<string, HTMLAudioElement>(),
   blobUrls: [] as string[],
   ownedTextures: [] as any[],
+  ownedSpineTemplets: [] as any[],
+  spineItems: [] as Array<{ item: any; skeletonPath: string; atlasPath: string | null; dir: string }>,
   ownedObjects: new Set<any>(),
   budget: new ResourceBudget(),
   loading: new AbortController(),
@@ -97,10 +100,11 @@ async function boot() {
     alignH: "left",
     screenMode: "none",
   }
-  Object.assign(Laya.PlayerConfig, { resolution })
+  Object.assign(Laya.PlayerConfig, { resolution, spineVersion: DEFAULT_SPINE_VERSION })
   Object.assign(Laya.Config, { FPS: 60, isAntialias: true, useRetinalCanvas: false, isAlpha: false })
   disableRuntimeStorage()
   await Laya.init(resolution)
+  initSpineRuntime()
   if (!fgui.GRoot.inst.displayObject.parent) Laya.stage.addChild(fgui.GRoot.inst.displayObject)
   installResourceLoadBudget(runtime.loaderUrls, runtime.imageUrls)
   installConstructionBudget()
@@ -318,7 +322,9 @@ function applyPlayerLocalizationAndBranch() {
           for (let i = 0; i < original.length; i += 1) table[i] = original[i]
         }
       }
-      if (item && typeof item.decoded === "boolean") item.decoded = false
+      if (item && typeof item.decoded === "boolean" && !(item.type === fgui.PackageItemType.Spine && item.templet)) {
+        item.decoded = false
+      }
     }
   }
   fgui.UIPackage.branch = runtime.branch || ""
@@ -383,7 +389,10 @@ async function loadArtifact(source: PlayerRenderSource) {
     if (loaded.id !== pkg.packageId || loaded.name !== pkg.packageName) throw new Error(`FairyGUI 包身份不匹配：${pkg.binaryPath}`)
   }
   const byUrl = new Map(artifact.files.map(file => [artifactFileUrl(artifact.artifactId, file.path), file]))
+  const byLowerPath = new Map(artifact.files.map(file => [file.path.toLowerCase(), file]))
   const required = new Set<string>()
+  const spineItems: typeof runtime.spineItems = []
+  const declaredPackageAtlases = new Set<string>()
   for (const packageId of runtime.packageIds) {
     for (const item of fgui.UIPackage.getById(packageId).getItems()) {
       if (![fgui.PackageItemType.Atlas, fgui.PackageItemType.Sound, fgui.PackageItemType.Misc, fgui.PackageItemType.Spine, fgui.PackageItemType.DragonBones].includes(item.type) || !item.file) continue
@@ -392,8 +401,49 @@ async function loadArtifact(source: PlayerRenderSource) {
       if (!file) throw new Error(`Artifact resource not found: ${item.file}`)
       item.file = artifactFileUrl(artifact.artifactId, file.path)
       required.add(file.path)
+      if (item.type === fgui.PackageItemType.Atlas) declaredPackageAtlases.add(file.path.toLowerCase())
+      if (item.type === fgui.PackageItemType.Spine) {
+        const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/") + 1) : ""
+        const baseName = file.path.slice(dir.length)
+        const stem = baseName.replace(/\.(?:json|skel(?:\.bytes)?|bin)$/i, "")
+        const pmaStem = stem.replace(/-(?:pro|ess)$/i, "-pma")
+        const atlasCandidates = [
+          `${dir}${stem}.atlas`,
+          `${dir}${stem}.atlas.txt`,
+          ...(pmaStem !== stem ? [`${dir}${pmaStem}.atlas`, `${dir}${pmaStem}.atlas.txt`] : []),
+        ]
+        let atlasPath: string | null = null
+        for (const candidate of atlasCandidates) {
+          const matched = byLowerPath.get(candidate.toLowerCase())
+          if (matched) {
+            atlasPath = matched.path
+            required.add(matched.path)
+            break
+          }
+        }
+        spineItems.push({ item, skeletonPath: file.path, atlasPath, dir })
+      }
     }
   }
+  if (spineItems.length > 0) {
+    // Include sibling raster texture pages (non-package-atlas PNG/WebP/JPG) in the same directory as each Spine item.
+    const packagePrefixes = artifact.packages.map((pkg) => pkg.packageName.toLowerCase())
+    const spineDirs = new Set(spineItems.map((entry) => entry.dir))
+    for (const file of artifact.files) {
+      const fileDir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/") + 1) : ""
+      if (!spineDirs.has(fileDir)) continue
+      if (!/\.(?:png|webp|jpe?g)$/i.test(file.path)) continue
+      const lowerPath = file.path.toLowerCase()
+      if (declaredPackageAtlases.has(lowerPath)) continue
+      const baseLower = file.path.slice(fileDir.length).toLowerCase()
+      const isOtherPackageAtlas = packagePrefixes.some((prefix) =>
+        baseLower.startsWith(`${prefix}_atlas`) && /^_atlas\d+(?:_\d+)?\.(?:png|webp|jpe?g)$/.test(baseLower.slice(prefix.length)),
+      )
+      if (isOtherPackageAtlas) continue
+      required.add(file.path)
+    }
+  }
+  runtime.spineItems = spineItems
   runtime.requiredFiles = [...required]
   for (const filePath of required) {
     const file = byUrl.get(artifactFileUrl(artifact.artifactId, filePath))!
@@ -407,6 +457,8 @@ async function loadArtifact(source: PlayerRenderSource) {
 
 async function preloadArtifactFiles(artifact: ArtifactManifest, readFile: (path: string) => Uint8Array<ArrayBuffer>) {
   const metadata = new Map(artifact.files.map(file => [file.path, file]))
+  const texturesByLowerPath = new Map<string, any>()
+  const rawBytesByPath = new Map<string, Uint8Array<ArrayBuffer>>()
   for (const filePath of runtime.requiredFiles) {
     const file = metadata.get(filePath)!
     const url = artifactFileUrl(artifact.artifactId, file.path)
@@ -423,6 +475,7 @@ async function preloadArtifactFiles(artifact: ArtifactManifest, readFile: (path:
       runtime.imageUrls.add(url)
       const texture = await loadRuntimeTexture(blobUrl, signal)
       Laya.loader.cacheRes(url, texture)
+      texturesByLowerPath.set(file.path.toLowerCase(), texture)
     } else if (file.mimeType.startsWith("audio/")) {
       const blobUrl = URL.createObjectURL(new Blob([bytes], { type: file.mimeType }))
       runtime.blobUrls.push(blobUrl)
@@ -435,7 +488,30 @@ async function preloadArtifactFiles(artifact: ArtifactManifest, readFile: (path:
         }
       }
     } else {
+      rawBytesByPath.set(file.path, bytes)
       Laya.loader.cacheRes(url, bytes.buffer)
+    }
+  }
+
+  if (runtime.spineItems.length > 0 && isSpineRuntimeAvailable()) {
+    for (const entry of runtime.spineItems) {
+      if (!entry.atlasPath) continue
+      const skeletonBytes = rawBytesByPath.get(entry.skeletonPath)
+      const atlasBytes = rawBytesByPath.get(entry.atlasPath)
+      if (!skeletonBytes || !atlasBytes) continue
+      const atlasText = new TextDecoder("utf-8").decode(atlasBytes)
+      const signal = AbortSignal.any([runtime.loading.signal, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
+      const built = await buildSpineTempletFromMemory({
+        fileName: entry.skeletonPath,
+        skeletonBytes: skeletonBytes.buffer,
+        atlasText,
+        resolveTexture2D: (pageName) => texturesByLowerPath.get(`${entry.dir}${pageName}`.toLowerCase()),
+        signal,
+      })
+      runtime.ownedSpineTemplets.push(built.templet)
+      entry.item.templet = built.templet
+      entry.item.decoded = true
+      Laya.loader.cacheRes(entry.item.file, built.templet)
     }
   }
 }
@@ -703,7 +779,10 @@ function resetArtifact() {
   runtime.rootPackageId = ""
   runtime.resourcesLoaded = false
   runtime.requiredFiles = []
+  runtime.spineItems = []
   runtime.manifest = null
+  for (const templet of runtime.ownedSpineTemplets) { try { templet.destroy?.() } catch {} }
+  runtime.ownedSpineTemplets = []
   for (const texture of runtime.ownedTextures) { try { texture.destroy?.() } catch {} }
   runtime.ownedTextures = []
   for (const url of runtime.loaderUrls) { try { Laya.loader.clearRes(url) } catch {} }

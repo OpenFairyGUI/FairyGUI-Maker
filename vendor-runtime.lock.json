@@ -28,6 +28,66 @@
       "sha256": "eb06ea6891e11430379e26565b0a3ed8f9d826ba9fdc5d3ba222e4e2ba45228f"
     },
     {
+      "path": "public/viewer-runtime/laya.spine.js",
+      "sourcePath": "engine/libs/laya.spine.js",
+      "upstream": "https://github.com/layabox/LayaAir",
+      "upstreamVersion": "3.4.4",
+      "origin": "layaair-ide-minified",
+      "license": "MIT",
+      "byteLength": 135557,
+      "sha256": "9439ef1cbaaa20cd2db3a12f3ddc42591d64f0d3730476da6f375ffc61da3a7c"
+    },
+    {
+      "path": "public/viewer-runtime/spine-core-3.7.js",
+      "sourcePath": "engine/libs/spine-core-3.7.js",
+      "upstream": "https://github.com/EsotericSoftware/spine-runtimes",
+      "upstreamVersion": "3.7",
+      "origin": "layaair-ide-minified",
+      "license": "Spine-Runtimes-License",
+      "byteLength": 114995,
+      "sha256": "9e8e8b7f09b2e58c9272e56951df291282828bdb11c53a2d66310424ebd6ee2d"
+    },
+    {
+      "path": "public/viewer-runtime/spine-core-3.8.js",
+      "sourcePath": "engine/libs/spine-core-3.8.js",
+      "upstream": "https://github.com/EsotericSoftware/spine-runtimes",
+      "upstreamVersion": "3.8",
+      "origin": "layaair-ide-minified",
+      "license": "Spine-Runtimes-License",
+      "byteLength": 141120,
+      "sha256": "8d4f94caa1033effc1dbbca76968843ccf0b7a9b5f44410386515f423f5de49b"
+    },
+    {
+      "path": "public/viewer-runtime/spine-core-4.0.js",
+      "sourcePath": "engine/libs/spine-core-4.0.js",
+      "upstream": "https://github.com/EsotericSoftware/spine-runtimes",
+      "upstreamVersion": "4.0",
+      "origin": "layaair-ide-minified",
+      "license": "Spine-Runtimes-License",
+      "byteLength": 146342,
+      "sha256": "6b50f66f6ff822bdfef1f411319322b7d87390220a0ffa7b0f216bc3cad31571"
+    },
+    {
+      "path": "public/viewer-runtime/spine-core-4.1.js",
+      "sourcePath": "engine/libs/spine-core-4.1.js",
+      "upstream": "https://github.com/EsotericSoftware/spine-runtimes",
+      "upstreamVersion": "4.1",
+      "origin": "layaair-ide-minified",
+      "license": "Spine-Runtimes-License",
+      "byteLength": 153038,
+      "sha256": "e25c8f3f287ebc4e04e9ad61ac2256c6eb870bca675053faa0523256b5fa794e"
+    },
+    {
+      "path": "public/viewer-runtime/spine-core-4.2.js",
+      "sourcePath": "engine/libs/spine-core-4.2.js",
+      "upstream": "https://github.com/EsotericSoftware/spine-runtimes",
+      "upstreamVersion": "4.2",
+      "origin": "layaair-ide-minified",
+      "license": "Spine-Runtimes-License",
+      "byteLength": 170643,
+      "sha256": "bf7d3e6f868dae5176e795eee2fb1e5b4db7ee864a73b90085cd13be0477b7e0"
+    },
+    {
       "path": "public/viewer-runtime/fairygui.js",
       "sourcePath": "assets/fairygui/fairygui.js",
       "upstream": "https://github.com/fairygui/FairyGUI-layabox",

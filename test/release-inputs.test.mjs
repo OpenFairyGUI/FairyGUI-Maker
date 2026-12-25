@@ -12,7 +12,7 @@ test("release inputs reject runtime, provenance, notice and repository drift", a
     await cp("public/viewer-runtime", path.join(root, "public/viewer-runtime"), { recursive: true })
     for (const file of ["package.json", "vendor-runtime.lock.json", "THIRD_PARTY_NOTICES.md"]) await cp(file, path.join(root, file))
     const verify = (githubRepository = "OpenFairyGUI/FairyGUI-Maker") => verifyReleaseInputs(root, { githubRepository })
-    assert.equal((await verify()).files, 3)
+    assert.equal((await verify()).files, 9)
     await assert.rejects(verify("somebody/another-repository"), /declared repository/)
 
     const target = path.join(root, "public/viewer-runtime/fairygui.js")

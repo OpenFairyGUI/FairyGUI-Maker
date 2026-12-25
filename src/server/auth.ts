@@ -12,6 +12,12 @@ export const MAX_OWNER_SESSIONS = 32
 const STATIC_PUBLIC_RUNTIME_ASSETS = [
   "/viewer-runtime/laya.core.js",
   "/viewer-runtime/laya.webgl_2D.js",
+  "/viewer-runtime/laya.spine.js",
+  "/viewer-runtime/spine-core-3.7.js",
+  "/viewer-runtime/spine-core-3.8.js",
+  "/viewer-runtime/spine-core-4.0.js",
+  "/viewer-runtime/spine-core-4.1.js",
+  "/viewer-runtime/spine-core-4.2.js",
   "/viewer-runtime/fairygui.js",
 ] as const
 

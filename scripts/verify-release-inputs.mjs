@@ -4,7 +4,17 @@ import { readFile, readdir } from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
-const runtimeFiles = ["fairygui.js", "laya.core.js", "laya.webgl_2D.js"]
+const runtimeFiles = [
+  "fairygui.js",
+  "laya.core.js",
+  "laya.spine.js",
+  "laya.webgl_2D.js",
+  "spine-core-3.7.js",
+  "spine-core-3.8.js",
+  "spine-core-4.0.js",
+  "spine-core-4.1.js",
+  "spine-core-4.2.js",
+]
 const repository = "OpenFairyGUI/FairyGUI-Maker"
 
 export async function verifyReleaseInputs(root, { upstream = false, githubRepository = process.env.GITHUB_REPOSITORY } = {}) {
@@ -27,7 +37,11 @@ export async function verifyReleaseInputs(root, { upstream = false, githubReposi
   assert.deepEqual((await readdir(path.join(root, "public/viewer-runtime"))).filter((file) => file.endsWith(".js")).sort(), runtimeFiles)
   for (const file of lock.files) {
     assert.match(file.sourcePath, /^(?:[\w-]+\/)+[\w.-]+\.js$/)
-    assert.equal(file.license, "MIT")
+    const expectedLicense = path.basename(file.path).startsWith("spine-core-") ? "Spine-Runtimes-License" : "MIT"
+    assert.equal(file.license, expectedLicense)
+    if (expectedLicense === "Spine-Runtimes-License") {
+      assert.ok(notices.includes("Spine Runtimes License Agreement"), `Runtime notice is missing Spine Runtimes License text: ${file.path}`)
+    }
     assert.match(file.upstream, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/)
     assert.ok(Number.isSafeInteger(file.byteLength) && file.byteLength > 0)
     assert.match(file.sha256, /^[a-f0-9]{64}$/)
