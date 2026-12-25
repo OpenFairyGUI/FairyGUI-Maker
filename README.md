@@ -47,21 +47,21 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 
 ### 方式二：CLI 与无头 MCP Host（适合开发者 / 自动化评测）
 
-npm 包名为 `@openfairygui/fairygui-maker`，CLI 命令为 `fairygui-maker`，需要 Node.js `>=22.18`（当前已发布基线 `0.1.2`；源码构建可使用 `pnpm cli -- ...`）：
+npm 包名为 `@openfairygui/fairygui-maker`，CLI 命令为 `fairygui-maker`，需要 Node.js `>=22.18`（当前版本 `0.2.0`；源码构建可使用 `pnpm cli -- ...`）：
 
 ```powershell
 $env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
-npx @openfairygui/fairygui-maker@0.1.2
+npx @openfairygui/fairygui-maker@0.2.0
 ```
 
 服务默认监听 `127.0.0.1:3847`，输出 Workbench URL 与 MCP 端点 `http://127.0.0.1:3847/mcp`。常用参数：
 
 ```powershell
-npx @openfairygui/fairygui-maker@0.1.2 --port 3900
-npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data      # 等价 FAIRYGUI_MAKER_DATA_DIR
-npx @openfairygui/fairygui-maker@0.1.2 --allow-save E:\Projects\MyFairyGUI     # 仅本次进程预授权指定工程普通保存
-npx @openfairygui/fairygui-maker@0.1.2 --headless-browser msedge               # chrome | msedge | chromium；或 --no-headless
-npx @openfairygui/fairygui-maker@0.1.2 view E:\Projects\MyFairyGUI             # 只读快照预览模式（不注册写工具）
+npx @openfairygui/fairygui-maker@0.2.0 --port 3900
+npx @openfairygui/fairygui-maker@0.2.0 --data-dir E:\FairyGUI\maker-data      # 等价 FAIRYGUI_MAKER_DATA_DIR
+npx @openfairygui/fairygui-maker@0.2.0 --allow-save E:\Projects\MyFairyGUI     # 仅本次进程预授权指定工程普通保存
+npx @openfairygui/fairygui-maker@0.2.0 --headless-browser msedge               # chrome | msedge | chromium；或 --no-headless
+npx @openfairygui/fairygui-maker@0.2.0 view E:\Projects\MyFairyGUI             # 只读快照预览模式（不注册写工具）
 ```
 
 - **工作目录边界**：完整模式下 Backend 仅允许访问启动目录及其子目录，并自动排除 Maker 数据目录及其祖先工程；若启动目录就是工程本身，请通过 `--data-dir` 将私有数据目录放到工程外。
@@ -119,14 +119,14 @@ claude mcp add --transport http --scope local fairygui-maker http://127.0.0.1:38
 | Node.js / pnpm | Node.js `>=22.18`（CI 覆盖 Node 22 / 24）；pnpm `10.14.0` |
 | OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
 | 桌面壳 | Electron 45（内置 Node 24 与 Chromium，打包排除 `playwright-core`） |
-| 渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（Viewer 协议 v7） |
+| 渲染 Runtime | 冻结的 LayaAir `3.4.4`（含 Spine `3.7–4.2` 运行时）+ FairyGUI Web Runtime（Viewer 协议 v7） |
 | 浏览器（Web Workbench 模式） | 稳定版 Chrome / Edge（目录绑定依赖 File System Access API） |
 
 ## 升级与卸载
 
 ```powershell
-npx -y @openfairygui/fairygui-maker@0.1.2 --version
-npm install --global @openfairygui/fairygui-maker@0.1.2
+npx -y @openfairygui/fairygui-maker@0.2.0 --version
+npm install --global @openfairygui/fairygui-maker@0.2.0
 npm uninstall --global @openfairygui/fairygui-maker
 ```
 

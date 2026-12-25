@@ -10,20 +10,20 @@ import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
   当前版本仅供本地实验评估、原型验证与参与开发，暂不建议用于正式商业项目生产环境；试用前请先备份 `.fairy` 工程副本。
 </Aside>
 
-## 桌面端 Studio（推荐 · 当前预览 `v0.2.0-rc.2`）
+## 桌面端 Studio（推荐 · 当前版本 `v0.2.0`）
 
 桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge，并**内置官方 7 屏示例工程《果冻消消乐》**（启动页一键打开即可试用）。每个版本均附带 `SHA256SUMS.txt` 校验清单，安装前可自行核验文件哈希。
 
 <CardGrid>
   <Card title="Windows (x64)" icon="laptop">
-    提供 **NSIS 安装包**（`FairyGUI-Maker-0.2.0-rc.2-win-x64-setup.exe`）与免安装 **Portable 便携版**（`FairyGUI-Maker-0.2.0-rc.2-win-x64-portable.exe`）。
+    提供 **NSIS 安装包**（`FairyGUI-Maker-0.2.0-win-x64-setup.exe`）与免安装 **Portable 便携版**（`FairyGUI-Maker-0.2.0-win-x64-portable.exe`）。
 
-    [下载 v0.2.0-rc.2 预发布版 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0-rc.2)
+    [下载 v0.2.0 发行版 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0)
   </Card>
   <Card title="macOS (Apple Silicon & Intel)" icon="apple">
-    分别提供 `arm64`（M 系列芯片）与 `x64`（Intel 芯片）的 **DMG** 与 **ZIP** 发行包（`FairyGUI-Maker-0.2.0-rc.2-mac-{arm64,x64}.{dmg,zip}`）。
+    分别提供 `arm64`（M 系列芯片）与 `x64`（Intel 芯片）的 **DMG** 与 **ZIP** 发行包（`FairyGUI-Maker-0.2.0-mac-{arm64,x64}.{dmg,zip}`）。
 
-    [下载 v0.2.0-rc.2 预发布版 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0-rc.2)
+    [下载 v0.2.0 发行版 →](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0)
   </Card>
 </CardGrid>
 
@@ -63,17 +63,17 @@ pnpm package:mac:x64    # macOS Intel (x64) DMG + ZIP
 
 ## npm CLI 与无头 MCP Host
 
-适合习惯终端与自动化评测的开发者，仅需 Node.js `>=22.18`（已发布基线包 `@openfairygui/fairygui-maker@0.1.2`）：
+适合习惯终端与自动化评测的开发者，仅需 Node.js `>=22.18`（`@openfairygui/fairygui-maker@0.2.0`）：
 
 ```powershell
 $env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
-npx @openfairygui/fairygui-maker@0.1.2
+npx @openfairygui/fairygui-maker@0.2.0
 ```
 
 全局安装或升级 / 卸载：
 
 ```powershell
-npm install --global @openfairygui/fairygui-maker@0.1.2
+npm install --global @openfairygui/fairygui-maker@0.2.0
 fairygui-maker --version
 npm uninstall --global @openfairygui/fairygui-maker
 ```
@@ -91,5 +91,5 @@ npm uninstall --global @openfairygui/fairygui-maker
 | 桌面端运行时 | 内置 Node 24 与 Chromium（无需额外安装） |
 | CLI 运行时 | Node.js `>=22.18`（CI 覆盖 Node 22 / 24） |
 | OpenFairyGUI 内核 | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
-| 内嵌渲染 Runtime | 冻结的 LayaAir `3.4.4` + FairyGUI Web Runtime（协议 v7） |
+| 内嵌渲染 Runtime | 冻结的 LayaAir `3.4.4`（含 Spine `3.7–4.2` 运行时）+ FairyGUI Web Runtime（协议 v7） |
 | 浏览器（纯 Web Workbench 模式） | 当前稳定版 Chrome / Edge（交互目录授权依赖 File System Access API） |

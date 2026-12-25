@@ -49,16 +49,16 @@ Package: `@openfairygui/fairygui-maker` · CLI: `fairygui-maker` · Requires Nod
 
 ```powershell
 $env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
-npx @openfairygui/fairygui-maker@0.1.2
+npx @openfairygui/fairygui-maker@0.2.0
 ```
 
 Listens on `127.0.0.1:3847` by default and exposes the Workbench plus Streamable HTTP MCP at `http://127.0.0.1:3847/mcp`:
 
 ```powershell
-npx @openfairygui/fairygui-maker@0.1.2 --port 3900
-npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data
-npx @openfairygui/fairygui-maker@0.1.2 --allow-save E:\Projects\MyFairyGUI
-npx @openfairygui/fairygui-maker@0.1.2 view E:\Projects\MyFairyGUI          # read-only snapshot mode
+npx @openfairygui/fairygui-maker@0.2.0 --port 3900
+npx @openfairygui/fairygui-maker@0.2.0 --data-dir E:\FairyGUI\maker-data
+npx @openfairygui/fairygui-maker@0.2.0 --allow-save E:\Projects\MyFairyGUI
+npx @openfairygui/fairygui-maker@0.2.0 view E:\Projects\MyFairyGUI          # read-only snapshot mode
 ```
 
 Full mode registers **23** Maker MCP tools alongside OpenFairyGUI Backend tools (`view` mode exposes **14** read-only/preview/baseline tools only). The portable Agent Skill lives in [`.agents/skills/use-fairygui-maker/SKILL.md`](./.agents/skills/use-fairygui-maker/SKILL.md).
@@ -70,7 +70,7 @@ Full mode registers **23** Maker MCP tools alongside OpenFairyGUI Backend tools 
 | Node.js / pnpm | Node.js `>=22.18` (CI covers 22 & 24); pnpm `10.14.0` |
 | OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
 | Desktop Shell | Electron 45 (bundled Node 24 & Chromium; `playwright-core` excluded from desktop builds) |
-| Browser Runtime | Frozen LayaAir `3.4.4` + FairyGUI Web Runtime (Viewer protocol v7) |
+| Browser Runtime | Frozen LayaAir `3.4.4` (with Spine `3.7–4.2` runtimes) + FairyGUI Web Runtime (Viewer protocol v7) |
 
 ## Documentation
 

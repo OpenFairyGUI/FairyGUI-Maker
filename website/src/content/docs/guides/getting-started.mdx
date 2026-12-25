@@ -37,7 +37,7 @@ FairyGUI Maker 同时覆盖 **桌面端可视化工作台（设计师 / 策划 /
 ```powershell
 # 进入已授权的工程父目录，切勿从磁盘根目录启动
 $env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
-npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data
+npx @openfairygui/fairygui-maker@0.2.0 --data-dir E:\FairyGUI\maker-data
 ```
 
 启动后默认提供：
@@ -48,14 +48,14 @@ npx @openfairygui/fairygui-maker@0.1.2 --data-dir E:\FairyGUI\maker-data
 
 ```powershell
 # 只读预览官方示例或任意本地工程（仅暴露 14 个只读/预览/基线工具，不注册任何工程写工具）
-npx @openfairygui/fairygui-maker@0.1.2 view ./examples/jelly-match-demo
+npx @openfairygui/fairygui-maker@0.2.0 view ./examples/jelly-match-demo
 
 # 无人值守评估时，为指定工程预授权普通保存（force / targetPath 仍须单次审批）
-npx @openfairygui/fairygui-maker@0.1.2 --allow-save E:\Projects\MyFairyGUI
+npx @openfairygui/fairygui-maker@0.2.0 --allow-save E:\Projects\MyFairyGUI
 
 # 指定或关闭无头浏览器（默认自动探测本机 Chrome / Edge）
-npx @openfairygui/fairygui-maker@0.1.2 --headless-browser msedge
-npx @openfairygui/fairygui-maker@0.1.2 --no-headless
+npx @openfairygui/fairygui-maker@0.2.0 --headless-browser msedge
+npx @openfairygui/fairygui-maker@0.2.0 --no-headless
 ```
 
 <Aside type="tip" title="下一步">

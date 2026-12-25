@@ -4,6 +4,28 @@
 
 ## Unreleased
 
+## 0.2.0
+
+> 首个同时分发 **Windows (`x64`) / macOS (`arm64` & `x64`)** 桌面端 Studio 安装包与 `@openfairygui/fairygui-maker@0.2.0` npm CLI 的正式实验里程碑版本（项目仍处于早期实验阶段，使用前请备份 `.fairy` 工程）。当前 macOS 安装包仍采用 ad-hoc 签名，首次打开请按 Release Notes 或官网下载页指引解除 Gatekeeper 隔离属性。
+
+### 核心新增（自 `0.2.0-rc.2` 以来）
+- **LayaAir 3.4.4 Spine 3.7–4.2 多版本实时运行时**：
+  - 在 `public/viewer-runtime/` 打包 LayaAir `3.4.4` 官方 `laya.spine.js`（MIT）与 `spine-core-3.7..4.2.js`（完整保留 Esoteric Software Spine Runtimes License 声明），新增 `src/runtime/spine-runtime.ts` 实现纯内存 `SpineTemplet` 构建、沙箱 CSP 下按需隔离加载与同画布多版本共存渲染。
+  - Viewer 与 Player 均实现 `GLoader3D` 真实 `Laya.SpineSkeleton` 渲染、Viewer `gearAni` 控制器实时换肤/切动作、Player 发布包 `.atlas`/`.atlas.txt` 与多页纹理自动预加载，并在资源缺失或损坏时平滑降级到占位框与明确诊断。
+- **桌面端 Studio 体验与工程治理全面增强**：
+  - 新增应用内更新检查器、UI 工艺体检（Craft Linter，含位图字体 `disableTrim` 与组件名冗余 `.xml` 护栏）、多语言 `i18n` / `branch` / 全屏画布预览、资源治理裁剪、客户端绑定代码生成与对话分段/历史归档/删除中止能力。
+  - 内置官方 7 屏 56 组件示例工程《果冻消消乐》（`examples/jelly-match-demo`，含三语、`en` 分支、Spine 与配套签到 PSD，并清理历史 `.xml.xml` 冗余文件名）。
+- **渲染内核与预览体验加固**：
+  - 接入 `@openfairygui/preview-kit@0.15.0`，强化 Pick 拾取遮罩/滚动区域裁剪与 `ResizeObserver` 同步，支持超大固定分辨率舞台 `showall` 缩放适配与 32 MiB 会话预算对齐；升级 OpenFairyGUI 依赖至 `0.14.0`。
+  - 新增三层 MCP 护栏（含 `preflight_transaction` / `apply_transaction` 自动剥离误填的组件尾缀 `.xml`）、Viewer 交付失步自动恢复，以及二进制发布前浮点几何与 `int16` 清洗。
+- **桌面打包瘦身与官网发布流水线**：
+  - 移除 `@napi-rs/canvas` 依赖并将 Figma/PSD 合成迁移至 `sharp` + `@resvg/resvg-js`，新增 Windows `afterPack` 精简钩子（移除无用 `dxcompiler.dll`）与最小化运行时依赖打包校验。
+  - 对齐品牌橙色主题、补充官网中英文示例展示与在线交互编辑器弹窗，并新增 Cloudflare Pages 官网自动部署工作流。
+- **发布门禁修复**：
+  - 修复无头渲染器启动期 `state_version_conflict` 竞态，以及 Maker Host 缺失 `/favicon.svg` 静态路由导致的浏览器门禁 404 诊断。
+
+> 包含此前 `0.2.0-rc.1` 与 `0.2.0-rc.2` 的全部桌面端 Studio、三端打包流水线、内置 BYOK/CLI Agent Runner、Design Hand-off 与外部媒体资源能力（详见下方历史候选版记录）。
+
 ## 0.2.0-rc.2 (Pre-release · Desktop Preview)
 
 > 首个完成全链路自动打包与资产上传验证的 **Windows (`x64`) / macOS (`arm64` & `x64`)** 桌面端预览候选版（GitHub Pre-release，暂不发布 npm `latest`）。修复 `v0.2.0-rc.1` 自动化上传作业缺少 `--repo` 参数与 `SHA256SUMS.txt` 跨平台换行归一化问题，并在上传前执行 `sha256sum -c` 自检。当前 macOS 包采用 ad-hoc 签名，首次打开请按 Release Notes 或官网下载页指引解除 Gatekeeper 隔离属性。
