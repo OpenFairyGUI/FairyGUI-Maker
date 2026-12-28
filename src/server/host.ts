@@ -212,6 +212,15 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       return null
     }
     const artifact = artifactStore.get(source.sourceId)
+    if (artifact?.source?.kind === "host-publish" && artifact.source.sessionId) {
+      const snap = runtime.getSession({ sessionId: artifact.source.sessionId })
+      if (snap.ok && snap.data.canonicalProjectPath) return snap.data.canonicalProjectPath
+      for (const project of projects.values()) {
+        if (project.backendSession?.sessionId === artifact.source.sessionId && project.fairyPath) {
+          return dirname(project.fairyPath)
+        }
+      }
+    }
     const projectPath = (artifact?.source as { projectPath?: string } | undefined)?.projectPath
     return typeof projectPath === "string" && projectPath ? projectPath : null
   }

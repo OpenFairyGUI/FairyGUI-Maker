@@ -190,6 +190,11 @@
         background-image: radial-gradient(circle at top center, var(--launcher-glow), transparent 42rem);
     }
 
+    .maker-launcher-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: var(--border) transparent;
+    }
+
     .maker-drag-region {
         -webkit-app-region: drag;
         app-region: drag;

@@ -704,9 +704,9 @@ export function DesktopChatPanel({
   const visibleThreads = threadFilter === "archived" ? archivedThreads : activeThreads
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden">
       {/* Chat Header */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b px-2.5 py-2">
         <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
@@ -1419,13 +1419,13 @@ export function DesktopChatPanel({
           className="w-full resize-none rounded-lg border bg-background px-2.5 py-2 text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         />
 
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-xs text-muted-foreground"
+              className="h-7 gap-1 px-1.5 text-[11px] text-muted-foreground"
               disabled={externalBusy || isStreaming}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1436,7 +1436,7 @@ export function DesktopChatPanel({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground"
+                className="h-7 gap-1 px-1.5 text-[11px] text-muted-foreground"
                 disabled={externalBusy || isStreaming}
                 title="导入本地 PSD / Figma (.fig) 设计稿并提取给 AI 按需拼装"
                 onClick={onPickDesignSource}
@@ -1449,12 +1449,12 @@ export function DesktopChatPanel({
                 type="button"
                 variant={figmaUrlInputOpen ? "secondary" : "ghost"}
                 size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground"
+                className="h-7 gap-1 px-1.5 text-[11px] text-muted-foreground"
                 disabled={externalBusy || isStreaming}
                 title="粘贴 Figma Frame 链接通过官方 REST API 直拉高保真切图与参考图"
                 onClick={() => setFigmaUrlInputOpen((prev) => !prev)}
               >
-                <Link2 className="size-3.5" />Figma 链接
+                <Link2 className="size-3.5" />Figma
               </Button>
             ) : null}
             {imageGenPrefs.enabled ? (
@@ -1462,20 +1462,20 @@ export function DesktopChatPanel({
                 type="button"
                 variant={imageGenPrefs.assetInsertMode === "confirm" ? "secondary" : "ghost"}
                 size="sm"
-                className="h-7 px-2 text-[11px] text-sky-700 dark:text-sky-300"
+                className="h-7 gap-1 px-1.5 text-[11px] text-sky-700 dark:text-sky-300"
                 disabled={externalBusy || isStreaming}
                 title={`AI 位图生图已开启（${getImageGenProviderPreset(imageGenPrefs.provider).shortName}，单轮上限 ${imageGenPrefs.maxImagesPerTurn} 张）。点击切换「自动入包 / 先选再入」。`}
                 onClick={toggleAssetInsertMode}
               >
                 <Sparkles className="size-3" />
-                {imageGenPrefs.assetInsertMode === "confirm" ? "素材:先选再入" : "素材:自动入包"}
+                {imageGenPrefs.assetInsertMode === "confirm" ? "先选再入" : "自动入包"}
               </Button>
             ) : (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-[11px] text-muted-foreground"
+                className="h-7 gap-1 px-1.5 text-[11px] text-muted-foreground"
                 disabled={externalBusy || isStreaming}
                 title="SVG 矢量切图已内置可用；点击打开「设置 → 图像生成」启用 AI 位图生图"
                 onClick={() => onOpenSettings("image-gen")}
@@ -1501,7 +1501,7 @@ export function DesktopChatPanel({
               type="button"
               size="sm"
               variant="destructive"
-              className="h-7 px-2.5 text-xs"
+              className="ml-auto h-7 shrink-0 px-2.5 text-xs"
               onClick={() => void desktop.abortChatTurn(streamingThreadId)}
             >
               <Square className="size-3" />停止
@@ -1510,7 +1510,7 @@ export function DesktopChatPanel({
             <Button
               type="button"
               size="sm"
-              className="h-7 px-3 text-xs"
+              className="ml-auto h-7 shrink-0 px-2.5 text-xs"
               disabled={externalBusy || !prompt.trim()}
               onClick={() => void sendMessage()}
             >

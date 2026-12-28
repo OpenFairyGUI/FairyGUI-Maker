@@ -58,7 +58,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react"
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import type { Layout, PanelImperativeHandle } from "react-resizable-panels"
 
 import { BrandLogo } from "@/components/brand-logo"
@@ -130,6 +130,7 @@ import {
 } from "@/lib/stress-test"
 import { classifyViewerDeliveryError, readViewerProject, startViewerRenderer, type ViewerProjectBundle, type ViewerRendererHandle } from "@/lib/viewer"
 import type { VisualBaselinesDesktopContext } from "@/visual-baselines"
+import type { ArtifactManifest } from "../artifact-protocol"
 import type { ProjectAssetAnalysis } from "../asset-analysis"
 import type { DesktopPublishResult, SliceTransferFile } from "../desktop/ipc-contract"
 import type { DesktopUpdateStateSnapshot } from "../desktop/updater"
@@ -156,6 +157,28 @@ function hasUiSpecContent(spec: ProjectUiSpec | null | undefined): boolean {
     || Boolean(spec.layoutRules.trim())
     || Boolean(spec.forbiddenPatterns.trim())
     || Boolean(spec.extraNotes.trim())
+}
+
+function pickDefaultCatalogComponent<
+  T extends { packageId: string; packageName: string; components: ReadonlyArray<{ id: string; name: string }> },
+>(packages: readonly T[]): { packageId: string; componentId: string } | null {
+  const nonEmpty = packages.filter((pkg) => pkg.components.length > 0)
+  if (nonEmpty.length === 0) return null
+  const preferredRules: Array<{ pkg: RegExp; comp?: RegExp }> = [
+    { pkg: /^app$/i, comp: /^(GameShell|AppShell|MainShell)$/i },
+    { pkg: /^app$/i },
+    { pkg: /^main$/i, comp: /^(MainPanel|HomePanel|GameShell|AppShell)$/i },
+    { pkg: /^main$/i },
+  ]
+  for (const rule of preferredRules) {
+    const pkg = nonEmpty.find((item) => rule.pkg.test(item.packageName))
+    if (!pkg) continue
+    const comp = rule.comp ? pkg.components.find((c) => rule.comp!.test(c.name)) : pkg.components[0]
+    if (comp) return { packageId: pkg.packageId, componentId: comp.id }
+  }
+  const nonCommon = nonEmpty.find((item) => !/^(common|shared|ui_?common)$/i.test(item.packageName))
+  const fallbackPkg = nonCommon ?? nonEmpty[0]!
+  return { packageId: fallbackPkg.packageId, componentId: fallbackPkg.components[0]!.id }
 }
 
 const LazyVisualBaselinesPage = lazy(() => import("@/visual-baselines").then((module) => ({ default: module.VisualBaselinesPage })))
@@ -340,9 +363,16 @@ function applyOptimisticPatchToInspectedNode(
 }
 
 const FREE_BOARD_STORAGE_PREFIX = "fairygui-maker.desktop.free-board.v1:"
-const STUDIO_LAYOUT_STORAGE_KEY = "fairygui-maker.desktop.studio-layout.v1"
+const STUDIO_LAYOUT_STORAGE_KEY = "fairygui-maker.desktop.studio-layout.v2"
 
 type StageBgMode = "dark" | "light" | "checker"
+
+function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B"
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
 
 function loadStudioPanelLayout(): Layout | undefined {
   try {
@@ -625,7 +655,8 @@ function DesktopLauncher({
   const [themePref, setThemePref] = useState<ThemePreference>(loadThemePreference)
   const revealLabel = desktop?.platform === "darwin" ? "在 Finder 中显示" : "在资源管理器中显示"
   const pathSep = desktop?.platform === "win32" ? "\\" : "/"
-  const primarySample = sampleProjects.find((item) => item.available) ?? null
+  const availableSamples = sampleProjects.filter((item) => item.available)
+  const primarySample = availableSamples[0] ?? null
   const isOpeningAny = Boolean(openingPath || openingSampleId)
 
   useEffect(() => {
@@ -734,145 +765,166 @@ function DesktopLauncher({
         )}
       />
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-8 overflow-y-auto px-6 py-10">
-        <section className={`rounded-2xl border-2 border-dashed p-10 text-center transition-colors ${dragging ? "border-blue-400 bg-blue-500/10" : "border-border/80 bg-card/70"}`}>
-          <FolderPlus className="mx-auto mb-4 size-11 text-blue-400" aria-hidden="true" />
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">新建或打开 FairyGUI 工程开始创作</h1>
-          <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
-            从零新建一个空白 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 工程直接用 AI 搭界面，或选择/拖入已有工程文件夹与 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 文件，即可预览、体检、生图与导出 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fui</code>。
-          </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Button type="button" size="lg" onClick={onCreateProject} disabled={isOpeningAny}>
-              <FolderPlus className="size-4" />
-              新建空白工程
-            </Button>
-            <Button type="button" size="lg" variant="outline" onClick={onPickProject} disabled={isOpeningAny}>
-              <FolderOpen className="size-4" />
-              {openingPath ? "正在打开工程…" : "打开 FairyGUI 工程文件夹"}
-            </Button>
-            {primarySample ? (
-              <Button
-                type="button"
-                size="lg"
-                variant="secondary"
-                onClick={() => onOpenSample(primarySample.id, false)}
-                disabled={isOpeningAny}
-              >
-                <Sparkles className="size-4 text-cyan-400" />
-                {openingSampleId === primarySample.id ? "正在准备示例工程…" : "体验官方示例工程"}
+      <main className="maker-launcher-scroll min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col justify-center gap-5 px-6 py-6">
+          <section className={`rounded-2xl border-2 border-dashed px-6 py-7 text-center transition-colors ${dragging ? "border-blue-400 bg-blue-500/10" : "border-border/80 bg-card/70"}`}>
+            <FolderPlus className="mx-auto mb-3 size-9 text-blue-400" aria-hidden="true" />
+            <h1 className="font-heading text-xl font-semibold tracking-tight">新建或打开 FairyGUI 工程开始创作</h1>
+            <p className="mx-auto mt-1.5 max-w-2xl text-sm text-muted-foreground">
+              从零新建一个空白 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 工程直接用 AI 搭界面，或选择/拖入已有工程文件夹与 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fairy</code> 文件，即可预览、体检、生图与导出 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.fui</code>。
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+              <Button type="button" size="default" onClick={onCreateProject} disabled={isOpeningAny}>
+                <FolderPlus className="size-4" />
+                新建空白工程
               </Button>
-            ) : null}
-          </div>
-          {openError ? <p role="alert" className="mt-4 text-sm text-destructive">{openError}</p> : null}
-        </section>
-
-        {primarySample ? (
-          <section aria-labelledby="launcher-sample-heading" className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="launcher-sample-heading" className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                官方开源示例工程
-              </h2>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                onClick={() => void desktop?.openExternalUrl("https://maker.fairygui.dev/showcase/")}
-              >
-                查看官网 7 屏全貌与在线体验
-                <ExternalLink className="size-3" />
-              </button>
+              <Button type="button" size="default" variant="outline" onClick={onPickProject} disabled={isOpeningAny}>
+                <FolderOpen className="size-4" />
+                {openingPath ? "正在打开工程…" : "打开 FairyGUI 工程文件夹"}
+              </Button>
+              {primarySample ? (
+                <Button
+                  type="button"
+                  size="default"
+                  variant="secondary"
+                  onClick={() => onOpenSample(primarySample.id, false)}
+                  disabled={isOpeningAny}
+                >
+                  <Sparkles className="size-4 text-cyan-400" />
+                  {openingSampleId === primarySample.id ? "正在准备示例工程…" : "体验官方示例工程"}
+                </Button>
+              ) : null}
             </div>
-            <article className="rounded-xl border border-cyan-500/30 bg-card/85 p-4 transition-colors hover:border-cyan-400/50">
-              <header className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Sparkles className="size-4 shrink-0 text-cyan-400" aria-hidden="true" />
-                    <h3 className="text-sm font-semibold">{primarySample.name}</h3>
-                    <Badge variant="secondary" className="text-[10px]">{primarySample.designSize}</Badge>
-                    {primarySample.alreadyInitialized ? (
-                      <Badge variant="outline" className="border-emerald-500/40 text-[10px] text-emerald-400">
-                        已创建本地副本
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="text-xs font-medium text-foreground/85">{primarySample.tagline}</p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isOpeningAny}
-                    onClick={() => onOpenSample(primarySample.id, false)}
-                  >
-                    <Play className="size-3.5" />
-                    {openingSampleId === primarySample.id
-                      ? "正在打开…"
-                      : primarySample.alreadyInitialized
-                        ? "继续打开示例"
-                        : "一键打开示例"}
-                  </Button>
-                  {primarySample.alreadyInitialized ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isOpeningAny}
-                      title="使用内置模板重新初始化一份干净的示例副本"
-                      onClick={() => setResetSampleConfirm(primarySample)}
-                    >
-                      <RotateCcw className="size-3.5" />
-                      重置副本
-                    </Button>
-                  ) : null}
-                </div>
-              </header>
-              <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
-                {primarySample.description}
-              </p>
-              <footer className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {primarySample.highlights.map((tag) => (
-                    <Badge key={tag} variant="outline" className="text-[10px] font-normal">
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
-                {primarySample.alreadyInitialized && primarySample.installedPath && primarySample.psdRelativePath ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                    onClick={() => {
-                      const psdFullPath = `${primarySample.installedPath!.replace(/[\\/]+$/, "")}${pathSep}${primarySample.psdRelativePath!.replace(/\//g, pathSep)}`
-                      void desktop?.revealInFolder(psdFullPath).then((res) => {
-                        if (!res.ok) setLauncherNotice(res.error ?? "无法定位配套 PSD 设计稿")
-                      })
-                    }}
-                  >
-                    <Layers className="size-3" />
-                    定位配套 PSD 设计稿
-                  </button>
-                ) : null}
-              </footer>
-            </article>
+            {openError ? <p role="alert" className="mt-3 text-sm text-destructive">{openError}</p> : null}
           </section>
-        ) : null}
 
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">最近打开的工程</h2>
-            <div className="flex items-center gap-3">
-              {launcherNotice ? <span role="status" className="max-w-md truncate text-xs text-emerald-400">{launcherNotice}</span> : null}
-              <span className="text-xs text-muted-foreground">{recentProjects.length} 个工程</span>
+          {availableSamples.length > 0 ? (
+            <section aria-labelledby="launcher-sample-heading" className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="launcher-sample-heading" className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  官方开源示例工程（{availableSamples.length} 套 · 横版 + 竖版）
+                </h2>
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  onClick={() => void desktop?.openExternalUrl("https://maker.fairygui.dev/showcase/")}
+                >
+                  查看官网双示例全貌与在线体验
+                  <ExternalLink className="size-3" />
+                </button>
+              </div>
+              <div className={`grid gap-3 ${availableSamples.length > 1 ? "md:grid-cols-2" : ""}`}>
+                {availableSamples.map((sample) => {
+                  const isPortrait = sample.id === "slacker-squad-demo"
+                  return (
+                    <article
+                      key={sample.id}
+                      className={`flex flex-col rounded-xl border bg-card/85 p-3.5 transition-colors ${
+                        isPortrait
+                          ? "border-amber-500/35 hover:border-amber-400/55"
+                          : "border-cyan-500/30 hover:border-cyan-400/50"
+                      }`}
+                    >
+                      <header className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Sparkles
+                              className={`size-4 shrink-0 ${isPortrait ? "text-amber-400" : "text-cyan-400"}`}
+                              aria-hidden="true"
+                            />
+                            <h3 className="text-sm font-semibold">{sample.name}</h3>
+                            <Badge variant="secondary" className="text-[10px]">{sample.designSize}</Badge>
+                            {sample.alreadyInitialized ? (
+                              <Badge variant="outline" className="border-emerald-500/40 text-[10px] text-emerald-400">
+                                已创建本地副本
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <p className="text-xs font-medium text-foreground/85">{sample.tagline}</p>
+                        </div>
+                      </header>
+                      <p
+                        className="mt-2 line-clamp-3 flex-1 text-xs leading-relaxed text-muted-foreground"
+                        title={sample.description}
+                      >
+                        {sample.description}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {sample.highlights.map((tag) => (
+                          <Badge key={tag} variant="outline" className="text-[10px] font-normal">
+                            {tag}
+                          </Badge>
+                        ))}
+                      </div>
+                      <footer className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isOpeningAny}
+                            onClick={() => onOpenSample(sample.id, false)}
+                          >
+                            <Play className="size-3.5" />
+                            {openingSampleId === sample.id
+                              ? "正在打开…"
+                              : sample.alreadyInitialized
+                                ? "继续打开示例"
+                                : "一键打开示例"}
+                          </Button>
+                          {sample.alreadyInitialized ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isOpeningAny}
+                              title="使用内置模板重新初始化一份干净的示例副本"
+                              onClick={() => setResetSampleConfirm(sample)}
+                            >
+                              <RotateCcw className="size-3.5" />
+                              重置副本
+                            </Button>
+                          ) : null}
+                        </div>
+                        {sample.alreadyInitialized && sample.installedPath && sample.psdRelativePath ? (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={() => {
+                              const psdFullPath = `${sample.installedPath!.replace(/[\\/]+$/, "")}${pathSep}${sample.psdRelativePath!.replace(/\//g, pathSep)}`
+                              void desktop?.revealInFolder(psdFullPath).then((res) => {
+                                if (!res.ok) setLauncherNotice(res.error ?? "无法定位配套 PSD 设计稿")
+                              })
+                            }}
+                          >
+                            <Layers className="size-3" />
+                            定位配套 PSD 设计稿
+                          </button>
+                        ) : null}
+                      </footer>
+                    </article>
+                  )
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">最近打开的工程</h2>
+              <div className="flex items-center gap-3">
+                {launcherNotice ? <span role="status" className="max-w-md truncate text-xs text-emerald-400">{launcherNotice}</span> : null}
+                <span className="text-xs text-muted-foreground">{recentProjects.length} 个工程</span>
+              </div>
             </div>
-          </div>
-          {recentProjects.length > 0 ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {recentProjects.map((item) => {
-                const missing = missingPaths.has(item.projectPath)
-                const fairyFullPath = `${item.projectPath.replace(/[\\/]+$/, "")}${pathSep}${item.fairyFile}`
-                return (
-                  <ContextMenu key={item.projectPath}>
-                    <ContextMenuTrigger asChild>
-                      <div className={`group flex items-center gap-3 rounded-xl border bg-card/80 p-3.5 transition-colors hover:border-foreground/30 ${missing ? "opacity-75" : ""}`}>
+            {recentProjects.length > 0 ? (
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {recentProjects.map((item) => {
+                  const missing = missingPaths.has(item.projectPath)
+                  const fairyFullPath = `${item.projectPath.replace(/[\\/]+$/, "")}${pathSep}${item.fairyFile}`
+                  return (
+                    <ContextMenu key={item.projectPath}>
+                      <ContextMenuTrigger asChild>
+                        <div className={`group flex items-center gap-3 rounded-xl border bg-card/80 p-3 transition-colors hover:border-foreground/30 ${missing ? "opacity-75" : ""}`}>
                         <button
                           type="button"
                           onClick={() => onOpenPath(item.projectPath)}
@@ -947,7 +999,8 @@ function DesktopLauncher({
               暂无最近工程记录。打开任意 FairyGUI 工程后将自动出现在这里。
             </div>
           )}
-        </section>
+          </section>
+        </div>
       </main>
       <ConfirmDialog
         open={Boolean(resetSampleConfirm)}
@@ -1001,6 +1054,7 @@ function DesktopStudioWorkspace({
   const queryClient = useQueryClient()
   const leftPanelRef = useRef<PanelImperativeHandle>(null)
   const rightPanelRef = useRef<PanelImperativeHandle>(null)
+  const userTriggeredPanelToggleRef = useRef(false)
   const componentSearchInputRef = useRef<HTMLInputElement>(null)
   const stageViewportRef = useRef<HTMLDivElement>(null)
   const viewerFrameRef = useRef<HTMLIFrameElement>(null)
@@ -1009,6 +1063,8 @@ function DesktopStudioWorkspace({
   const refOverlayInputRef = useRef<HTMLInputElement>(null)
   const viewerRendererRef = useRef<ViewerRendererHandle | null>(null)
   const viewerSessionRef = useRef<RenderSessionClient | null>(null)
+  const playerSessionRef = useRef<RenderSessionClient | null>(null)
+  const artifactManifestRef = useRef<ArtifactManifest | undefined>(undefined)
   const viewerBrokerRef = useRef<RenderSessionState | null>(null)
   const connectedRevisionRef = useRef<string>("")
   const hotSwapQueueRef = useRef<Promise<void>>(Promise.resolve())
@@ -1272,6 +1328,7 @@ function DesktopStudioWorkspace({
   const toggleLeftPanel = useCallback(() => {
     const panel = leftPanelRef.current
     if (!panel) return
+    userTriggeredPanelToggleRef.current = true
     if (panel.isCollapsed()) panel.expand()
     else panel.collapse()
   }, [])
@@ -1279,6 +1336,7 @@ function DesktopStudioWorkspace({
   const toggleRightPanel = useCallback(() => {
     const panel = rightPanelRef.current
     if (!panel) return
+    userTriggeredPanelToggleRef.current = true
     if (panel.isCollapsed()) panel.expand()
     else panel.collapse()
   }, [])
@@ -1737,7 +1795,32 @@ function DesktopStudioWorkspace({
     setStatusNotice(`已将 ${target.packageName}/${target.componentName} 加入自由拼板。`)
   }, [])
 
-  const jumpToComponentPreview = useCallback((packageId: string, componentId: string) => {
+  const jumpToComponentPreview = useCallback((
+    packageId: string,
+    componentId: string,
+    options?: { forceViewer?: boolean },
+  ) => {
+    if (stageMode === "player" && !options?.forceViewer && latestArtifact) {
+      const manifest = artifactManifestRef.current
+      if (manifest && !manifest.packages.some((pkg) => pkg.packageId === packageId && pkg.components.some((c) => c.id === componentId))) {
+        setStatusNotice("上次发布产物中不包含该组件，请先重新发布，或切换到「编辑预览」查看。")
+        return
+      }
+      const pSession = playerSessionRef.current
+      if (!pSession) {
+        pendingRenderTargetRef.current = { packageId, componentId }
+        return
+      }
+      pendingRenderTargetRef.current = null
+      void pSession.render(packageId, componentId).catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") {
+          if (!pendingRenderTargetRef.current) pendingRenderTargetRef.current = { packageId, componentId }
+          return
+        }
+        setStatusNotice(err instanceof Error ? err.message : String(err))
+      })
+      return
+    }
     if (stageMode === "diff" || stageMode === "player") {
       pendingRenderTargetRef.current = { packageId, componentId }
       setStageMode("viewer")
@@ -1765,7 +1848,7 @@ function DesktopStudioWorkspace({
       }
       setStatusNotice(err instanceof Error ? err.message : String(err))
     })
-  }, [boardMode, stageMode])
+  }, [boardMode, latestArtifact, stageMode])
 
   const applyStressTest = useCallback(async (nextMode: StressTestMode) => {
     setStressMode(nextMode)
@@ -1831,17 +1914,35 @@ function DesktopStudioWorkspace({
     setStatusNotice(`已选中画布元素：${picked.name} (${picked.type}) · 可直接用方向键微调或向 AI 描述需求`)
   }, [loadNodeInspector])
 
-  // Sync pick-mode toggle to active iframe runtime.
+  // Ensure non-viewer stages (Read-Only Player / Diff) never retain edit-mode pick/pin state.
   useEffect(() => {
-    const target = stageMode === "player" ? playerPickApiRef.current : viewerPickApiRef.current
-    if (target) void target.setPickMode(pickMode && boardMode === "single").catch(() => undefined)
+    if (stageMode !== "viewer") {
+      setCanvasTool("interact")
+      setDraftPin(null)
+      setSelectedNode(null)
+      setInspectedNode(null)
+    }
+  }, [stageMode])
+
+  // Sync pick-mode toggle to active iframe runtime (Player is strictly read-only interact mode).
+  useEffect(() => {
+    if (stageMode === "player") {
+      if (playerPickApiRef.current) void playerPickApiRef.current.setPickMode(false).catch(() => undefined)
+      return
+    }
+    const target = viewerPickApiRef.current
+    if (target) void target.setPickMode(stageMode === "viewer" && pickMode && boardMode === "single").catch(() => undefined)
   }, [pickMode, stageMode, boardMode, viewerSession, playerSession])
 
   // Keep persistent selected-element highlight box synced with active iframe runtime.
   useEffect(() => {
-    const target = stageMode === "player" ? playerPickApiRef.current : viewerPickApiRef.current
+    if (stageMode === "player") {
+      if (playerPickApiRef.current) void playerPickApiRef.current.setSelectedTarget(null).catch(() => undefined)
+      return
+    }
+    const target = viewerPickApiRef.current
     if (!target) return
-    const activeTargetId = boardMode === "single" && canvasTool === "pick" ? (selectedNode?.id ?? null) : null
+    const activeTargetId = stageMode === "viewer" && boardMode === "single" && canvasTool === "pick" ? (selectedNode?.id ?? null) : null
     void target.setSelectedTarget(activeTargetId).catch(() => undefined)
   }, [selectedNode?.id, canvasTool, stageMode, boardMode, viewerSession, playerSession, rendered?.packageId, rendered?.componentId])
 
@@ -2128,12 +2229,38 @@ function DesktopStudioWorkspace({
     [assetAnalysis],
   )
 
+  const artifactFilesPopoverId = useId()
   const artifactManifestQuery = useQuery({
     queryKey: ["desktop-artifact", latestArtifact?.artifactId],
     queryFn: () => getArtifact(latestArtifact!.artifactId),
     enabled: Boolean(latestArtifact?.artifactId) && stageMode === "player",
     retry: false,
   })
+  artifactManifestRef.current = artifactManifestQuery.data?.artifact
+
+  const publishedAcceptanceMeta = useMemo(() => {
+    if (!latestArtifact) return null
+    const manifest = artifactManifestQuery.data?.artifact
+    const publishedRevision = manifest?.source.kind === "host-publish" ? manifest.source.revision : null
+    const isStale = summary.session.dirty || (publishedRevision !== null && summary.session.revision !== publishedRevision)
+    const files = manifest?.files ?? []
+    const atlasFiles = files.filter((file) => /\.(png|webp|jpg|jpeg)$/i.test(file.path))
+    const binaryFiles = files.filter((file) => /(?:\.fui|_fui\.bytes)$/i.test(file.path))
+    const totalBytes = files.reduce((acc, file) => acc + file.size, 0)
+    const packageCount = manifest?.packages.length ?? 0
+    const componentCount = manifest?.packages.reduce((acc, pkg) => acc + pkg.components.length, 0) ?? 0
+    return {
+      manifest,
+      publishedRevision,
+      isStale,
+      files,
+      atlasFiles,
+      binaryFiles,
+      totalBytes,
+      packageCount,
+      componentCount,
+    }
+  }, [latestArtifact, artifactManifestQuery.data?.artifact, summary.session.dirty, summary.session.revision])
 
   const failViewerFatal = useCallback((renderer: ViewerRendererHandle | null, message: string) => {
     if (renderer && viewerRendererRef.current !== renderer) return
@@ -2238,8 +2365,8 @@ function DesktopStudioWorkspace({
           }
           pendingRenderTargetRef.current = null
         } else {
-          const firstPkg = latestBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
-          if (firstPkg) await nextClient.render(firstPkg.packageId, firstPkg.components[0]!.id)
+          const initialTarget = pickDefaultCatalogComponent(latestBundle.catalog.packages)
+          if (initialTarget) await nextClient.render(initialTarget.packageId, initialTarget.componentId)
         }
       } catch (error) {
         if (viewerRendererRef.current !== renderer) return
@@ -2435,9 +2562,9 @@ function DesktopStudioWorkspace({
           }
           pendingRenderTargetRef.current = null
         } else {
-          const firstPkg = initialBundle.catalog.packages.find((pkg) => pkg.components.length > 0)
-          if (firstPkg) {
-            await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => {
+          const initialTarget = pickDefaultCatalogComponent(initialBundle.catalog.packages)
+          if (initialTarget) {
+            await renderer.client.renderInitial(initialTarget.packageId, initialTarget.componentId).catch((err) => {
               if (classifyViewerDeliveryError(err) === "source_revision_changed") throw err
               setStatusNotice(err instanceof Error ? err.message : String(err))
             })
@@ -2533,6 +2660,9 @@ function DesktopStudioWorkspace({
     let disposed = false
     let stopRenderer: (() => void) | null = null
     const lifetime = new AbortController()
+    const initialSelection = pendingRenderTargetRef.current
+      ?? (renderedRef.current ? { packageId: renderedRef.current.packageId, componentId: renderedRef.current.componentId } : null)
+      ?? (lastRenderedComponentRef.current ? { packageId: lastRenderedComponentRef.current.packageId, componentId: lastRenderedComponentRef.current.componentId } : null)
 
     const connect = async () => {
       try {
@@ -2540,6 +2670,7 @@ function DesktopStudioWorkspace({
         const renderer = await startPlayerRenderer(manifest, frame, setPlayerBroker, (error) => {
           if (disposed) return
           lifetime.abort()
+          playerSessionRef.current = null
           setPlayerSession(null)
           playerPickApiRef.current = null
           setPlayerError(error.message)
@@ -2557,20 +2688,56 @@ function DesktopStudioWorkspace({
             ...(stageMutedRef.current ? { muted: true } : {}),
           }).catch(() => undefined)
         }
-        setPlayerSession(renderer.client)
-        const targetWidth = resolution.width || Math.max(1, frame.clientWidth)
-        const targetHeight = resolution.height || Math.max(1, frame.clientHeight)
+        const currentRes = resolutionRef.current
+        const targetWidth = currentRes.width || Math.max(1, frame.clientWidth)
+        const targetHeight = currentRes.height || Math.max(1, frame.clientHeight)
         await renderer.client.setView({
           width: targetWidth,
           height: targetHeight,
           background: stageBgModeRef.current === "light" ? "#f4f4f5" : "#202226",
+          fitMode: fitModeRef.current,
+          locale: activeLocaleRef.current,
+          stringsXml: activeStringsXmlRef.current,
+          branch: activeBranchRef.current,
         })
-        if (!resolution.width) watchRenderViewport(frame, renderer.client, (err) => setStatusNotice(err.message), lifetime.signal)
-        const firstPkg = manifest.packages.find((pkg) => pkg.components.length > 0)
-        if (firstPkg) await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(err instanceof Error ? err.message : String(err)))
+        if (disposed) return
+        playerSessionRef.current = renderer.client
+        setPlayerSession(renderer.client)
+        if (!currentRes.width) watchRenderViewport(frame, () => playerSessionRef.current, (err) => setStatusNotice(err.message), lifetime.signal)
+        const desiredSelection = pendingRenderTargetRef.current ?? initialSelection
+        const matchingPrev = desiredSelection
+          ? manifest.packages.find((pkg) => pkg.packageId === desiredSelection.packageId && pkg.components.some((c) => c.id === desiredSelection.componentId))
+          : null
+        if (matchingPrev && desiredSelection) {
+          await renderer.client.renderInitial(desiredSelection.packageId, desiredSelection.componentId).catch((err) => setStatusNotice(err instanceof Error ? err.message : String(err)))
+          if (disposed) return
+          const pending = pendingRenderTargetRef.current
+          if (pending?.controllerName && pending.pageId) {
+            const rootId = renderer.client.state.rendered?.objectTree.id
+            if (rootId) {
+              await renderer.client.applyOperations([{
+                op: "set-controller-page",
+                targetId: rootId,
+                controllerName: pending.controllerName,
+                pageId: pending.pageId,
+              }]).catch(() => undefined)
+            }
+          }
+          pendingRenderTargetRef.current = null
+        } else {
+          const initialTarget = pickDefaultCatalogComponent(manifest.packages)
+          if (initialTarget) {
+            await renderer.client.renderInitial(initialTarget.packageId, initialTarget.componentId).catch((err) => setStatusNotice(err instanceof Error ? err.message : String(err)))
+            if (!disposed && desiredSelection) {
+              setStatusNotice("上次发布产物中不包含当前组件（可能尚未重新发布），已切换到发布产物中的默认主组件。")
+            }
+          }
+          pendingRenderTargetRef.current = null
+        }
       } catch (error) {
         if (!disposed) {
           lifetime.abort()
+          playerSessionRef.current = null
           setPlayerSession(null)
           playerPickApiRef.current = null
           setPlayerError(error instanceof Error ? error.message : String(error))
@@ -2581,6 +2748,7 @@ function DesktopStudioWorkspace({
     return () => {
       disposed = true
       lifetime.abort()
+      playerSessionRef.current = null
       playerPickApiRef.current = null
       stopRenderer?.()
       setPlayerSession(null)
@@ -3229,7 +3397,7 @@ function DesktopStudioWorkspace({
 
       if (hasOpenModal || isKeyboardTypingTarget(event.target)) return
       if (!event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (event.key === "1" && stageMode !== "diff") {
+        if (event.key === "1" && stageMode === "viewer") {
           event.preventDefault()
           setCanvasTool("interact")
           setDraftPin(null)
@@ -3237,14 +3405,14 @@ function DesktopStudioWorkspace({
           setInspectedNode(null)
           return
         }
-        if (event.key === "2" && stageMode !== "diff") {
+        if (event.key === "2" && stageMode === "viewer") {
           event.preventDefault()
           setBoardMode("single")
           setCanvasTool("pick")
           setDraftPin(null)
           return
         }
-        if (event.key === "3" && stageMode !== "diff") {
+        if (event.key === "3" && stageMode === "viewer") {
           event.preventDefault()
           setBoardMode("single")
           setCanvasTool("pin")
@@ -3530,16 +3698,22 @@ function DesktopStudioWorkspace({
         <ResizablePanelGroup
           orientation="horizontal"
           defaultLayout={initialPanelLayout}
-          onLayoutChanged={saveStudioPanelLayout}
+          onLayoutChanged={(layout, meta) => {
+            const explicitToggle = userTriggeredPanelToggleRef.current
+            userTriggeredPanelToggleRef.current = false
+            if (meta.isUserInteraction || explicitToggle) {
+              saveStudioPanelLayout(layout)
+            }
+          }}
           className="h-full"
         >
           {/* LEFT PANE: Packages / Resources / Layers / Asset Health */}
           <ResizablePanel
             id="studio-left"
             panelRef={leftPanelRef}
-            defaultSize={280}
-            minSize={240}
-            maxSize={420}
+            defaultSize={250}
+            minSize={220}
+            maxSize={360}
             collapsible
             collapsedSize={0}
             onResize={(panelSize) => setLeftCollapsed(panelSize.asPercentage === 0)}
@@ -3654,6 +3828,13 @@ function DesktopStudioWorkspace({
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   {viewerBundle.isFetching && !viewerBundle.data ? (
                     <ViewerLoading message="读取工程组件…" compact />
+                  ) : viewerBundle.error && !viewerBundle.data ? (
+                    <div className="space-y-2 p-4 text-center text-xs text-destructive">
+                      <p className="break-words">组件列表加载失败：{viewerBundle.error instanceof Error ? viewerBundle.error.message : String(viewerBundle.error)}</p>
+                      <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => void viewerBundle.refetch()}>
+                        重试加载
+                      </Button>
+                    </div>
                   ) : filteredPackages.length > 0 ? (
                     filteredPackages.map((pkg) => {
                       const collapsed = !filter.trim() && collapsedPackages.has(pkg.packageId)
@@ -3714,7 +3895,8 @@ function DesktopStudioWorkspace({
                             </ContextMenuContent>
                           </ContextMenu>
                           {!collapsed ? pkg.components.map((component) => {
-                            const active = rendered?.packageId === pkg.packageId && rendered.componentId === component.id
+                            const selectedComponent = rendered ?? lastRenderedComponent
+                            const active = selectedComponent?.packageId === pkg.packageId && selectedComponent.componentId === component.id
                             const compDirty = changedCompSet.has(`${pkg.packageId}:${component.id}`)
                             const meta = componentMetaMap.get(`${pkg.packageId}:${component.id}`)
                             const fairyUrl = `ui://${pkg.packageId}${component.id}`
@@ -3934,6 +4116,10 @@ function DesktopStudioWorkspace({
                       resolveLayerNodeInfo(viewerBundle.data?.project, rendered.packageId, rendered.componentId, targetPath)
                     }
                     onSelect={(node) => {
+                      if (stageMode !== "viewer") {
+                        setStatusNotice(`图层「${node.name || node.id}」仅支持在「编辑预览」中选中微调，当前为只读发布验收态。`)
+                        return
+                      }
                       setBoardMode("single")
                       setCanvasTool("pick")
                       setSelectedNode(node)
@@ -4163,7 +4349,7 @@ function DesktopStudioWorkspace({
           <ResizableHandle withHandle />
 
           {/* CENTER STAGE: Unified Viewer / Player / Diff Canvas */}
-          <ResizablePanel id="studio-stage" minSize={420} className="min-w-0">
+          <ResizablePanel id="studio-stage" minSize={360} className="min-w-0">
             <div className="flex h-full min-h-0 flex-col bg-stage-backdrop">
               {/* Stage Toolbar */}
               <div
@@ -4174,22 +4360,29 @@ function DesktopStudioWorkspace({
               >
                 <div role="group" aria-label="画布视图模式" className="flex items-center rounded-md border bg-background p-0.5">
                   {([
-                    { id: "viewer", label: "编辑预览" },
-                    { id: "player", label: "发布态" },
-                    { id: "diff", label: "前后对比" },
+                    { id: "viewer", label: "编辑预览", title: "实时预览未保存草稿，支持选元素微调、批注与多画板" },
+                    { id: "player", label: "发布态", title: "发包前只读真包验收台：检验正式 .fui 二进制包、图集与原生运行时表现" },
+                    { id: "diff", label: "前后对比", title: "保存与对比视觉基线截图" },
                   ] as const).map((mode) => (
                     <button
                       key={mode.id}
                       type="button"
                       aria-pressed={stageMode === mode.id}
+                      title={mode.title}
                       onClick={() => {
                         setStageMode(mode.id)
                         setSelectedNode(null)
                         setInspectedNode(null)
                       }}
-                      className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${stageMode === mode.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                      className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${stageMode === mode.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >
                       {mode.label}
+                      {mode.id === "player" && latestArtifact ? (
+                        <span
+                          className={`size-1.5 rounded-full ${publishedAcceptanceMeta?.isStale ? "bg-amber-400" : "bg-emerald-400"}`}
+                          aria-hidden="true"
+                        />
+                      ) : null}
                     </button>
                   ))}
                 </div>
@@ -4197,95 +4390,111 @@ function DesktopStudioWorkspace({
                 {stageMode !== "diff" ? (
                   <>
                     <span role="separator" aria-orientation="vertical" className="h-5 w-px bg-border" />
-                    {/* Canvas Tool Mode Toggle: Interact / Pick / Pin */}
-                    <div role="group" aria-label="鼠标操作模式" className="flex items-center rounded-md border bg-background p-0.5">
-                      <button
-                        type="button"
-                        aria-pressed={canvasTool === "interact"}
-                        onClick={() => {
-                          setCanvasTool("interact")
-                          setDraftPin(null)
-                          setSelectedNode(null)
-                          setInspectedNode(null)
-                        }}
-                        title="正常交互测试按钮、列表与滚动"
-                        className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "interact" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                      >
-                        <MousePointer2 className="size-3" aria-hidden="true" />交互
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={canvasTool === "pick"}
-                        onClick={() => { setBoardMode("single"); setCanvasTool("pick"); setDraftPin(null) }}
-                        title="在画布上点选任意元素，弹出急救属性微调卡并带入 AI 上下文"
-                        className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "pick" ? "bg-sky-500 text-white" : "text-muted-foreground hover:text-foreground"}`}
-                      >
-                        <Crosshair className="size-3" aria-hidden="true" />选元素
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={canvasTool === "pin"}
-                        onClick={() => { setBoardMode("single"); setCanvasTool("pin") }}
-                        title="在画布任意位置打编号批注，批量发送给 AI 修改"
-                        className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "pin" ? "bg-rose-500 text-white" : "text-muted-foreground hover:text-foreground"}`}
-                      >
-                        <Pin className="size-3" aria-hidden="true" />批注{canvasPins.length > 0 ? `(${canvasPins.length})` : ""}
-                      </button>
-                    </div>
-
-                    {/* Multi-Artboard Mode Switcher (Viewer) */}
                     {stageMode === "viewer" ? (
-                      <div role="group" aria-label="多画板视图" className="flex items-center rounded-md border bg-background p-0.5">
-                        {([
-                          { id: "single", label: "单画板" },
-                          { id: "states", label: "状态矩阵" },
-                          { id: "resolutions", label: "多分辨率" },
-                          { id: "locales", label: "多语言" },
-                          { id: "free", label: "自由拼板" },
-                        ] as const).map((item) => (
+                      <>
+                        {/* Canvas Tool Mode Toggle: Interact / Pick / Pin (Viewer authoring only) */}
+                        <div role="group" aria-label="鼠标操作模式" className="flex items-center rounded-md border bg-background p-0.5">
                           <button
-                            key={item.id}
                             type="button"
-                            aria-pressed={boardMode === item.id}
+                            aria-pressed={canvasTool === "interact"}
                             onClick={() => {
-                              setBoardMode(item.id)
-                              if (item.id !== "single") {
-                                setCanvasTool("interact")
-                                setDraftPin(null)
-                                setSelectedNode(null)
-                                setInspectedNode(null)
-                              }
+                              setCanvasTool("interact")
+                              setDraftPin(null)
+                              setSelectedNode(null)
+                              setInspectedNode(null)
                             }}
-                            className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${boardMode === item.id ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                            title="正常交互测试按钮、列表与滚动"
+                            className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "interact" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
                           >
-                            {item.id !== "single" ? <LayoutGrid className="size-3" aria-hidden="true" /> : null}
-                            {item.label}
+                            <MousePointer2 className="size-3" aria-hidden="true" />交互
                           </button>
-                        ))}
-                      </div>
-                    ) : null}
+                          <button
+                            type="button"
+                            aria-pressed={canvasTool === "pick"}
+                            onClick={() => { setBoardMode("single"); setCanvasTool("pick"); setDraftPin(null) }}
+                            title="在画布上点选任意元素，弹出急救属性微调卡并带入 AI 上下文"
+                            className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "pick" ? "bg-sky-500 text-white" : "text-muted-foreground hover:text-foreground"}`}
+                          >
+                            <Crosshair className="size-3" aria-hidden="true" />选元素
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={canvasTool === "pin"}
+                            onClick={() => { setBoardMode("single"); setCanvasTool("pin") }}
+                            title="在画布任意位置打编号批注，批量发送给 AI 修改"
+                            className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${canvasTool === "pin" ? "bg-rose-500 text-white" : "text-muted-foreground hover:text-foreground"}`}
+                          >
+                            <Pin className="size-3" aria-hidden="true" />批注{canvasPins.length > 0 ? `(${canvasPins.length})` : ""}
+                          </button>
+                        </div>
 
-                    {boardMode === "single" ? (
+                        {/* Multi-Artboard Mode Switcher (Viewer) */}
+                        <div role="group" aria-label="多画板视图" className="flex items-center rounded-md border bg-background p-0.5">
+                          {([
+                            { id: "single", label: "单画板" },
+                            { id: "states", label: "状态矩阵" },
+                            { id: "resolutions", label: "多分辨率" },
+                            { id: "locales", label: "多语言" },
+                            { id: "free", label: "自由拼板" },
+                          ] as const).map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              aria-pressed={boardMode === item.id}
+                              onClick={() => {
+                                setBoardMode(item.id)
+                                if (item.id !== "single") {
+                                  setCanvasTool("interact")
+                                  setDraftPin(null)
+                                  setSelectedNode(null)
+                                  setInspectedNode(null)
+                                }
+                              }}
+                              className={`flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${boardMode === item.id ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                            >
+                              {item.id !== "single" ? <LayoutGrid className="size-3" aria-hidden="true" /> : null}
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
+                          publishedAcceptanceMeta?.isStale
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                            : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        }`}
+                        title="发布态为只读真包验收台：直接点击画布检验真实 .fui 交互、动效、多语言与自适应；如需修改请切回「编辑预览」"
+                      >
+                        <ShieldCheck className="size-3.5" aria-hidden="true" />
+                        只读验收 · 真包交互
+                      </span>
+                    )}
+
+                    {boardMode === "single" || stageMode === "player" ? (
                       <>
                         <span role="separator" aria-orientation="vertical" className="h-5 w-px bg-border" />
                         <RenderStateControls rendered={rendered} session={activeSession} onError={(msg) => pushToast({ tone: "error", message: msg, copyText: msg })} compact />
                         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant={craftLintCounts && craftLintCounts.errors > 0 ? "destructive" : "outline"}
-                            size="sm"
-                            className="h-8 gap-1 px-2 text-xs"
-                            title="运行 FairyGUI UI 工艺自动体检（中心轴心、关联布局、九宫格、热区与文本溢出）"
-                            onClick={() => setCraftLintOpen(true)}
-                          >
-                            <ShieldCheck className="size-3.5 text-emerald-500" />
-                            <span>工艺体检</span>
-                            {craftLintCounts && (craftLintCounts.errors + craftLintCounts.warnings) > 0 ? (
-                              <Badge variant="secondary" className="h-4 px-1 text-[10px]">
-                                {craftLintCounts.errors + craftLintCounts.warnings}
-                              </Badge>
-                            ) : null}
-                          </Button>
+                          {stageMode === "viewer" ? (
+                            <Button
+                              type="button"
+                              variant={craftLintCounts && craftLintCounts.errors > 0 ? "destructive" : "outline"}
+                              size="sm"
+                              className="h-8 gap-1 px-2 text-xs"
+                              title="运行 FairyGUI UI 工艺自动体检（中心轴心、关联布局、九宫格、热区与文本溢出）"
+                              onClick={() => setCraftLintOpen(true)}
+                            >
+                              <ShieldCheck className="size-3.5 text-emerald-500" />
+                              <span>工艺体检</span>
+                              {craftLintCounts && (craftLintCounts.errors + craftLintCounts.warnings) > 0 ? (
+                                <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                                  {craftLintCounts.errors + craftLintCounts.warnings}
+                                </Badge>
+                              ) : null}
+                            </Button>
+                          ) : null}
                           <select
                             aria-label="多语言实时预览"
                             value={activeLocale}
@@ -4374,30 +4583,34 @@ function DesktopStudioWorkspace({
                           >
                             {stageMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
                           </Button>
-                          <Button
-                            type="button"
-                            variant={refOverlay?.visible ? "secondary" : "outline"}
-                            size="sm"
-                            className="h-8 px-2 text-xs"
-                            title="叠加半透明效果图对比排版（Onion Skin）"
-                            onClick={() => {
-                              if (!refOverlay) refOverlayInputRef.current?.click()
-                              else setRefOverlay((prev) => prev ? { ...prev, visible: !prev.visible } : null)
-                            }}
-                          >
-                            <ImageIcon className="size-3.5" />参考图
-                          </Button>
-                          <input
-                            ref={refOverlayInputRef}
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(event) => {
-                              const file = event.target.files?.[0]
-                              if (file) void loadReferenceOverlayFile(file)
-                              event.target.value = ""
-                            }}
-                          />
+                          {stageMode === "viewer" ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant={refOverlay?.visible ? "secondary" : "outline"}
+                                size="sm"
+                                className="h-8 px-2 text-xs"
+                                title="叠加半透明效果图对比排版（Onion Skin）"
+                                onClick={() => {
+                                  if (!refOverlay) refOverlayInputRef.current?.click()
+                                  else setRefOverlay((prev) => prev ? { ...prev, visible: !prev.visible } : null)
+                                }}
+                              >
+                                <ImageIcon className="size-3.5" />参考图
+                              </Button>
+                              <input
+                                ref={refOverlayInputRef}
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0]
+                                  if (file) void loadReferenceOverlayFile(file)
+                                  event.target.value = ""
+                                }}
+                              />
+                            </>
+                          ) : null}
                           <Button type="button" variant="outline" size="icon" className="size-8" aria-label="缩小画布" title={`缩小画布 (${modKey}+-)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom - 0.15)}>
                             <ZoomOut className="size-3.5" />
                           </Button>
@@ -4715,15 +4928,121 @@ function DesktopStudioWorkspace({
                   </div>
                 ) : stageMode === "player" ? (
                   <div className="flex size-full flex-col">
-                    {summary.session.dirty && latestArtifact ? (
-                      <div className="flex items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
-                        <span className="flex items-center gap-1.5">
-                          <TriangleAlert className="size-3.5 text-amber-400" aria-hidden="true" />
-                          当前显示的是上次发布结果（{latestArtifact.name}），不包含最新未保存草稿。
-                        </span>
-                        <Button type="button" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void handleSave(true)} disabled={Boolean(busyAction)}>
-                          保存并重新发布
-                        </Button>
+                    {latestArtifact && publishedAcceptanceMeta ? (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs ${
+                          publishedAcceptanceMeta.isStale
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                            : "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          {publishedAcceptanceMeta.isStale ? (
+                            <>
+                              <TriangleAlert className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+                              <span className="font-medium">
+                                旧版发布快照（{latestArtifact.name}
+                                {publishedAcceptanceMeta.publishedRevision !== null ? ` · r${publishedAcceptanceMeta.publishedRevision}` : ""}）
+                              </span>
+                              <span className="text-[11px] opacity-85">
+                                {summary.session.dirty
+                                  ? "当前存在未保存草稿，未同步至本验收包"
+                                  : `磁盘已更新至 r${summary.session.revision}，建议重新发布验收`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+                              <span className="font-medium">
+                                真包只读验收 · {latestArtifact.name}
+                                {publishedAcceptanceMeta.publishedRevision !== null ? ` (r${publishedAcceptanceMeta.publishedRevision})` : ""}
+                              </span>
+                              {publishedAcceptanceMeta.manifest ? (
+                                <span className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
+                                  {publishedAcceptanceMeta.packageCount} 包 · {publishedAcceptanceMeta.componentCount} 组件 · {publishedAcceptanceMeta.atlasFiles.length} 张图集 · {formatByteSize(publishedAcceptanceMeta.totalBytes)}
+                                </span>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          {publishedAcceptanceMeta.manifest ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-2 text-[11px]"
+                                popoverTarget={artifactFilesPopoverId}
+                              >
+                                <Package className="size-3" />产物明细 ({publishedAcceptanceMeta.files.length})
+                              </Button>
+                              <div
+                                id={artifactFilesPopoverId}
+                                popover="auto"
+                                className="maker-anchored-popover w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border bg-popover p-0 text-popover-foreground shadow-2xl"
+                              >
+                                <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2 text-xs font-medium">
+                                  <span>发布包文件清单（只读）</span>
+                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                    {formatByteSize(publishedAcceptanceMeta.totalBytes)}
+                                  </span>
+                                </div>
+                                <div className="max-h-72 overflow-y-auto p-2 text-[11px]">
+                                  <ul className="space-y-1">
+                                    {publishedAcceptanceMeta.files.map((file) => (
+                                      <li key={file.path} className="flex items-center justify-between gap-2 rounded px-1.5 py-1 hover:bg-accent/60">
+                                        <span className="truncate font-mono text-foreground" title={file.path}>{file.path}</span>
+                                        <span className="shrink-0 font-mono text-muted-foreground">{formatByteSize(file.size)}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              </div>
+                            </>
+                          ) : null}
+                          {publishedAcceptanceMeta.isStale ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => void (summary.session.dirty ? handleSave(true) : handlePublishOnly())}
+                              disabled={Boolean(busyAction)}
+                            >
+                              <RefreshCw className="size-3" />
+                              {summary.session.dirty ? "保存并重新发布" : "重新发布验收"}
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-2 text-[11px]"
+                                onClick={() => setStageMode("diff")}
+                              >
+                                前后对比
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-6 px-2 text-[11px]"
+                                onClick={() => setExportOpen(true)}
+                              >
+                                <Upload className="size-3" />导出 .fui
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => setStageMode("viewer")}
+                          >
+                            <ArrowLeft className="size-3" />返回编辑
+                          </Button>
+                        </div>
                       </div>
                     ) : null}
                     {latestArtifact ? (
@@ -4796,8 +5115,9 @@ function DesktopStudioWorkspace({
             id="studio-right"
             panelRef={rightPanelRef}
             defaultSize={380}
-            minSize={300}
-            maxSize={520}
+            minSize={350}
+            maxSize={460}
+            groupResizeBehavior="preserve-pixel-size"
             collapsible
             collapsedSize={0}
             onResize={(panelSize) => setRightCollapsed(panelSize.asPercentage === 0)}
@@ -4879,13 +5199,18 @@ function DesktopStudioWorkspace({
                   onStreamingChange={onAiStreamingChange}
                   onJumpToComponent={(target) => {
                     if (target.mode === "player" && target.artifactId) {
+                      if (stageMode === "player" && latestArtifact?.artifactId === target.artifactId && playerSessionRef.current) {
+                        void playerSessionRef.current.render(target.packageId, target.componentId).catch(() => undefined)
+                        return
+                      }
+                      pendingRenderTargetRef.current = { packageId: target.packageId, componentId: target.componentId }
                       void getArtifact(target.artifactId).then(({ artifact }) => {
                         setLatestArtifact({ artifactId: artifact.artifactId, name: artifact.name, playerUrl: artifact.playerUrl, digest: artifact.digest })
                         setStageMode("player")
                       }).catch(() => undefined)
                       return
                     }
-                    jumpToComponentPreview(target.packageId, target.componentId)
+                    jumpToComponentPreview(target.packageId, target.componentId, { forceViewer: true })
                   }}
                 />
               </div>

@@ -185,6 +185,7 @@ const runtime = {
   ownedSpineTemplets: [] as any[],
   ownedObjects: new Set<any>(),
   budget: new ResourceBudget(),
+  preloadedTextureCount: 0,
   loading: new AbortController(),
   bitmapFonts: [] as string[],
   tweeners: [] as any[],
@@ -533,6 +534,7 @@ async function renderCompiledPreview(source: ViewerCompiledPreviewSource): Promi
       )
     },
   })
+  runtime.preloadedTextureCount = runtime.budget.textures
 
   applyNativeLocalizationAndBranch(runtime.compiledPackageIds, runtime.compiledOriginalStringTables, runtime.branch, runtime.stringsXml)
   const pkg = fgui.UIPackage.getById(source.target.packageId)
@@ -585,6 +587,7 @@ async function rebuildCompiledPreviewComponent() {
   }
   runtime.ownedObjects.clear()
   runtime.budget.nodes = 0
+  runtime.budget.textures = runtime.preloadedTextureCount
   runtime.current = null
   runtime.objects.clear()
   runtime.objectPaths = new WeakMap()
@@ -2737,6 +2740,7 @@ function resetScene() {
   runtime.prepared.clear()
   runtime.diagnostics = []
   runtime.budget = new ResourceBudget()
+  runtime.preloadedTextureCount = 0
 }
 
 function killTweeners() {

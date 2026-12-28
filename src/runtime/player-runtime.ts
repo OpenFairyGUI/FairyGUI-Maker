@@ -52,6 +52,7 @@ const runtime = {
   spineItems: [] as NativeSpineItem[],
   ownedObjects: new Set<any>(),
   budget: new ResourceBudget(),
+  preloadedTextureCount: 0,
   loading: new AbortController(),
   port: null as MessagePort | null,
   interactionSeq: 0,
@@ -273,6 +274,7 @@ async function renderArtifact(source: PlayerRenderSource): Promise<ViewerRendere
   if (!runtime.resourcesLoaded) {
     await preloadArtifactFiles(source.artifact, transferredFiles(source))
     runtime.resourcesLoaded = true
+    runtime.preloadedTextureCount = runtime.budget.textures
   }
   clearCurrent()
   const pkgSpec = source.artifact.packages.find(({ packageId }) => packageId === source.packageId)
@@ -468,6 +470,7 @@ function resetArtifact() {
   for (const url of runtime.blobUrls) URL.revokeObjectURL(url)
   runtime.blobUrls = []
   runtime.budget = new ResourceBudget()
+  runtime.preloadedTextureCount = 0
 }
 
 function clearCurrent() {
@@ -477,6 +480,7 @@ function clearCurrent() {
   }
   runtime.ownedObjects.clear()
   runtime.budget.nodes = 0
+  runtime.budget.textures = runtime.preloadedTextureCount
   runtime.current = null
   runtime.objects.clear()
   runtime.paths = new WeakMap()
