@@ -171,12 +171,17 @@ export function formatAtlasFnt(input: {
     xadvance: number
   }>
 }): string {
-  const base = formatFnt({
+  return formatFnt({
     face: input.face,
     fontSize: input.fontSize,
     lineHeight: input.lineHeight,
     colored: input.tint,
     resizable: input.autoScale,
+    // Match packGlyphAtlas()'s 3px inter-glyph padding and AngelCode BMFont atlas header metrics.
+    spacing: [3, 3],
+    base: input.lineHeight,
+    scaleW: input.atlasWidth,
+    scaleH: input.atlasHeight,
     pages: [input.atlasFileName],
     glyphs: input.glyphs.map((glyph) => ({
       charId: glyph.charId,
@@ -190,13 +195,6 @@ export function formatAtlasFnt(input: {
       channel: 15,
     })),
   })
-  // Preserve AngelCode BMFont atlas header metrics matching packGlyphAtlas()'s 3px inter-glyph padding.
-  return base
-    .replace(/^info ([^\n]*)$/m, "info $1 spacing=3,3")
-    .replace(
-      /^common ([^\n]*)$/m,
-      `common $1 base=${input.lineHeight} scaleW=${input.atlasWidth} scaleH=${input.atlasHeight} pages=1`,
-    )
 }
 
 function normalizeFolderPath(folderPath?: string, fallback = "/fonts/"): string {

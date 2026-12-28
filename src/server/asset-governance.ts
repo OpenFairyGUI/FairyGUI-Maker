@@ -5,6 +5,7 @@ import {
 } from "@openfairygui/backend/node"
 import {
   collectInboundResourceReferences,
+  collectProjectResourceReferences,
   planResourceReferenceRetarget,
   type UamProject,
   type UamResource,
@@ -625,8 +626,13 @@ export async function pruneUnusedAssets(input: {
     warnings.push(`工程中存在 ${invalidUrlIssues.length} 处无法解析的 ui:// URL，清理仅针对静态零引用的非导出资源。`)
   }
 
-  const hasUninspectedBitmapFont = hydratedProject.packages.some((pkg) =>
-    pkg.resources.some((res) => res.kind === "font" && !res.sourceBytes?.byteLength),
+  // Single-pass whole-project reference graph (includes branchOverride edges and uninspected bitmap fonts).
+  const projectRefs = collectProjectResourceReferences(hydratedProject)
+  const referencedTargetKeys = new Set<string>(
+    projectRefs.references.map((ref) => `${ref.target.packageId}/${ref.target.resourceId}`),
+  )
+  const uninspectedBitmapFontPackages = new Set<string>(
+    projectRefs.uninspectedBitmapFonts.map((font) => font.packageId),
   )
 
   const removed: AssetGovernanceResourceRef[] = []
@@ -641,15 +647,8 @@ export async function pruneUnusedAssets(input: {
     if (res.exported) continue
     if (res.incomingReferences > 0) continue
     if (branchTargetKeys.has(res.key)) continue
-    if (res.kind === "image" && hasUninspectedBitmapFont) continue
-
-    // Cross-check with @openfairygui/core's authoritative inbound reference collector.
-    const inbound = collectInboundResourceReferences(hydratedProject, {
-      packageId: res.packageId,
-      resourceId: res.resourceId,
-    })
-    if (inbound.references.length > 0) continue
-    if (res.kind === "image" && inbound.uninspectedBitmapFonts.length > 0) continue
+    if (referencedTargetKeys.has(res.key)) continue
+    if (res.kind === "image" && uninspectedBitmapFontPackages.has(res.packageId)) continue
 
     operations.push({
       kind: "removeResource",

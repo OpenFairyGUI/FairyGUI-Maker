@@ -5,12 +5,8 @@ import {
   hitTestFguiObjectTree,
   isFguiObjectVisibleOnCanvas,
   readFguiObjectGlobalBounds,
+  type FguiObjectLike,
 } from "@openfairygui/preview-kit"
-import {
-  hitTestClippedFguiObjectTree,
-  readClippedFguiObjectGlobalBounds,
-  type MaskAwareFguiObject,
-} from "../src/runtime/pick-mask-clip"
 
 /**
  * Mirrors fairygui-laya's GObject.localToGlobal / globalToLocal contract:
@@ -39,10 +35,10 @@ function createMockFguiObject(opts: {
   displayedInStage?: boolean
   displayObjectNull?: boolean
   scrollRect?: { x: number; y: number; width: number; height: number } | null
-  children?: Array<MaskAwareFguiObject & { id: string }>
+  children?: Array<FguiObjectLike & { id: string }>
   isText?: boolean
   fontSize?: number
-}): MaskAwareFguiObject & { id: string } {
+}): FguiObjectLike & { id: string } {
   const pivotX = opts.pivotX ?? 0
   const pivotY = opts.pivotY ?? 0
   const pivotAsAnchor = opts.pivotAsAnchor ?? false
@@ -285,16 +281,16 @@ test("hitTestFguiObjectTree and readFguiObjectGlobalBounds clip masked icons and
   icon.parent = root
 
   // Clicking mailBtn must NOT be stolen by icon/relics spilling outside icon's 100x100 mask.
-  const mailHit = hitTestClippedFguiObjectTree(root, 260, 140, (obj) => obj.id)
+  const mailHit = hitTestFguiObjectTree(root, 260, 140, (obj) => obj.id)
   assert.equal(mailHit?.targetId, "mail")
   assert.deepEqual(mailHit?.bounds, { x: 240, y: 120, width: 80, height: 40 })
 
   // Clicking inside icon skips the mask stencil 'clip' and clips 'relics' bounds to the 100x100 mask.
-  const iconHit = hitTestClippedFguiObjectTree(root, 150, 150, (obj) => obj.id)
+  const iconHit = hitTestFguiObjectTree(root, 150, 150, (obj) => obj.id)
   assert.equal(iconHit?.targetId, "relics")
   assert.deepEqual(iconHit?.bounds, { x: 100, y: 100, width: 100, height: 100 })
 
-  assert.deepEqual(readClippedFguiObjectGlobalBounds(relics), {
+  assert.deepEqual(readFguiObjectGlobalBounds(relics, { clipToAncestors: true }), {
     x: 100,
     y: 100,
     width: 100,

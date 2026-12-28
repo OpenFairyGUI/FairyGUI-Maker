@@ -6,7 +6,7 @@ import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { NodeIO } from '@openfairygui/core/node';
 import type { BackendFileSystem } from '@openfairygui/backend/node';
 import { ProjectReader, ProjectWriter } from '@openfairygui/core/project-io';
-import { assertValidUamProject, liftDocumentToUamProject, materializeUamProject, readProjectAsUam, writeProjectFromUam } from '@openfairygui/core/uam';
+import { assertValidUamProject, liftDocumentToUamProject, materializeUamProject, normalizeUamProject, readProjectAsUam, writeProjectFromUam } from '@openfairygui/core/uam';
 import { Resvg } from '@resvg/resvg-js';
 
 import { parseImportJson, stringifyImportJson } from './json';
@@ -255,6 +255,7 @@ export async function prepareProjectReimport(projectPath: string) {
     throw new Error('Reimport generated snapshot digest does not match import state');
   }
   const snapshot = parseMakerImportGeneratedSnapshotV2(decodeImportJson(snapshotBytes));
+  snapshot.project = normalizeUamProject(snapshot.project);
   assertValidUamProject(snapshot.project);
   if (snapshot.project.projectId !== state.project.projectId) throw new Error('Reimport snapshot project ID does not match import state');
   if (await digestImportValue(snapshot.semanticOverlay) !== state.compiler.overlayDigest) {
@@ -270,7 +271,7 @@ export async function prepareProjectReimport(projectPath: string) {
   if (!currentRead.complete || !currentRead.document || currentRead.diagnostics.some(({ severity }) => severity === 'error')) {
     throw new Error('Reimport target project could not be read completely without errors');
   }
-  const currentProject = liftDocumentToUamProject(currentRead.document);
+  const currentProject = normalizeUamProject(liftDocumentToUamProject(currentRead.document));
   assertValidUamProject(currentProject);
   if (currentProject.projectId !== state.project.projectId) throw new Error('Reimport target project ID does not match import state');
 
@@ -286,7 +287,7 @@ export async function prepareProjectReimport(projectPath: string) {
   const memory = new MemoryFileSystem();
   const memoryPath = `/${state.project.fairyFile}`;
   await new ProjectWriter(memory).write(materializeUamProject(proposed.project), memoryPath);
-  proposed.project = liftDocumentToUamProject(await new ProjectReader(memory).read(memoryPath, { hydrateResourceBytes: true }));
+  proposed.project = normalizeUamProject(liftDocumentToUamProject(await new ProjectReader(memory).read(memoryPath, { hydrateResourceBytes: true })));
   assertValidUamProject(proposed.project);
   const report = await createReimportPlanV1({
     projectDirectory,

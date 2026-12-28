@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { BinaryReader } from "@openfairygui/core/project-io"
+import { BinaryReader, probeBinaryPackageHeader } from "@openfairygui/core/project-io"
 import { z } from "zod"
-import { MemoryFileSystem } from "../design-import/memory-fs"
 import { readArtifactFile } from "./artifact-files"
 
 import {
@@ -25,7 +24,6 @@ import { MAX_PENDING_UPLOADS, PENDING_UPLOAD_TTL_MS, receiveUpload, UploadError,
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 const MAX_RECORD_BYTES = 16 * 1024
 const MAX_PACKAGE_COMPONENTS = 50_000
-const FGUI_MAGIC = 0x46475549
 
 // Client-declared provenance; the only kinds the REST import API accepts.
 export const artifactSourceSchema = z.object({
@@ -497,11 +495,17 @@ async function readPackages(root: string, files: ArtifactFile[]): Promise<Artifa
   const packages: ArtifactPackage[] = []
   for (const file of files) {
     const bytes = await readArtifactFile(root, file.path, MAX_FILE_BYTES, file)
-    const header = readPackageHeader(bytes)
-    // Parse the verified snapshot, never reopen the path between hash and parsing.
-    const fs = new MemoryFileSystem()
-    await fs.writeFileRaw(file.path, bytes)
-    const document = await new BinaryReader(fs).read(file.path)
+    let header: ReturnType<typeof probeBinaryPackageHeader>
+    try {
+      header = probeBinaryPackageHeader(bytes)
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      if (/bad magic/i.test(msg)) throw new Error("artifact_package_magic_invalid")
+      throw new Error("artifact_package_header_invalid")
+    }
+    if (!header.packageId || !header.packageName) throw new Error("artifact_package_identity_invalid")
+    // Parse the verified snapshot directly in memory, never reopen the path between hash and parsing.
+    const document = BinaryReader.decode(bytes)
     const pkg = document.getRoot().getPackageById(header.packageId)
     if (!pkg) throw new Error(`artifact_package_parse_failed:${file.path}`)
     packages.push({
@@ -518,26 +522,6 @@ async function readPackages(root: string, files: ArtifactFile[]): Promise<Artifa
     ids.add(pkg.packageId)
   }
   return packages.sort((left, right) => left.packageName.localeCompare(right.packageName))
-}
-
-function readPackageHeader(data: Uint8Array) {
-  if (data.byteLength < 13) throw new Error("artifact_package_header_invalid")
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
-  if (view.getUint32(0, false) !== FGUI_MAGIC) throw new Error("artifact_package_magic_invalid")
-  let offset = 9
-  const readString = () => {
-    if (offset + 2 > data.byteLength) throw new Error("artifact_package_header_invalid")
-    const length = view.getUint16(offset, false)
-    offset += 2
-    if (offset + length > data.byteLength) throw new Error("artifact_package_header_invalid")
-    const value = new TextDecoder().decode(data.subarray(offset, offset + length))
-    offset += length
-    return value
-  }
-  const packageId = readString()
-  const packageName = readString()
-  if (!packageId || !packageName) throw new Error("artifact_package_identity_invalid")
-  return { packageId, packageName }
 }
 
 function validatePackageDependencies(packages: ArtifactPackage[]) {

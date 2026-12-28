@@ -17,7 +17,6 @@ import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
 import { assertNotPrivateMakerPath, canonicalPathKey } from "./backend-files"
-import { BINARY_INTEGER_SANITIZE_PLUGIN } from "./publish-sanitize"
 import {
   getMakerConfigFilePaths,
   readConfigTextWithLegacyFallback,
@@ -347,7 +346,6 @@ export class GameExportService {
           output: stagingOutput,
           targetProjectType: resolvedProjectType,
           packages: selectedPackages,
-          plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
           allowProjectPlugins: false,
           codeGeneration: codegen.overrides,
         })
@@ -398,7 +396,6 @@ export class GameExportService {
           packages: selectedPackages,
           assetsPath: path.join(path.dirname(fairyPath), "assets"),
           atlas: resolved.atlas,
-          plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
           allowProjectPlugins: false,
           codeGeneration: codegen.overrides,
         })

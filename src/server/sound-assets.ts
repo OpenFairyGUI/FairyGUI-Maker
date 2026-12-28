@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import {
   generateId,
+  probeAudioBytes,
   type UamGenericAssetResource,
   type UamTransactionOperation,
 } from "@openfairygui/core"
@@ -62,80 +63,20 @@ function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
 
-function isMp3FrameSync(bytes: Uint8Array, offset: number): boolean {
-  if (offset + 2 >= bytes.byteLength) return false
-  if (bytes[offset] !== 0xff || (bytes[offset + 1]! & 0xe0) !== 0xe0) return false
-  const versionBits = (bytes[offset + 1]! >> 3) & 0x03
-  const layerBits = (bytes[offset + 1]! >> 1) & 0x03
-  const bitrateBits = (bytes[offset + 2]! >> 4) & 0x0f
-  const sampleRateBits = (bytes[offset + 2]! >> 2) & 0x03
-  return versionBits !== 0x01 && layerBits !== 0x00 && bitrateBits !== 0x0f && sampleRateBits !== 0x03
-}
-
 /**
- * Probes WAV / MP3 / OGG bytes by header magic and extracts audio metadata when available.
+ * Probes WAV / MP3 / OGG bytes via `@openfairygui/core`'s `probeAudioBytes()` and attaches byteLength.
  */
-export function probeSoundBytes(bytes: Uint8Array, expectedExt?: string): ProbedSoundInfo | null {
-  if (bytes.byteLength < 12) return null
-
-  // WAV: "RIFF" .... "WAVE"
-  if (
-    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-    && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45
-  ) {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    let offset = 12
-    let channels: number | null = null
-    let sampleRate: number | null = null
-    let byteRate: number | null = null
-    let bitsPerSample: number | null = null
-    let dataSize: number | null = null
-
-    while (offset + 8 <= bytes.byteLength) {
-      const chunkId = String.fromCharCode(bytes[offset]!, bytes[offset + 1]!, bytes[offset + 2]!, bytes[offset + 3]!)
-      const chunkSize = view.getUint32(offset + 4, true)
-      const dataStart = offset + 8
-      if (chunkId === "fmt " && chunkSize >= 16 && dataStart + 16 <= bytes.byteLength) {
-        channels = view.getUint16(dataStart + 2, true)
-        sampleRate = view.getUint32(dataStart + 4, true)
-        byteRate = view.getUint32(dataStart + 8, true)
-        bitsPerSample = view.getUint16(dataStart + 14, true)
-      } else if (chunkId === "data") {
-        dataSize = Math.min(chunkSize, Math.max(0, bytes.byteLength - dataStart))
-      }
-      const next = dataStart + chunkSize + (chunkSize % 2)
-      if (next <= offset) break
-      offset = next
-    }
-
-    const durationMs = byteRate && byteRate > 0 && dataSize !== null
-      ? Math.round((dataSize / byteRate) * 1000)
-      : null
-    return { format: "wav", byteLength: bytes.byteLength, sampleRate, channels, bitsPerSample, durationMs }
+export function probeSoundBytes(bytes: Uint8Array, _expectedExt?: string): ProbedSoundInfo | null {
+  const probed = probeAudioBytes(bytes)
+  if (!probed) return null
+  return {
+    format: probed.format,
+    byteLength: bytes.byteLength,
+    sampleRate: probed.sampleRate ?? null,
+    channels: probed.channels ?? null,
+    bitsPerSample: probed.bitsPerSample ?? null,
+    durationMs: probed.durationMs ?? null,
   }
-
-  // OGG: "OggS"
-  if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
-    return { format: "ogg", byteLength: bytes.byteLength, sampleRate: null, channels: null, bitsPerSample: null, durationMs: null }
-  }
-
-  // MP3: "ID3" tag or MPEG frame sync
-  const hasId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33
-  if (hasId3 || isMp3FrameSync(bytes, 0)) {
-    return { format: "mp3", byteLength: bytes.byteLength, sampleRate: null, channels: null, bitsPerSample: null, durationMs: null }
-  }
-
-  // Some MP3 files have leading zero padding before first sync frame.
-  if (expectedExt === ".mp3") {
-    const scanLimit = Math.min(bytes.byteLength - 3, 2048)
-    for (let i = 1; i < scanLimit; i += 1) {
-      if (isMp3FrameSync(bytes, i)) {
-        return { format: "mp3", byteLength: bytes.byteLength, sampleRate: null, channels: null, bitsPerSample: null, durationMs: null }
-      }
-    }
-  }
-
-  return null
 }
 
 function encodePcm16MonoWav(samples: Float32Array, sampleRate: number): Uint8Array<ArrayBuffer> {

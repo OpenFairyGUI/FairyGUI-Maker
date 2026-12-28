@@ -10,7 +10,6 @@ import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
 import type { ArtifactStore } from "./artifacts"
-import { BINARY_INTEGER_SANITIZE_PLUGIN } from "./publish-sanitize"
 
 export const sessionPublishInput = z.object({
   sessionId: z.string().min(1).max(256),
@@ -64,7 +63,6 @@ export function createSessionPublisher({ runtime, backendRuntime, artifactStore,
             allowDirty: false,
             output,
             targetProjectType: ProjectType.LayaBox,
-            plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
             allowProjectPlugins: false,
             codeGeneration: false,
           })
@@ -98,7 +96,6 @@ export function createSessionPublisher({ runtime, backendRuntime, artifactStore,
             packages: resolved.packages,
             assetsPath: path.join(path.dirname(fairyPath), "assets"),
             atlas: resolved.atlas,
-            plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
             codeGeneration: false,
           })
           publishedFiles = result.files

@@ -17,7 +17,6 @@ import type {
   ViewerCompiledPreviewSource,
   ViewerDiagnostic,
 } from "../viewer-protocol"
-import { sanitizeDocumentIntegersForBinaryPublish } from "./publish-sanitize"
 
 const MAX_CACHE_ENTRIES = 24
 const MAX_CACHE_TOTAL_BYTES = 96 * 1024 * 1024
@@ -179,8 +178,6 @@ export class SessionCompiledPreviewService {
 
     try {
       const doc = materialized.data.document
-      // Match ProjectWriter.formatProjectInt32 truncation until OpenFairyGUI#225 aligns BinaryWriter natively.
-      sanitizeDocumentIntegersForBinaryPublish(doc)
 
       const compiled = await compileComponentPreview(doc, {
         selector: {

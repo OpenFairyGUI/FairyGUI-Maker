@@ -947,6 +947,16 @@ test("MCP tools emit tuple-free JSON Schemas and tolerate host-injected toolSumm
     })
     assert.equal(Boolean(previewRes.isError), false, `expected open_session_preview with toolSummary to succeed: ${JSON.stringify(previewRes)}`)
 
+    // Raw-shape custom Host tool also strips toolSummary via @openfairygui/mcp's registerToolWithClientMetadataStripping.
+    const handoffsRes = await client.callTool({
+      name: "list_design_handoffs",
+      arguments: {
+        limit: 5,
+        toolSummary: "List staged design handoffs",
+      },
+    })
+    assert.equal(Boolean(handoffsRes.isError), false, `expected list_design_handoffs with toolSummary to succeed: ${JSON.stringify(handoffsRes)}`)
+
     // 3. Genuine unknown keys are still rejected by strict schema validation.
     const invalidRes = await client.callTool({
       name: "openfairygui_backend_get_capabilities",

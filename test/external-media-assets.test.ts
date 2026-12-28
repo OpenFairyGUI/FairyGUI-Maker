@@ -97,7 +97,16 @@ test("sound: synthesizeSfxWav produces valid WAV and importSoundAssets validates
   const localWavPath = path.join(root, "btn_click.wav")
   await writeFile(localWavPath, wavClick.wavBytes)
   const localOggPath = path.join(root, "ui_whoosh.ogg")
-  await writeFile(localOggPath, Buffer.from("OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00", "latin1"))
+  // Valid minimal RFC 3533 Ogg page header (27 bytes) + 1-segment Vorbis identification header (30 bytes).
+  const oggFixture = new Uint8Array(27 + 1 + 30)
+  oggFixture.set([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02], 0)
+  oggFixture[26] = 1
+  oggFixture[27] = 30
+  oggFixture[28] = 0x01
+  oggFixture.set([0x76, 0x6f, 0x72, 0x62, 0x69, 0x73], 29)
+  oggFixture[39] = 2 // stereo
+  new DataView(oggFixture.buffer).setUint32(40, 48_000, true)
+  await writeFile(localOggPath, oggFixture)
   const invalidPath = path.join(root, "corrupt.wav")
   await writeFile(invalidPath, Buffer.from("NOT_A_WAV_FILE_CONTENT"))
 

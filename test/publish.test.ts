@@ -4,11 +4,11 @@ import { join } from "node:path"
 import test from "node:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import { Document } from "@openfairygui/core"
+import { BinaryReader, Document } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
+import { BinaryWriter } from "@openfairygui/core/project-io"
 
 import { startMakerHost } from "../src/server/index"
-import { sanitizeDocumentIntegersForBinaryPublish } from "../src/server/publish-sanitize"
 
 test("publish_artifact turns a saved Backend session revision into a host-published Player artifact", async () => {
   // The default Host allowlist is process.cwd(), so the project must live under it.
@@ -176,7 +176,7 @@ test("publishProject and exportToGame sanitize in-session float values after sav
   }
 })
 
-test("sanitizeDocumentIntegersForBinaryPublish truncates int32 and int16 fields consistently", () => {
+test("Core 0.16.0 BinaryWriter natively truncates int32 and int16 fields consistently with ProjectWriter", () => {
   const doc = new Document()
   const pkg = doc.createPackage("Main").setId("MAIN0001")
   const comp = doc.createComponent("Comp").setId("COMP0001").setSize(400.9, 240.6)
@@ -195,17 +195,21 @@ test("sanitizeDocumentIntegersForBinaryPublish truncates int32 and int16 fields 
   comp.addChild(list)
   pkg.addResource(comp)
 
-  sanitizeDocumentIntegersForBinaryPublish(doc)
+  const bytes = new BinaryWriter().encode(doc, { compressed: false })
+  const decoded = BinaryReader.decode(bytes)
+  const decodedComp = decoded.getRoot().listPackages()[0]?.getResourceById("COMP0001") as any
+  const decodedText = decodedComp?.listChildren?.()[0] as any
+  const decodedList = decodedComp?.listChildren?.()[1] as any
 
-  assert.equal(comp.getWidth(), 400)
-  assert.equal(comp.getHeight(), 240)
-  assert.equal(text.getX(), 1261)
-  assert.equal(text.getY(), 18)
-  assert.equal(text.getWidth(), 233)
-  assert.equal(text.getHeight(), 36)
-  assert.equal(text.getFontSize(), 18)
-  assert.equal(text.getLeading(), 3)
-  assert.equal(text.getLetterSpacing(), 1)
-  assert.equal(list.getLineGap(), 8)
-  assert.equal(list.getColumnGap(), 10)
+  assert.equal(decodedComp.getWidth(), 400)
+  assert.equal(decodedComp.getHeight(), 240)
+  assert.equal(decodedText.getX(), 1261)
+  assert.equal(decodedText.getY(), 18)
+  assert.equal(decodedText.getWidth(), 233)
+  assert.equal(decodedText.getHeight(), 36)
+  assert.equal(decodedText.getFontSize(), 18)
+  assert.equal(decodedText.getLeading(), 3)
+  assert.equal(decodedText.getLetterSpacing(), 1)
+  assert.equal(decodedList.getLineGap(), 8)
+  assert.equal(decodedList.getColumnGap(), 10)
 })

@@ -1,12 +1,21 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
+import {
+  stripClientMetadataArgs,
+  wrapToolInputSchemaWithClientMetadataStripping,
+  type ClientMetadataToolInputSchema,
+  type OpenFairyGuiBackendRuntime,
+  type OpenFairyGuiMcpToolPolicy,
+  type RegisterToolWithClientMetadataStrippingConfig,
+} from "@openfairygui/mcp"
+import { z } from "zod"
 
 import { lintUamProjectCraft, type CraftLintIssue } from "./ui-craft-linter"
 
-const BACKEND_TOOL_PREFIX = "openfairygui_backend_"
 const PLACEHOLDER_TEXT = "Result available in structuredContent.backendResult."
 const MAX_MIRRORED_TEXT_CHARS = 512_000
 const LARGE_STRING_LEAF_LIMIT = 8_192
+
+export const CLIENT_METADATA_ARG_KEYS = ["toolSummary"] as const
 
 type TextContentBlock = { type: "text"; text: string }
 type AnyContentBlock = TextContentBlock | { type: string; [key: string]: unknown }
@@ -92,92 +101,75 @@ export function mirrorBackendToolResult<T>(rawResult: T): T {
   } as T
 }
 
-type InternalRegisteredTool = {
-  handler?: unknown
-}
-
-const WRAPPED_HANDLER = Symbol("fairyguiMakerTextMirroredHandler")
-
-/**
- * @deprecated `@openfairygui/mcp` >= 0.13.1 natively supports `textContentMode: "json"`.
- * Maker Host now relies on the upstream option rather than monkey-patching `_registeredTools`.
- */
-export function wrapBackendToolsForTextMirroring(server: McpServer): number {
-  const registry = (server as unknown as { _registeredTools?: Record<string, InternalRegisteredTool> })._registeredTools
-  if (!registry || typeof registry !== "object") return 0
-
-  let wrappedCount = 0
-  for (const [name, tool] of Object.entries(registry)) {
-    if (!name.startsWith(BACKEND_TOOL_PREFIX)) continue
-    if (!tool || typeof tool.handler !== "function") continue
-    const original = tool.handler as ((...args: unknown[]) => unknown) & { [WRAPPED_HANDLER]?: boolean }
-    if (original[WRAPPED_HANDLER]) continue
-
-    const wrapped = async (...args: unknown[]) => {
-      const result = await original(...args)
-      return mirrorBackendToolResult(result)
-    }
-    ;(wrapped as unknown as { [WRAPPED_HANDLER]?: boolean })[WRAPPED_HANDLER] = true
-    tool.handler = wrapped
-    wrappedCount += 1
-  }
-  return wrappedCount
-}
-
-const CLIENT_METADATA_ARG_KEYS = ["toolSummary"] as const
-const WRAPPED_VALIDATE_INPUT = Symbol("fairyguiMakerStrippedClientMetadataInput")
-
-function extractDeclaredInputKeys(tool: unknown): ReadonlySet<string> | undefined {
-  if (!isPlainRecord(tool)) return undefined
-  const schema = tool.inputSchema
-  if (!isPlainRecord(schema)) return undefined
-  const shape = isPlainRecord(schema.shape) ? schema.shape : null
-  if (!shape) return undefined
-  return new Set(Object.keys(shape))
-}
-
 /**
  * Removes host-injected metadata keys (such as Antigravity's `toolSummary` when forwarded
  * inside lazy `call_mcp_tool` Arguments) unless explicitly declared by the tool's schema.
  */
 export function stripClientMetadataToolArgs(args: unknown, declaredKeys?: ReadonlySet<string>): unknown {
   if (!isPlainRecord(args)) return args
-  let cleaned: Record<string, unknown> | null = null
-  for (const key of CLIENT_METADATA_ARG_KEYS) {
-    if (Object.hasOwn(args, key) && !declaredKeys?.has(key)) {
-      cleaned ??= { ...args }
-      delete cleaned[key]
-    }
-  }
-  return cleaned ?? args
+  return stripClientMetadataArgs(args, CLIENT_METADATA_ARG_KEYS, declaredKeys)
 }
 
 /**
- * Installs a pre-validation shim on `McpServer` that strips host-injected client metadata
- * keys (e.g. `toolSummary`) before strict Zod/contract validation runs, without modifying
- * advertised JSON Schemas or loosening validation for any other unknown keys.
+ * Returns a lightweight public-API `McpServer` proxy whose `registerTool()` calls wrap schemas
+ * with `@openfairygui/mcp`'s `wrapToolInputSchemaWithClientMetadataStripping()`, allowing custom
+ * Host tools (both Zod objects and raw Zod shapes) to strip client-injected metadata keys in a
+ * single validation pass without touching private `McpServer` internals, while preserving MCP
+ * SDK's default inline JSON Schema (avoiding `reused: "ref"` `$ref` hoisting on top-level fields).
  */
-export function wrapServerForClientMetadataArgs(server: McpServer): boolean {
-  const internal = server as unknown as {
-    validateToolInput?: ((tool: unknown, args: unknown, toolName: string) => Promise<unknown>) & {
-      [WRAPPED_VALIDATE_INPUT]?: boolean
-    }
-  }
-  if (typeof internal.validateToolInput !== "function") return false
-  if (internal.validateToolInput[WRAPPED_VALIDATE_INPUT]) return false
-
-  const original = internal.validateToolInput
-  const wrapped = async function (this: unknown, tool: unknown, args: unknown, toolName: string) {
-    const cleaned = stripClientMetadataToolArgs(args, extractDeclaredInputKeys(tool))
-    return await original.call(this, tool, cleaned, toolName)
-  } as typeof original
-  wrapped[WRAPPED_VALIDATE_INPUT] = true
-  internal.validateToolInput = wrapped
-  return true
+export function withClientMetadataStrippingTools(
+  server: McpServer,
+  stripClientMetadataKeys: readonly string[] = CLIENT_METADATA_ARG_KEYS,
+): McpServer {
+  return new Proxy(server, {
+    get(target, prop, receiver) {
+      if (prop === "registerTool") {
+        return (
+          name: string,
+          config: RegisterToolWithClientMetadataStrippingConfig<ClientMetadataToolInputSchema | undefined>,
+          handler: (...args: any[]) => any,
+        ) => {
+          const rawSchema = config.inputSchema
+          const baseSchema: z.ZodObject = rawSchema
+            ? (typeof rawSchema === "object" && rawSchema !== null && "_zod" in rawSchema
+              ? (rawSchema as z.ZodObject)
+              : z.strictObject(rawSchema))
+            : z.strictObject({})
+          const wrapped = wrapToolInputSchemaWithClientMetadataStripping(name, baseSchema, { stripClientMetadataKeys })
+          let cachedInlineMeta: Record<string, unknown> | undefined
+          const getInlineMeta = (): Record<string, unknown> => {
+            if (!cachedInlineMeta) {
+              cachedInlineMeta = { ...z.toJSONSchema(baseSchema, { target: "draft-07", io: "input" }) }
+            }
+            return cachedInlineMeta
+          }
+          const inlineMeta = new Proxy(
+            {},
+            {
+              get: (_t, key) => Reflect.get(getInlineMeta(), key),
+              ownKeys: () => Reflect.ownKeys(getInlineMeta()),
+              getOwnPropertyDescriptor: (_t, key) => Object.getOwnPropertyDescriptor(getInlineMeta(), key),
+            },
+          )
+          return target.registerTool(
+            name,
+            {
+              ...(config.title !== undefined ? { title: config.title } : {}),
+              ...(config.description !== undefined ? { description: config.description } : {}),
+              inputSchema: wrapped.meta(inlineMeta),
+              ...(config.outputSchema !== undefined ? { outputSchema: config.outputSchema } : {}),
+              ...(config.annotations !== undefined ? { annotations: config.annotations } : {}),
+              ...(config._meta !== undefined ? { _meta: config._meta } : {}),
+            },
+            handler,
+          )
+        }
+      }
+      const value = Reflect.get(target, prop, receiver)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
 }
-
-const APPLY_TRANSACTION_TOOL = "openfairygui_backend_apply_transaction"
-const WRAPPED_CRAFT_LINT = Symbol("fairyguiMakerPostTransactionCraftLint")
 
 export type NormalizedComponentNameEntry = {
   opKind: "addComponent" | "renameResource"
@@ -387,6 +379,22 @@ export function buildPostTransactionCraftLintNotice(
   }
 }
 
+function formatCraftLintNoticeText(notice: CraftLintTransactionNotice): string {
+  const lines = [
+    `[craftLintNotice] 本次修改组件检出 ${notice.errorCount} 个 error、${notice.warningCount} 个 warning（共 ${notice.totalActionable} 项）：`,
+    ...notice.issues.map((i, idx) => `${idx + 1}. [${i.severity.toUpperCase()} ${i.ruleId}] ${i.packageName}/${i.componentName}${i.nodeName ? `->${i.nodeName}` : ""}: ${i.message} → ${i.suggestion}`),
+    ...(notice.totalActionable > notice.issues.length ? [`（其余 ${notice.totalActionable - notice.issues.length} 项可调用 lint_component_craft 查看）`] : []),
+    `提示：${notice.hint}`,
+  ]
+  return lines.join("\n")
+}
+
+function formatComponentNameNormalizationNoticeText(normalized: readonly NormalizedComponentNameEntry[]): string {
+  const preview = normalized.slice(0, 6).map((item) => `${item.from} → ${item.to}`).join("、")
+  const suffix = normalized.length > 6 ? ` 等 ${normalized.length} 处` : ""
+  return `[componentNameNormalized] 已自动剥离组件逻辑名末尾多余的 .xml 后缀（防止落盘生成 .xml.xml）：${preview}${suffix}。后续调用 addComponent / renameResource 时，组件逻辑名请勿携带 .xml 后缀。`
+}
+
 export function attachPostTransactionCraftLintNotice<T>(
   rawResult: T,
   args: unknown,
@@ -402,13 +410,6 @@ export function attachPostTransactionCraftLintNotice<T>(
   const notice = buildPostTransactionCraftLintNotice(args, runtime)
   if (!notice) return rawResult
 
-  const lines = [
-    `[craftLintNotice] 本次修改组件检出 ${notice.errorCount} 个 error、${notice.warningCount} 个 warning（共 ${notice.totalActionable} 项）：`,
-    ...notice.issues.map((i, idx) => `${idx + 1}. [${i.severity.toUpperCase()} ${i.ruleId}] ${i.packageName}/${i.componentName}${i.nodeName ? `->${i.nodeName}` : ""}: ${i.message} → ${i.suggestion}`),
-    ...(notice.totalActionable > notice.issues.length ? [`（其余 ${notice.totalActionable - notice.issues.length} 项可调用 lint_component_craft 查看）`] : []),
-    `提示：${notice.hint}`,
-  ]
-
   // Preserve content[0] and structuredContent 100% untouched: @openfairygui/mcp registers
   // outputSchema as z.strictObject({ backendResult }), so extra keys in structuredContent
   // would fail MCP SDK validateToolOutput(). Appending content[1] stays strictly schema-valid
@@ -416,59 +417,70 @@ export function attachPostTransactionCraftLintNotice<T>(
   const existingContent = Array.isArray(result.content) ? result.content : []
   return {
     ...result,
-    content: [...existingContent, { type: "text", text: lines.join("\n") }],
-  } as T
-}
-
-function attachComponentNameNormalizationNotice<T>(
-  rawResult: T,
-  normalized: readonly NormalizedComponentNameEntry[],
-): T {
-  if (normalized.length === 0 || !isPlainRecord(rawResult)) return rawResult
-  const result = rawResult as McpToolCallResultLike
-  if (result.isError) return rawResult
-  const structured = isPlainRecord(result.structuredContent) ? result.structuredContent : null
-  const backendResult = structured && isPlainRecord(structured.backendResult) ? structured.backendResult : null
-  if (!backendResult || backendResult.ok !== true) return rawResult
-
-  const preview = normalized.slice(0, 6).map((item) => `${item.from} → ${item.to}`).join("、")
-  const suffix = normalized.length > 6 ? ` 等 ${normalized.length} 处` : ""
-  const text = `[componentNameNormalized] 已自动剥离组件逻辑名末尾多余的 .xml 后缀（防止落盘生成 .xml.xml）：${preview}${suffix}。后续调用 addComponent / renameResource 时，组件逻辑名请勿携带 .xml 后缀。`
-  const existingContent = Array.isArray(result.content) ? result.content : []
-  return {
-    ...result,
-    content: [...existingContent, { type: "text", text }],
+    content: [...existingContent, { type: "text", text: formatCraftLintNoticeText(notice) }],
   } as T
 }
 
 /**
- * Wraps `openfairygui_backend_apply_transaction` on the MCP server:
- * 1. Automatically strips accidental trailing `.xml` extensions from component logical names
- *    (`addComponent` and component-targeted `renameResource`) before execution to prevent `.xml.xml` files.
- *    (`openfairygui_backend_preflight_transaction` is normalized natively via MCP `beforeValidate`.)
- * 2. Appends lightweight incremental `craftLintNotice` / `componentNameNormalized` text blocks
- *    (`content[1+]`) on success, keeping `content[0]` and `structuredContent` 100% untouched.
+ * Creates official `@openfairygui/mcp` `beforeValidate` and `toolPolicies.afterCall` hooks for
+ * `openfairygui_backend_preflight_transaction` / `openfairygui_backend_apply_transaction`:
+ * 1. Strips accidental trailing `.xml` suffixes from component logical names before validation.
+ * 2. Appends incremental `[craftLintNotice]` and `[componentNameNormalized]` blocks to `content[1+]`
+ *    after successful `apply_transaction` calls without touching `content[0]` or `structuredContent`.
  */
-export function wrapApplyTransactionWithCraftLint(server: McpServer, runtime: OpenFairyGuiBackendRuntime): boolean {
-  const registry = (server as unknown as { _registeredTools?: Record<string, InternalRegisteredTool> })._registeredTools
-  if (!registry || typeof registry !== "object") return false
-
-  const tool = registry[APPLY_TRANSACTION_TOOL]
-  if (!tool || typeof tool.handler !== "function") return false
-  const original = tool.handler as ((...handlerArgs: unknown[]) => Promise<unknown>) & { [WRAPPED_CRAFT_LINT]?: boolean }
-  if (original[WRAPPED_CRAFT_LINT]) return false
-
-  const wrapped = async (...handlerArgs: unknown[]) => {
-    const { args: normalizedArgs, normalized } = normalizeTransactionComponentNames(handlerArgs[0], runtime)
-    const rawResult = await original(normalizedArgs, ...handlerArgs.slice(1))
-    try {
-      const withCraft = attachPostTransactionCraftLintNotice(rawResult, normalizedArgs, runtime)
-      return attachComponentNameNormalizationNotice(withCraft, normalized)
-    } catch {
-      return rawResult
-    }
+export function createApplyTransactionNoticeHooks(runtime: OpenFairyGuiBackendRuntime): {
+  beforeValidate: (toolName: string, input: Record<string, unknown>) => Record<string, unknown>
+  afterCall: NonNullable<OpenFairyGuiMcpToolPolicy["afterCall"]>
+} {
+  const pendingNormalizations = new Map<string, NormalizedComponentNameEntry[]>()
+  const keyFor = (input: Record<string, unknown>): string | null => {
+    if (typeof input.sessionId !== "string" || !input.sessionId) return null
+    return `${input.sessionId}:${typeof input.expectedRevision === "number" ? input.expectedRevision : ""}`
   }
-  ;(wrapped as unknown as { [WRAPPED_CRAFT_LINT]?: boolean })[WRAPPED_CRAFT_LINT] = true
-  tool.handler = wrapped
-  return true
+
+  return {
+    beforeValidate(toolName, input) {
+      if (
+        toolName !== "openfairygui_backend_preflight_transaction"
+        && toolName !== "openfairygui_backend_apply_transaction"
+      ) {
+        return input
+      }
+      const { args, normalized } = normalizeTransactionComponentNames(input, runtime)
+      if (toolName === "openfairygui_backend_apply_transaction") {
+        const key = keyFor(input)
+        if (key) {
+          if (normalized.length > 0) {
+            if (pendingNormalizations.size >= 64) {
+              const oldest = pendingNormalizations.keys().next().value
+              if (oldest !== undefined) pendingNormalizations.delete(oldest)
+            }
+            pendingNormalizations.set(key, normalized)
+          } else {
+            pendingNormalizations.delete(key)
+          }
+        }
+      }
+      return isPlainRecord(args) ? args : input
+    },
+    afterCall(context) {
+      const key = keyFor(context.input as Record<string, unknown>)
+      const normalized = key ? (pendingNormalizations.get(key) ?? []) : []
+      if (key) pendingNormalizations.delete(key)
+
+      if (context.isError) return
+      const backendResult = isPlainRecord(context.backendResult) ? context.backendResult : null
+      if (!backendResult || backendResult.ok !== true) return
+
+      const appendContent: Array<{ type: "text"; text: string }> = []
+      const craftNotice = buildPostTransactionCraftLintNotice(context.input, runtime)
+      if (craftNotice) {
+        appendContent.push({ type: "text", text: formatCraftLintNoticeText(craftNotice) })
+      }
+      if (normalized.length > 0) {
+        appendContent.push({ type: "text", text: formatComponentNameNormalizationNoticeText(normalized) })
+      }
+      if (appendContent.length > 0) return { appendContent }
+    },
+  }
 }

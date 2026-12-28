@@ -50,9 +50,9 @@ import type { BackendActivity, BackendSession, McpSession, RegisteredProject, St
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
 import { createMcpEndpoint } from "./mcp-endpoint"
 import {
-  normalizeTransactionComponentNames,
-  wrapApplyTransactionWithCraftLint,
-  wrapServerForClientMetadataArgs,
+  CLIENT_METADATA_ARG_KEYS,
+  createApplyTransactionNoticeHooks,
+  withClientMetadataStrippingTools,
 } from "./mcp-text-mirror"
 import { auditSessionFootprint, lintSessionCraft } from "./ui-craft-linter"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
@@ -480,6 +480,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   } : undefined
 
   const createMcpServer = () => {
+    const applyTransactionHooks = viewOnly ? null : createApplyTransactionNoticeHooks(runtime)
     const server = viewOnly
       ? new McpServer({ name: "fairygui-maker", version: PACKAGE_VERSION }, { instructions: VIEW_ONLY_INSTRUCTIONS })
       : createOpenFairyGuiMcpServer({
@@ -488,25 +489,19 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         version: PACKAGE_VERSION,
         instructions: HOST_INSTRUCTIONS,
         textContentMode: "json",
-        stripClientMetadataKeys: ["toolSummary"],
-        beforeValidate(toolName, input) {
-          if (toolName === "openfairygui_backend_preflight_transaction") {
-            const { args } = normalizeTransactionComponentNames(input, runtime)
-            return args && typeof args === "object" && !Array.isArray(args)
-              ? (args as Record<string, unknown>)
-              : input
-          }
-          return input
-        },
+        stripClientMetadataKeys: [...CLIENT_METADATA_ARG_KEYS],
+        beforeValidate: applyTransactionHooks!.beforeValidate,
         toolPolicies: {
           openfairygui_backend_save_session: savePolicy("saveSession"),
           openfairygui_backend_materialize_session: savePolicy("materializeSession"),
+          openfairygui_backend_apply_transaction: {
+            afterCall: applyTransactionHooks!.afterCall,
+          },
         },
       })
-    wrapServerForClientMetadataArgs(server)
-    if (!viewOnly) wrapApplyTransactionWithCraftLint(server, runtime)
+    const toolServer = withClientMetadataStrippingTools(server)
     registerViewerMcpTools(
-      server,
+      toolServer,
       renderBroker,
       (projectId) => projects.get(projectId),
       (artifactId) => artifactStore.get(artifactId),
@@ -517,15 +512,15 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       resolveLocaleStringsForRender,
     )
     // Baselines live in Maker's data directory, never in projects, so view mode offers them too.
-    registerVisualBaselineTools(server, renderBroker, visualBaselines)
-    registerDesignHandoffTools(server, designHandoffs, runtime, viewOnly)
-    registerGeneratedAssetTools(server, generatedAssets, runtime, viewOnly, {
+    registerVisualBaselineTools(toolServer, renderBroker, visualBaselines)
+    registerDesignHandoffTools(toolServer, designHandoffs, runtime, viewOnly)
+    registerGeneratedAssetTools(toolServer, generatedAssets, runtime, viewOnly, {
       getImageGenConfig: () => hostImageGenConfig,
       generateImage: options.generateImage,
     })
-    registerExternalMediaTools(server, runtime, viewOnly, { dataDir })
-    registerCraftAndI18nTools(server, runtime, localization, viewOnly, projectSpecs, nativeBackend)
-    if (!viewOnly) server.registerTool("open_session_preview", {
+    registerExternalMediaTools(toolServer, runtime, viewOnly, { dataDir })
+    registerCraftAndI18nTools(toolServer, runtime, localization, viewOnly, projectSpecs, nativeBackend)
+    if (!viewOnly) toolServer.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
       description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
       inputSchema: sessionPreviewInput,
@@ -535,7 +530,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       const value = result.ok ? { ok: true, project: result.project, browserRequired: !renderBroker.getViewerRenderer(result.project.projectId) } : result
       return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, ...(result.ok ? {} : { isError: true }) }
     })
-    if (!viewOnly) server.registerTool("publish_artifact", {
+    if (!viewOnly) toolServer.registerTool("publish_artifact", {
       title: "Publish a saved Backend session as a Player artifact",
       description: "Publish the saved project of an explicit, clean Backend session revision with the Player's LayaAir profile and import the output as an immutable artifact (verification.source host-published). Save first; unsaved edits are refused. Writes only Maker's private data directory, never the project, and skips project plugins and code generation. Call open_artifact_player or render_artifact_component next: with headless rendering enabled the Host connects automatically; otherwise open playerUrl in a browser.",
       inputSchema: sessionPublishInput,

@@ -1,6 +1,9 @@
-import type { FguiRect } from "@openfairygui/preview-kit"
+import {
+  hitTestFguiObjectTree,
+  readFguiObjectGlobalBounds,
+  type FguiRect,
+} from "@openfairygui/preview-kit"
 import type { ViewerPickedElement } from "../viewer-protocol"
-import { hitTestClippedFguiObjectTree, readClippedFguiObjectGlobalBounds } from "./pick-mask-clip"
 
 export type PickOverlayController = {
   setEnabled(enabled: boolean): void
@@ -79,7 +82,7 @@ export function createPickOverlay(options: {
       return
     }
     const obj = options.getObjectById(selectedTargetId)
-    const bounds = readClippedFguiObjectGlobalBounds(obj)
+    const bounds = readFguiObjectGlobalBounds(obj, { clipToAncestors: true })
     if (!obj || !bounds) {
       hideSelected()
       return
@@ -225,7 +228,7 @@ export function createPickOverlay(options: {
       y: Number(Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)).toFixed(4)),
     }
     const stagePoint = { x: Math.round(stageX), y: Math.round(stageY) }
-    const hit = hitTestClippedFguiObjectTree(root, stageX, stageY, options.getObjectId)
+    const hit = hitTestFguiObjectTree(root, stageX, stageY, options.getObjectId)
     if (!hit) {
       if (!fallbackRoot) return null
       const rootId = options.getObjectId(root) ?? "root"
