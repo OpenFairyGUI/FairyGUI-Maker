@@ -100,15 +100,21 @@ export async function startPlayerRenderer(artifact: ArtifactManifest, iframe: HT
   await frame.setView(initialView)
   if (signal.aborted) { frame.destroy(); signal.throwIfAborted() }
   let client: RenderSessionClient | undefined
+  let earlyState: RenderSessionState | null = null
   const delivery = await startRendererDelivery(
     (signal) => registerPlayerRenderer({ artifactId: artifact.artifactId, sourceRevision: artifact.digest, protocolVersion: VIEWER_PROTOCOL_VERSION, view: initialView }, signal),
     frame,
     (command) => executeRendererCommand("Player", frame, command),
     onError,
     signal,
-    (state) => client?.accept(state),
+    (state) => {
+      if (client) client.accept(state)
+      else if (!earlyState || state.stateSeq >= earlyState.stateSeq) earlyState = state
+    },
   )
-  client = createRenderSessionClient(delivery.session, onState, signal)
+  client = createRenderSessionClient(earlyState ?? delivery.session, onState, signal, {
+    beforeSemanticCommand: delivery.drain,
+  })
   return {
     client,
     renderSessionId: delivery.renderSessionId,

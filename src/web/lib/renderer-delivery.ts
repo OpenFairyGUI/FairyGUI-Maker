@@ -56,7 +56,7 @@ export async function startRendererDelivery<T extends { renderSessionId: string 
   }
   const drain = (): Promise<void> => {
     if (draining) return draining
-    if (!renderSessionId || signal.aborted) return Promise.resolve()
+    if (!renderSessionId || signal.aborted || outbox.length === 0) return Promise.resolve()
     draining = (async () => {
       let latestSession: RenderSessionState | undefined
       while (outbox.length && !signal.aborted) {
@@ -99,7 +99,7 @@ export async function startRendererDelivery<T extends { renderSessionId: string 
     if (signal.aborted) { close(); signal.throwIfAborted() }
     void runCommands(renderSessionId, execute, signal, drain, onState).catch(fail)
     void drain().catch(fail)
-    return { renderSessionId, session, stop }
+    return { renderSessionId, session, stop, drain }
   } catch (error) {
     stop()
     throw failure ?? error

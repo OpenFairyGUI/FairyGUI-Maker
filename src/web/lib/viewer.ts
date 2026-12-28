@@ -372,6 +372,7 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
     }
 
     let boundClient: RenderSessionClient | undefined
+    let earlyState: RenderSessionState | null = null
     try {
       const delivery = await startRendererDelivery(
         (deliverySignal) => registerViewerRenderer({
@@ -390,10 +391,14 @@ export async function startViewerRenderer(projectId: string, bundle: ViewerProje
         },
         deliveryController.signal,
         (state) => {
-          if (myGeneration === generation) boundClient?.accept(state)
+          if (myGeneration !== generation) return
+          if (boundClient) boundClient.accept(state)
+          else if (!earlyState || state.stateSeq >= earlyState.stateSeq) earlyState = state
         },
       )
-      boundClient = createRenderSessionClient(delivery.session, onState, deliveryController.signal)
+      boundClient = createRenderSessionClient(earlyState ?? delivery.session, onState, deliveryController.signal, {
+        beforeSemanticCommand: delivery.drain,
+      })
       return {
         delivery,
         client: boundClient,

@@ -1738,13 +1738,33 @@ function DesktopStudioWorkspace({
   }, [])
 
   const jumpToComponentPreview = useCallback((packageId: string, componentId: string) => {
-    if (stageMode === "diff" || stageMode === "player") setStageMode("viewer")
+    if (stageMode === "diff" || stageMode === "player") {
+      pendingRenderTargetRef.current = { packageId, componentId }
+      setStageMode("viewer")
+      if (boardMode !== "single") setBoardMode("single")
+      return
+    }
     if (boardMode !== "single") {
       pendingRenderTargetRef.current = { packageId, componentId }
       setBoardMode("single")
       return
     }
-    void viewerSessionRef.current?.render(packageId, componentId).catch((err) => setStatusNotice(String(err)))
+    const session = viewerSessionRef.current
+    if (!session) {
+      pendingRenderTargetRef.current = { packageId, componentId }
+      return
+    }
+    pendingRenderTargetRef.current = null
+    void session.render(packageId, componentId).catch((err) => {
+      if (
+        (err instanceof Error && err.name === "AbortError")
+        || classifyViewerDeliveryError(err) === "source_revision_changed"
+      ) {
+        if (!pendingRenderTargetRef.current) pendingRenderTargetRef.current = { packageId, componentId }
+        return
+      }
+      setStatusNotice(err instanceof Error ? err.message : String(err))
+    })
   }, [boardMode, stageMode])
 
   const applyStressTest = useCallback(async (nextMode: StressTestMode) => {
@@ -1999,8 +2019,9 @@ function DesktopStudioWorkspace({
       setStatusNotice(sync.kind === "session-saved" ? "AI 已完成保存并同步磁盘。" : "AI 已更新草稿，正在热刷新画布…")
     } else if (sync.kind === "preview-rendered" && sync.packageId && sync.componentId) {
       pendingRenderTargetRef.current = { packageId: sync.packageId, componentId: sync.componentId }
-      const alreadyRendered = renderedRef.current?.packageId === sync.packageId
-        && renderedRef.current?.componentId === sync.componentId
+      const liveRendered = viewerSessionRef.current?.state.rendered ?? renderedRef.current
+      const alreadyRendered = liveRendered?.packageId === sync.packageId
+        && liveRendered?.componentId === sync.componentId
         && connectedRevisionRef.current === summaryRef.current.project.sourceRevision
       if (stageMode === "viewer" && boardMode === "single" && viewerSessionRef.current && !alreadyRendered) {
         void viewerSessionRef.current.render(sync.packageId, sync.componentId).catch(() => undefined)
@@ -2191,7 +2212,9 @@ function DesktopStudioWorkspace({
           await nextClient.render(desired.packageId, desired.componentId)
           if (viewerRendererRef.current !== renderer) return
           const pending = pendingRenderTargetRef.current
-          const nextRootId = nextClient.state.rendered?.objectTree.id
+          const currentRendered = nextClient.state.rendered
+          const stillOnDesired = currentRendered?.packageId === desired.packageId && currentRendered?.componentId === desired.componentId
+          const nextRootId = stillOnDesired ? currentRendered?.objectTree.id : undefined
           if (pending?.controllerName && pending.pageId && nextRootId) {
             await nextClient.applyOperations([{
               op: "set-controller-page",
@@ -2200,7 +2223,7 @@ function DesktopStudioWorkspace({
               pageId: pending.pageId,
             }]).catch(() => undefined)
           } else if (nextRootId && prevControllerPages.length > 0 && prevRendered?.packageId === desired.packageId && prevRendered?.componentId === desired.componentId) {
-            const nextControllers = nextClient.state.rendered?.controllers ?? []
+            const nextControllers = currentRendered?.controllers ?? []
             const restoreOps = prevControllerPages
               .filter((saved) => nextControllers.some((ctrl) => ctrl.targetId === nextRootId && ctrl.name === saved.controllerName && ctrl.pages.some((p) => p.id === saved.pageId) && ctrl.pageId !== saved.pageId))
               .map((saved) => ({
@@ -2395,7 +2418,7 @@ function DesktopStudioWorkspace({
         if (matchingPrev && previousSelection) {
           await renderer.client.renderInitial(previousSelection.packageId, previousSelection.componentId).catch((err) => {
             if (classifyViewerDeliveryError(err) === "source_revision_changed") throw err
-            setStatusNotice(String(err))
+            setStatusNotice(err instanceof Error ? err.message : String(err))
           })
           if (disposed || viewerRendererRef.current !== renderer) return
           const pending = pendingRenderTargetRef.current
@@ -2416,7 +2439,7 @@ function DesktopStudioWorkspace({
           if (firstPkg) {
             await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => {
               if (classifyViewerDeliveryError(err) === "source_revision_changed") throw err
-              setStatusNotice(String(err))
+              setStatusNotice(err instanceof Error ? err.message : String(err))
             })
           }
         }
@@ -2544,7 +2567,7 @@ function DesktopStudioWorkspace({
         })
         if (!resolution.width) watchRenderViewport(frame, renderer.client, (err) => setStatusNotice(err.message), lifetime.signal)
         const firstPkg = manifest.packages.find((pkg) => pkg.components.length > 0)
-        if (firstPkg) await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(String(err)))
+        if (firstPkg) await renderer.client.renderInitial(firstPkg.packageId, firstPkg.components[0]!.id).catch((err) => setStatusNotice(err instanceof Error ? err.message : String(err)))
       } catch (error) {
         if (!disposed) {
           lifetime.abort()
@@ -4862,13 +4885,7 @@ function DesktopStudioWorkspace({
                       }).catch(() => undefined)
                       return
                     }
-                    setStageMode("viewer")
-                    if (boardMode !== "single") {
-                      pendingRenderTargetRef.current = { packageId: target.packageId, componentId: target.componentId }
-                      setBoardMode("single")
-                      return
-                    }
-                    void viewerSession?.render(target.packageId, target.componentId).catch(() => undefined)
+                    jumpToComponentPreview(target.packageId, target.componentId)
                   }}
                 />
               </div>

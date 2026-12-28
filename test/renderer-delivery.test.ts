@@ -341,3 +341,197 @@ test("renderInitial skips once session advances and silently yields on concurren
   assert.deepEqual(postedKinds.filter((kind) => kind === "render"), ["render"])
   assert.equal(states.at(-1), 1)
 })
+
+test("createRenderSessionClient serializes and coalesces local renders/updates without self-inflicted 409 conflicts", async (t) => {
+  const broker = new ViewerRenderBroker(() => project)
+  const registered = broker.registerRenderer(registration)!
+  const lifetime = new AbortController()
+  t.after(() => { lifetime.abort(); broker.close() })
+
+  const renderedPayload = (componentId: string) => ({
+    packageId: "MAIN",
+    componentId,
+    packageName: "Main",
+    componentName: componentId,
+    width: 200,
+    height: 100,
+    objectTree: { id: `root_${componentId}`, name: componentId, kind: "component", x: 0, y: 0, width: 200, height: 100, visible: true, children: [] },
+    controllers: [],
+    transitions: [],
+    diagnostics: [],
+  })
+
+  // Start at semanticStateVersion 1 (like after renderInitial completes).
+  const initialRender = broker.executeForSession(registered.renderSessionId, 0, "render", { packageId: "MAIN", componentId: "INIT" }, randomUUID())!
+  const initBatch = await broker.readCommands(registered.renderSessionId, 0, new AbortController().signal)
+  broker.submitResult(registered.renderSessionId, {
+    commandSeq: initBatch!.commands[0].commandSeq,
+    requestId: initBatch!.commands[0].requestId,
+    ok: true,
+    value: { runtimeEventSeq: 0, rendered: renderedPayload("INIT") },
+  })
+  await initialRender
+  let after = initBatch!.commands[0].commandSeq
+
+  const postedRenders: Array<{ componentId: string; expectedStateVersion: number }> = []
+  const postedViews: Array<{ zoom?: number; expectedViewStateVersion: number }> = []
+  let activeDeliveries = 0
+
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
+    const target = new URL(url, "http://localhost")
+    if (target.pathname === `/api/render-sessions/${registered.renderSessionId}` && (!init.method || init.method === "GET")) {
+      return Response.json({ session: broker.getSession(registered.renderSessionId) })
+    }
+    if (target.pathname === `/api/render-sessions/${registered.renderSessionId}/commands` && init.method === "POST") {
+      const body = JSON.parse(init.body as string) as {
+        kind: "render" | "update" | "view" | "observe"
+        expectedStateVersion?: number
+        expectedViewStateVersion?: number
+        payload?: Record<string, unknown>
+        requestId: string
+      }
+      if (body.kind === "observe") {
+        return Response.json({ error: "observe skipped" }, { status: 503 })
+      }
+      if (body.kind === "render") {
+        postedRenders.push({ componentId: String(body.payload?.componentId), expectedStateVersion: body.expectedStateVersion! })
+      } else if (body.kind === "view") {
+        postedViews.push({ zoom: body.payload?.zoom as number | undefined, expectedViewStateVersion: body.expectedViewStateVersion! })
+      }
+      try {
+        const pending = body.kind === "view"
+          ? broker.executeViewForSession(registered.renderSessionId, body.expectedViewStateVersion!, body.payload as { zoom?: number }, body.requestId)
+          : broker.executeForSession(registered.renderSessionId, body.expectedStateVersion!, body.kind, body.payload!, body.requestId)
+        activeDeliveries += 1
+        void (async () => {
+          const batch = await broker.readCommands(registered.renderSessionId, after, new AbortController().signal)
+          const command = batch?.commands[0]
+          if (!command) return
+          await sleep(15)
+          const current = broker.getSession(registered.renderSessionId)
+          broker.submitResult(registered.renderSessionId, {
+            commandSeq: command.commandSeq,
+            requestId: command.requestId,
+            ok: true,
+            value: {
+              runtimeEventSeq: current?.lastAcceptedRuntimeEventSeq ?? 0,
+              ...(command.kind === "render" ? { rendered: renderedPayload(String(command.payload.componentId)) } : {}),
+            },
+          })
+          after = command.commandSeq
+          activeDeliveries -= 1
+        })()
+        const result = await pending
+        return Response.json({ result, session: broker.getSession(registered.renderSessionId) })
+      } catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 })
+      }
+    }
+    return Response.json({ error: `unexpected fetch ${init.method ?? "GET"} ${target.pathname}` }, { status: 500 })
+  })
+
+  let pendingDrain: Promise<void> | null = null
+  const client = createRenderSessionClient(
+    broker.getSession(registered.renderSessionId)!,
+    () => undefined,
+    lifetime.signal,
+    { beforeSemanticCommand: () => pendingDrain ?? Promise.resolve() },
+  )
+
+  // 1. Double-clicking the same component while its render is in flight coalesces into a single command (no 409).
+  const [dup1, dup2] = await Promise.all([
+    client.render("MAIN", "COMP_A"),
+    client.render("MAIN", "COMP_A"),
+  ])
+  assert.equal(dup1.semanticStateVersion, 2)
+  assert.equal(dup2.semanticStateVersion, 2)
+  assert.deepEqual(postedRenders, [{ componentId: "COMP_A", expectedStateVersion: 1 }])
+
+  // 2. Rapidly clicking B -> C -> D while B is in flight skips intermediate C and lands on D cleanly.
+  const [resB, resC, resD] = await Promise.all([
+    client.render("MAIN", "COMP_B"),
+    client.render("MAIN", "COMP_C"),
+    client.render("MAIN", "COMP_D"),
+  ])
+  assert.equal(resB.semanticStateVersion, 3)
+  assert.equal(resC.semanticStateVersion, 4)
+  assert.equal(resD.semanticStateVersion, 4)
+  assert.deepEqual(postedRenders.slice(1), [
+    { componentId: "COMP_B", expectedStateVersion: 2 },
+    { componentId: "COMP_D", expectedStateVersion: 3 },
+  ])
+  assert.equal(client.state.rendered?.componentId, "COMP_D")
+
+  // 3. Pending local canvas interaction drains and updates client state before the next render sends its CAS version.
+  pendingDrain = (async () => {
+    await sleep(10)
+    const afterInteraction = broker.recordInteraction(registered.renderSessionId, event(1))!
+    client.accept(afterInteraction)
+  })()
+  const afterInteractRender = await client.render("MAIN", "COMP_E")
+  pendingDrain = null
+  assert.equal(afterInteractRender.semanticStateVersion, 6)
+  assert.deepEqual(postedRenders.at(-1), { componentId: "COMP_E", expectedStateVersion: 5 })
+
+  // 4. Rapid local setView calls serialize without self-inflicted view_state_version_conflict.
+  const [v1, v2] = await Promise.all([
+    client.setView({ zoom: 1.25 }),
+    client.setView({ zoom: 1.5 }),
+  ])
+  assert.equal(v1.viewStateVersion, 1)
+  assert.equal(v2.viewStateVersion, 2)
+  assert.deepEqual(postedViews, [
+    { zoom: 1.25, expectedViewStateVersion: 0 },
+    { zoom: 1.5, expectedViewStateVersion: 1 },
+  ])
+  assert.equal(activeDeliveries, 0)
+})
+
+test("createRenderSessionClient refuses to replay queued local mutations after an external Agent 409 conflict", async (t) => {
+  const broker = new ViewerRenderBroker(() => project)
+  const registered = broker.registerRenderer(registration)!
+  const lifetime = new AbortController()
+  t.after(() => { lifetime.abort(); broker.close() })
+
+  let commandCalls = 0
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
+    const target = new URL(url, "http://localhost")
+    if (target.pathname === `/api/render-sessions/${registered.renderSessionId}` && (!init.method || init.method === "GET")) {
+      return Response.json({ session: broker.getSession(registered.renderSessionId) })
+    }
+    if (target.pathname === `/api/render-sessions/${registered.renderSessionId}/commands` && init.method === "POST") {
+      commandCalls += 1
+      const body = JSON.parse(init.body as string) as { kind: "render" | "update"; expectedStateVersion: number; payload: Record<string, unknown>; requestId: string }
+      try {
+        const pending = broker.executeForSession(registered.renderSessionId, body.expectedStateVersion, body.kind, body.payload, body.requestId)
+        return Response.json({ result: await pending, session: broker.getSession(registered.renderSessionId) })
+      } catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 })
+      }
+    }
+    return Response.json({ error: `unexpected fetch ${init.method ?? "GET"} ${target.pathname}` }, { status: 500 })
+  })
+
+  // Start client at v0 while an external Agent advances the Broker to v1.
+  const client = createRenderSessionClient(registered, () => undefined, lifetime.signal)
+  const agentUpdate = broker.executeForProject(project.projectId, "update", { operations: [] }, randomUUID())!
+  const batch = await broker.readCommands(registered.renderSessionId, 0, new AbortController().signal)
+  broker.submitResult(registered.renderSessionId, {
+    commandSeq: batch!.commands[0].commandSeq,
+    requestId: batch!.commands[0].requestId,
+    ok: true,
+    value: { runtimeEventSeq: 0 },
+  })
+  await agentUpdate
+  assert.equal(broker.getSession(registered.renderSessionId)?.stateVersion, 1)
+
+  // Queue two local mutations while client is stale at v0: the first hits 409, refreshes UI to v1,
+  // and the second queued mutation MUST also reject rather than silently overwriting the Agent's v1 state.
+  const first = client.render("MAIN", "STALE_A")
+  const second = client.applyOperations([{ op: "play-transition", targetId: "root", transitionName: "t0" }])
+  await assert.rejects(first, /状态冲突：界面已刷新，请确认后重新操作。state_version_conflict: expected 0, current 1/)
+  await assert.rejects(second, /状态冲突：界面已刷新，请确认后重新操作。state_version_conflict: expected 0, current 1/)
+  assert.equal(commandCalls, 1)
+  assert.equal(broker.getSession(registered.renderSessionId)?.stateVersion, 1)
+  assert.equal(client.state.semanticStateVersion, 1)
+})
