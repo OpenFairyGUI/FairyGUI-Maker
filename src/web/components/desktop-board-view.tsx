@@ -511,54 +511,60 @@ export function DesktopBoardView({
           </div>
         ) : (
           <div className="flex flex-wrap items-start gap-6">
-            {artboards.map((board) => (
-              <div
-                key={board.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-border bg-stage-frame shadow-xl transition-colors hover:border-sky-400/70"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-border bg-card/90 px-3 py-2 text-xs">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="truncate font-medium">{board.label}</span>
-                    <span className="text-[11px] text-muted-foreground">{board.width}×{board.height}</span>
-                    {mode === "resolutions" && board.fitMode === "fullscreen" ? (
-                      <Badge variant="outline" className="h-4 border-sky-500/50 px-1 text-[9px] text-sky-600 dark:text-sky-300">真拉伸</Badge>
-                    ) : null}
-                    {(board.overflowCount ?? 0) > 0 ? (
-                      <Badge
-                        variant="outline"
-                        title={(board.overflows ?? []).map((o) => `${o.name}: +${o.overflowX}x/+${o.overflowY}y`).join("\n")}
-                        className="h-4 gap-0.5 border-amber-500/60 bg-amber-500/15 px-1.5 text-[10px] text-amber-700 dark:text-amber-200"
-                      >
-                        <AlertTriangle className="size-2.5" />{board.overflowCount} 溢出
-                      </Badge>
-                    ) : (mode === "locales" || mode === "resolutions") ? (
-                      <Badge variant="outline" className="h-4 border-emerald-500/40 px-1 text-[9px] text-emerald-600 dark:text-emerald-300">无溢出</Badge>
-                    ) : null}
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="h-6 shrink-0 px-2 text-[10px] opacity-85 group-hover:opacity-100"
-                    onClick={() => onActivateArtboard(board)}
-                  >
-                    <MousePointerClick className="size-3" />切入实时交互
-                  </Button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onActivateArtboard(board)}
-                  className="block overflow-hidden bg-stage-frame text-left"
-                  style={{ width: Math.max(220, Math.round(board.width * boardScale)) }}
+            {artboards.map((board) => {
+              const boardDim = `${board.width}×${board.height}`
+              const cardWidth = Math.max(220, Math.round(board.width * boardScale))
+              return (
+                <div
+                  key={board.id}
+                  style={{ width: cardWidth }}
+                  className="group flex flex-col overflow-hidden rounded-xl border border-border bg-stage-frame shadow-xl transition-colors hover:border-sky-400/70"
                 >
-                  <img
-                    src={board.dataUrl}
-                    alt={board.label}
-                    className="block h-auto w-full object-contain"
-                  />
-                </button>
-              </div>
-            ))}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-border bg-card/90 px-3 py-2 text-xs">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="truncate font-medium">{board.label}</span>
+                      {!board.label.includes(boardDim) ? (
+                        <span className="text-[11px] text-muted-foreground">{boardDim}</span>
+                      ) : null}
+                      {mode === "resolutions" && board.fitMode === "fullscreen" ? (
+                        <Badge variant="outline" className="h-4 border-sky-500/50 px-1 text-[9px] text-sky-600 dark:text-sky-300">真拉伸</Badge>
+                      ) : null}
+                      {(board.overflowCount ?? 0) > 0 ? (
+                        <Badge
+                          variant="outline"
+                          title={(board.overflows ?? []).map((o) => `${o.name}: +${o.overflowX}x/+${o.overflowY}y`).join("\n")}
+                          className="h-4 gap-0.5 border-amber-500/60 bg-amber-500/15 px-1.5 text-[10px] text-amber-700 dark:text-amber-200"
+                        >
+                          <AlertTriangle className="size-2.5" />{board.overflowCount} 溢出
+                        </Badge>
+                      ) : (mode === "locales" || mode === "resolutions") ? (
+                        <Badge variant="outline" className="h-4 border-emerald-500/40 px-1 text-[9px] text-emerald-600 dark:text-emerald-300">无溢出</Badge>
+                      ) : null}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-6 shrink-0 px-2 text-[10px] opacity-85 group-hover:opacity-100"
+                      onClick={() => onActivateArtboard(board)}
+                    >
+                      <MousePointerClick className="size-3" />切入实时交互
+                    </Button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onActivateArtboard(board)}
+                    className="block w-full overflow-hidden bg-stage-frame text-left"
+                  >
+                    <img
+                      src={board.dataUrl}
+                      alt={board.label}
+                      className="block h-auto w-full object-contain"
+                    />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

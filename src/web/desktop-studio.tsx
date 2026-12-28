@@ -4611,25 +4611,27 @@ function DesktopStudioWorkspace({
                               />
                             </>
                           ) : null}
-                          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="缩小画布" title={`缩小画布 (${modKey}+-)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom - 0.15)}>
-                            <ZoomOut className="size-3.5" />
-                          </Button>
-                          <button
-                            type="button"
-                            disabled={!activeSession}
-                            onClick={resetCanvasView}
-                            title={`点击重置 100% 缩放并居中画布 (${modKey}+0) · 支持 ${modKey}+滚轮缩放、Space+拖动平移`}
-                            className={`h-8 min-w-12 rounded-md border px-1.5 text-center font-mono text-xs transition-colors hover:bg-accent disabled:opacity-50 ${
-                              stagePan.panX !== 0 || stagePan.panY !== 0 || Math.abs(zoom - 1) > 0.01
-                                ? "border-sky-500/60 bg-sky-500/15 text-sky-800 dark:text-sky-200"
-                                : "border-transparent text-muted-foreground"
-                            }`}
-                          >
-                            {Math.round(zoom * 100)}%
-                          </button>
-                          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="放大画布" title={`放大画布 (${modKey}++)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom + 0.15)}>
-                            <ZoomIn className="size-3.5" />
-                          </Button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button type="button" variant="outline" size="icon" className="size-8" aria-label="缩小画布" title={`缩小画布 (${modKey}+-)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom - 0.15)}>
+                              <ZoomOut className="size-3.5" />
+                            </Button>
+                            <button
+                              type="button"
+                              disabled={!activeSession}
+                              onClick={resetCanvasView}
+                              title={`点击重置 100% 缩放并居中画布 (${modKey}+0) · 支持 ${modKey}+滚轮缩放、Space+拖动平移`}
+                              className={`h-8 min-w-12 rounded-md border px-1.5 text-center font-mono text-xs transition-colors hover:bg-accent disabled:opacity-50 ${
+                                stagePan.panX !== 0 || stagePan.panY !== 0 || Math.abs(zoom - 1) > 0.01
+                                  ? "border-sky-500/60 bg-sky-500/15 text-sky-800 dark:text-sky-200"
+                                  : "border-transparent text-muted-foreground"
+                              }`}
+                            >
+                              {Math.round(zoom * 100)}%
+                            </button>
+                            <Button type="button" variant="outline" size="icon" className="size-8" aria-label="放大画布" title={`放大画布 (${modKey}++)`} disabled={!activeSession} onClick={() => commitZoomTarget(zoom + 0.15)}>
+                              <ZoomIn className="size-3.5" />
+                            </Button>
+                          </div>
                           <Button
                             type="button"
                             variant={stageBgMode === "checker" ? "secondary" : "outline"}
