@@ -1,8 +1,14 @@
 import {
+  BackendRuntime,
+  listBackendResourceDigests,
+  readBackendResourceBytesBatch,
+} from "@openfairygui/backend/node"
+import {
   collectInboundResourceReferences,
   planResourceReferenceRetarget,
   type UamProject,
   type UamResource,
+  type UamResourceSelector,
   type UamTransactionOperation,
 } from "@openfairygui/core"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
@@ -12,6 +18,7 @@ import {
   assetResourceKey,
   displayAssetPath,
   type AssetResource,
+  type PrecomputedAssetDigest,
 } from "../asset-analysis"
 
 export const DEDUPE_SUPPORTED_KINDS = ["image", "sound", "misc"] as const
@@ -122,15 +129,145 @@ function imageVisualSignature(resource: UamResource | undefined): string {
   ])
 }
 
-function hydrateProjectForGovernance(
+const MAX_BYTES_BATCH_SELECTORS = 256
+
+async function hydrateProjectForGovernance(
   runtime: OpenFairyGuiBackendRuntime,
   sessionId: string,
   expectedRevision: number,
   project: UamProject,
-): { project: UamProject; rawResourceByKey: Map<string, UamResource>; branchTargetKeys: Set<string>; missingBytesCount: number } {
+  options: {
+    backendRuntime?: BackendRuntime
+    includeSha256: boolean
+  },
+): Promise<{
+  project: UamProject
+  rawResourceByKey: Map<string, UamResource>
+  branchTargetKeys: Set<string>
+  missingBytesCount: number
+  precomputedDigests?: Map<string, PrecomputedAssetDigest>
+}> {
   const rawResourceByKey = new Map<string, UamResource>()
   const branchTargetKeys = new Set<string>()
   let missingBytesCount = 0
+
+  const resolvedBackend = options.backendRuntime ?? (runtime instanceof BackendRuntime ? runtime : undefined)
+
+  // Fast path (0.15.0+): read cached digests/byte lengths without copying binary payloads out of the session,
+  // and batch-read only bitmap font `.fnt` payloads needed for glyph texture reference inspection.
+  if (resolvedBackend) {
+    let digestSnap: Awaited<ReturnType<typeof listBackendResourceDigests>> | null = null
+    try {
+      digestSnap = await listBackendResourceDigests(resolvedBackend, {
+        sessionId,
+        expectedRevision,
+        includeSha256: options.includeSha256,
+      })
+    } catch {
+      // Proxied or mock runtime without host-control registration falls through to legacy hydration.
+      digestSnap = null
+    }
+    if (digestSnap?.ok) {
+      const precomputedDigests = new Map<string, PrecomputedAssetDigest>()
+      for (const entry of digestSnap.data.resources) {
+        try {
+          precomputedDigests.set(assetResourceKey(entry.packageId, entry.resourceId), {
+            byteLength: entry.byteLength,
+            ...(options.includeSha256 ? { sha256: entry.sha256 ?? null } : {}),
+          })
+        } catch {
+          // Ignore malformed ids; analysis will surface invalid entries.
+        }
+      }
+
+      const fontSelectors: UamResourceSelector[] = []
+      for (const pkg of project.packages) {
+        for (const resource of pkg.resources) {
+          for (const branchItemId of resource.branchItemIds ?? []) {
+            if (branchItemId) {
+              try {
+                branchTargetKeys.add(assetResourceKey(pkg.id, branchItemId))
+              } catch {
+                // Ignore malformed ids.
+              }
+            }
+          }
+          if (resource.kind === "font" && !resource.sourceBytes?.byteLength) {
+            fontSelectors.push({ packageId: pkg.id, resourceId: resource.id })
+          }
+        }
+      }
+
+      const hydratedFontBytes = new Map<string, Uint8Array>()
+      for (let offset = 0; offset < fontSelectors.length; offset += MAX_BYTES_BATCH_SELECTORS) {
+        const chunk = fontSelectors.slice(offset, offset + MAX_BYTES_BATCH_SELECTORS)
+        let batchOk = false
+        try {
+          const batch = readBackendResourceBytesBatch(resolvedBackend, {
+            sessionId,
+            expectedRevision,
+            selectors: chunk,
+          })
+          if (batch.ok) {
+            batchOk = true
+            for (const item of batch.data.items) {
+              if (item.sourceBytes.byteLength > 0) {
+                hydratedFontBytes.set(`${item.selector.packageId}/${item.selector.resourceId}`, item.sourceBytes)
+              }
+            }
+          }
+        } catch {
+          batchOk = false
+        }
+        if (!batchOk) {
+          for (const selector of chunk) {
+            const read = runtime.readResourceBytes({ sessionId, expectedRevision, selector })
+            if (read.ok && read.data.sourceBytes.byteLength > 0) {
+              hydratedFontBytes.set(`${selector.packageId}/${selector.resourceId}`, read.data.sourceBytes)
+            }
+          }
+        }
+      }
+
+      const hydratedPackages = project.packages.map((pkg) => ({
+        ...pkg,
+        resources: pkg.resources.map((resource) => {
+          let nextResource: UamResource = resource
+          if (resource.kind !== "component") {
+            let key: string | null = null
+            try {
+              key = assetResourceKey(pkg.id, resource.id)
+            } catch {
+              key = null
+            }
+            if (resource.kind === "font" && !resource.sourceBytes?.byteLength) {
+              const fontBytes = hydratedFontBytes.get(`${pkg.id}/${resource.id}`)
+              if (fontBytes) {
+                nextResource = { ...resource, sourceBytes: fontBytes }
+              }
+            }
+            const digest = key ? precomputedDigests.get(key) : undefined
+            const byteLen = (nextResource.kind !== "component" ? nextResource.sourceBytes?.byteLength : undefined) ?? digest?.byteLength ?? 0
+            if (byteLen <= 0) missingBytesCount += 1
+          }
+          try {
+            rawResourceByKey.set(assetResourceKey(pkg.id, nextResource.id), nextResource)
+          } catch {
+            // Ignore malformed ids.
+          }
+          return nextResource
+        }),
+      }))
+
+      return {
+        project: { ...project, packages: hydratedPackages },
+        rawResourceByKey,
+        branchTargetKeys,
+        missingBytesCount,
+        precomputedDigests,
+      }
+    }
+  }
 
   const hydratedPackages = project.packages.map((pkg) => {
     const hydratedResources = pkg.resources.map((resource) => {
@@ -223,6 +360,7 @@ function pickCanonicalResource(
  */
 export async function dedupeDuplicateAssets(input: {
   runtime: OpenFairyGuiBackendRuntime
+  backendRuntime?: BackendRuntime
   sessionId: string
   expectedRevision?: number
   dryRun?: boolean
@@ -247,17 +385,18 @@ export async function dedupeDuplicateAssets(input: {
   const allowExportedDuplicates = input.allowExportedDuplicates ?? false
   const maxGroups = Math.max(1, Math.min(500, input.maxGroups ?? 100))
 
-  const { project: hydratedProject, rawResourceByKey, branchTargetKeys, missingBytesCount } = hydrateProjectForGovernance(
+  const { project: hydratedProject, rawResourceByKey, branchTargetKeys, missingBytesCount, precomputedDigests } = await hydrateProjectForGovernance(
     input.runtime,
     input.sessionId,
     baseRevision,
     state.data.project,
+    { backendRuntime: input.backendRuntime, includeSha256: true },
   )
 
   const analysis = await analyzeProjectAssets(hydratedProject, {
     projectId: input.sessionId,
     sourceRevision: String(baseRevision),
-  })
+  }, { precomputedDigests })
 
   const warnings: string[] = []
   if (missingBytesCount > 0) {
@@ -443,6 +582,7 @@ export async function dedupeDuplicateAssets(input: {
  */
 export async function pruneUnusedAssets(input: {
   runtime: OpenFairyGuiBackendRuntime
+  backendRuntime?: BackendRuntime
   sessionId: string
   expectedRevision?: number
   dryRun?: boolean
@@ -463,17 +603,18 @@ export async function pruneUnusedAssets(input: {
   const scopedPackageIds = input.packageIds?.length ? new Set(input.packageIds) : null
   const maxRemovals = Math.max(1, Math.min(2_000, input.maxRemovals ?? 500))
 
-  const { project: hydratedProject, branchTargetKeys, missingBytesCount } = hydrateProjectForGovernance(
+  const { project: hydratedProject, branchTargetKeys, missingBytesCount, precomputedDigests } = await hydrateProjectForGovernance(
     input.runtime,
     input.sessionId,
     baseRevision,
     state.data.project,
+    { backendRuntime: input.backendRuntime, includeSha256: false },
   )
 
   const analysis = await analyzeProjectAssets(hydratedProject, {
     projectId: input.sessionId,
     sourceRevision: String(baseRevision),
-  })
+  }, { precomputedDigests })
 
   const warnings: string[] = []
   if (missingBytesCount > 0) {

@@ -65,7 +65,7 @@ test("desktopMode dynamically authorizes user-picked projects outside cwd, suppo
     // 3. Batch slice import: add two PNGs to Main, then test duplicate detection & same-name replace with dimension change warning.
     const iconA = await makePng(32, 32, { r: 220, g: 80, b: 60 })
     const iconAResized = await makePng(64, 48, { r: 40, g: 180, b: 120 })
-    const preview1 = host.desktop.previewSlices({
+    const preview1 = await host.desktop.previewSlices({
       sessionId: opened.session.sessionId,
       expectedRevision: opened.session.revision,
       packageId: "MAIN0001",
@@ -89,7 +89,7 @@ test("desktopMode dynamically authorizes user-picked projects outside cwd, suppo
     assert.ok(applied1.summary?.changedPackages.includes("Main"))
 
     // Replace same-name image with different dimensions + add cross-package duplicate in Common.
-    const preview2 = host.desktop.previewSlices({
+    const preview2 = await host.desktop.previewSlices({
       sessionId: opened.session.sessionId,
       expectedRevision: applied1.revision,
       packageId: "MAIN0001",
@@ -102,7 +102,7 @@ test("desktopMode dynamically authorizes user-picked projects outside cwd, suppo
     assert.equal(preview2.items[0]?.previousWidth, 32)
     assert.equal(preview2.items[0]?.width, 64)
 
-    const dupPreview = host.desktop.previewSlices({
+    const dupPreview = await host.desktop.previewSlices({
       sessionId: opened.session.sessionId,
       expectedRevision: applied1.revision,
       packageId: "COMM0001",
@@ -123,10 +123,32 @@ test("desktopMode dynamically authorizes user-picked projects outside cwd, suppo
     assert.equal(applied2.replaced[0]?.resourceId, originalId)
     assert.equal(applied2.replaced[0]?.dimensionChanged, true)
 
+    // 3b. PNG -> JPEG format migration via replaceResourceBytes.fileName keeps resourceId while updating fileName/name.
+    const iconJpgBuf = await sharp({
+      create: { width: 48, height: 48, channels: 3, background: { r: 210, g: 140, b: 50 } },
+    }).jpeg({ quality: 90 }).toBuffer()
+    const iconJpg = new Uint8Array(iconJpgBuf.buffer, iconJpgBuf.byteOffset, iconJpgBuf.byteLength)
+    const migrated = await host.desktop.applySlices({
+      sessionId: opened.session.sessionId,
+      expectedRevision: applied2.revision,
+      packageId: "MAIN0001",
+      files: [{ name: "icon_coin.jpg", bytes: iconJpg, targetResourceId: originalId }],
+    })
+    assert.equal(migrated.ok, true, JSON.stringify(migrated))
+    assert.equal(migrated.replaced.length, 1)
+    assert.equal(migrated.replaced[0]?.resourceId, originalId)
+    assert.equal(migrated.replaced[0]?.name, "icon_coin.jpg")
+    const migratedDisk = await host.desktop.resolveResourceDiskPath({
+      sessionId: opened.session.sessionId,
+      packageId: "MAIN0001",
+      resourceId: originalId,
+    })
+    assert.ok(migratedDisk?.filePath.endsWith("icon_coin.jpg"), `Expected migrated JPEG path, got ${migratedDisk?.filePath}`)
+
     // 4. Dirty session must refuse game export until saved.
     const blockedExport = await host.desktop.exportToGame({
       sessionId: opened.session.sessionId,
-      expectedRevision: applied2.revision,
+      expectedRevision: migrated.revision,
       outputDir: gameOutputDir,
       targetType: "unity",
     })
@@ -136,7 +158,7 @@ test("desktopMode dynamically authorizes user-picked projects outside cwd, suppo
     // 5. Desktop owner save + publish artifact works cleanly without terminal approval token.
     const saved = await host.desktop.saveProject({
       sessionId: opened.session.sessionId,
-      expectedRevision: applied2.revision,
+      expectedRevision: migrated.revision,
       publish: true,
     })
     assert.equal(saved.summary.session.dirty, false)

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import type { BackendRuntime } from "@openfairygui/backend/node"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
@@ -95,6 +96,7 @@ export function registerCraftAndI18nTools(
   localization: LocalizationService,
   viewOnly: boolean,
   projectSpecs?: ProjectSpecService,
+  backendRuntime?: BackendRuntime,
 ): void {
   if (viewOnly) return
 
@@ -298,7 +300,7 @@ export function registerCraftAndI18nTools(
       maxGroups: z.number().int().min(1).max(500).optional().describe("Maximum duplicate groups to process (default 100)"),
     },
   }, async (input) => {
-    const result = await dedupeDuplicateAssets({ runtime, ...input })
+    const result = await dedupeDuplicateAssets({ runtime, backendRuntime, ...input })
     return jsonToolResult(result as unknown as Record<string, unknown>, !result.ok)
   })
 
@@ -314,7 +316,7 @@ export function registerCraftAndI18nTools(
       maxRemovals: z.number().int().min(1).max(2000).optional().describe("Maximum resources to remove in one batch (default 500)"),
     },
   }, async (input) => {
-    const result = await pruneUnusedAssets({ runtime, ...input })
+    const result = await pruneUnusedAssets({ runtime, backendRuntime, ...input })
     return jsonToolResult(result as unknown as Record<string, unknown>, !result.ok)
   })
 }

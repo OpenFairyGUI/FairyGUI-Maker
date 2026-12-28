@@ -1,4 +1,10 @@
-import type { Document } from "@openfairygui/core"
+import {
+  isBinaryFnt,
+  parseDragonBonesTexJson,
+  parseFntSource,
+  parseSpineAtlas,
+  type Document,
+} from "@openfairygui/core"
 import type { FileSystem } from "@openfairygui/core/project-io"
 
 export const PROJECT_SCAN_LIMITS = { entries: 10_000, files: 5_000, directories: 1_000, depth: 32, textBytes: 8 * 1024 * 1024, fileBytes: 128 * 1024 * 1024, totalBytes: 512 * 1024 * 1024, timeoutMs: 60_000 } as const
@@ -118,9 +124,21 @@ export async function captureProjectSnapshot(source: ProjectSnapshotSource, opti
       return data
     } catch (error) { failure ??= error; throw error }
   }
+  const shouldAbortOnError = (error: unknown) => {
+    if (signal.aborted || error === failure) return true
+    if (error instanceof Error) {
+      if (error.name === "AbortError") return true
+      return /^(?:project_dependency_path_not_allowed|project_snapshot_byte_budget_exceeded|project_path_outside_root|project_path_invalid|project_dependency_missing)/.test(error.message)
+    }
+    return false
+  }
   const { ProjectReader } = await import("@openfairygui/core/project-io")
-  const result = await new ProjectReader(snapshotFileSystem(index, read)).readDetailed(fairyPath, { hydrateResourceBytes: true })
-  if (failure) throw failure // ProjectReader tolerates some failed resource reads; privacy/budget failures must not be swallowed.
+  const result = await new ProjectReader(snapshotFileSystem(index, read)).readDetailed(fairyPath, {
+    hydrateResourceBytes: true,
+    signal,
+    shouldAbortOnError,
+  })
+  if (failure) throw failure
   if (!result.document || !result.complete) throw new Error(`project_snapshot_invalid:${result.diagnostics.filter(({ severity }) => severity === "error").map(({ message }) => message).join("; ")}`)
   const document = result.document
   const fairyguiProjectId = document.getRoot().getProjectId().trim()
@@ -146,7 +164,7 @@ export async function captureProjectSnapshot(source: ProjectSnapshotSource, opti
     const data = files.get(path)
     if (!data) throw new Error(`project_dependency_missing:${path}`)
     return data
-  })).read(fairyPath, { hydrateResourceBytes: true })
+  })).read(fairyPath, { hydrateResourceBytes: true, signal, shouldAbortOnError })
   signal.throwIfAborted()
   return { fairyPath, fairyguiProjectId, sourceRevision, files, document: frozenDocument }
 }
@@ -198,28 +216,29 @@ async function readSidecars(document: Document, base: string, index: Set<string>
   for (const [path, data] of files) {
     const parent = path.split("/").slice(0, -1).join("/")
     if (/\.fnt$/i.test(path)) {
-      if (decoder.decode(data.subarray(0, 3)) === "BMF") {
-        if (data[3] !== 3) throw new Error("project_binary_font_version_unsupported")
-        const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
-        for (let offset = 4; offset < data.length;) {
-          if (offset + 5 > data.length) throw new Error("project_binary_font_invalid")
-          const kind = data[offset], size = view.getUint32(offset + 1, true)
-          offset += 5
-          if (offset + size > data.length) throw new Error("project_binary_font_invalid")
-          if (kind === 3) {
-            if (size === 0 || data[offset + size - 1] !== 0) throw new Error("project_binary_font_invalid")
-            for (const page of decoder.decode(data.subarray(offset, offset + size)).split("\0").filter(Boolean)) await include(parent, page)
-          }
-          offset += size
+      if (data.byteLength >= 3 && decoder.decode(data.subarray(0, 3)) === "BMF" && !isBinaryFnt(data)) {
+        throw new Error("project_binary_font_version_unsupported")
+      }
+      let pages: string[] = []
+      try {
+        pages = parseFntSource(data).pages ?? []
+      } catch {
+        throw new Error("project_binary_font_invalid")
+      }
+      if (pages.length === 0 && !isBinaryFnt(data)) {
+        // Fallback for XML-style BMFont `<page id="0" file="..."/>` descriptors.
+        for (const match of decoder.decode(data).matchAll(/<\s*page\b[^>]*?\bfile\s*=\s*["']([^"']+)["']/g)) {
+          if (match[1]) pages.push(match[1])
         }
-      } else for (const match of decoder.decode(data).matchAll(/(?:^|\n|<)\s*page\b[^\n>]*?\bfile\s*=\s*["']([^"']+)["']/g)) await include(parent, match[1])
+      }
+      for (const page of pages) await include(parent, page)
     } else if (/\.atlas$/i.test(path)) {
-      for (const block of decoder.decode(data).trim().split(/\r?\n\s*\r?\n/)) {
-        const name = block.split(/\r?\n/, 1)[0].trim()
+      const atlas = parseSpineAtlas(decoder.decode(data))
+      for (const name of atlas.textureNames) {
         if (name && !name.includes(":")) await include(parent, name)
       }
     } else if (/_tex\.json$/i.test(path)) {
-      const atlas = JSON.parse(decoder.decode(data)) as { imagePath?: string }
+      const atlas = parseDragonBonesTexJson(decoder.decode(data))
       if (atlas.imagePath) await include(parent, atlas.imagePath)
     }
   }

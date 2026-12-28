@@ -2,11 +2,9 @@ import { randomUUID } from "node:crypto"
 import { access, cp, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
-  discardBackendSessionCheckpoint,
-  materializeSessionDocument,
-  restoreBackendSessionCheckpoint,
-  revertBackendSession,
+  createNodeBackendHostController,
   type BackendRuntime,
+  type NodeBackendHostController,
 } from "@openfairygui/backend/node"
 import {
   Document,
@@ -362,6 +360,7 @@ function buildOutlineSignature(runtime: OpenFairyGuiBackendRuntime, sessionId: s
 export class DesktopProjectService {
   private readonly recentFile: string
   private readonly legacyRecentFile: string
+  private readonly hostController?: NodeBackendHostController
   private recent: RecentDesktopProject[] = []
   private readonly sessionPaths = new Map<string, { canonicalDir: string; fairyFile: string }>()
   private readonly cleanBaselines = new Map<string, { packageSignatures: OutlineSignature; componentSignatures: OutlineSignature }>()
@@ -385,6 +384,7 @@ export class DesktopProjectService {
     const paths = getMakerConfigFilePaths(deps.dataDir, "recentProjects")
     this.recentFile = paths.path
     this.legacyRecentFile = paths.legacyPath
+    this.hostController = deps.backendRuntime ? createNodeBackendHostController(deps.backendRuntime) : undefined
   }
 
   async init() {
@@ -532,16 +532,43 @@ export class DesktopProjectService {
   private computeSummary(project: RegisteredProject, sessionId: string): DesktopProjectSummary {
     const session = this.deps.runtime.getSession({ sessionId })
     if (!session.ok) throw new Error(session.error.message)
-    const current = buildOutlineSignature(this.deps.runtime, sessionId)
-    const baseline = this.cleanBaselines.get(sessionId)
+    let packages: DesktopProjectSummary["packages"] = []
     const changedPackages: string[] = []
     const changedComponents: string[] = []
-    if (current && baseline && session.data.dirty) {
-      for (const [pkgName, sig] of current.packageSignatures) {
-        if (baseline.packageSignatures.get(pkgName) !== sig) changedPackages.push(pkgName)
+    if (this.hostController) {
+      const outline = this.deps.runtime.getProjectOutline({ sessionId })
+      if (outline.ok) {
+        packages = outline.data.packages.map((pkg) => ({
+          id: pkg.id,
+          name: pkg.name,
+          componentCount: pkg.resources.filter((res) => res.kind === "component").length,
+          resourceCount: pkg.resources.length,
+        }))
       }
-      for (const [compKey, sig] of current.componentSignatures) {
-        if (baseline.componentSignatures.get(compKey) !== sig) changedComponents.push(compKey)
+      if (session.data.dirty) {
+        const dirtySummary = this.hostController.getSessionDirtySummary({ sessionId })
+        if (dirtySummary.ok) {
+          for (const pkg of dirtySummary.data.changedPackages) {
+            if (pkg.change !== "removed") changedPackages.push(pkg.packageName)
+          }
+          for (const res of dirtySummary.data.changedResources) {
+            if (res.kind === "component" && res.change !== "removed") {
+              changedComponents.push(`${res.packageId}:${res.resourceId}`)
+            }
+          }
+        }
+      }
+    } else {
+      const current = buildOutlineSignature(this.deps.runtime, sessionId)
+      const baseline = this.cleanBaselines.get(sessionId)
+      packages = current?.packages ?? []
+      if (current && baseline && session.data.dirty) {
+        for (const [pkgName, sig] of current.packageSignatures) {
+          if (baseline.packageSignatures.get(pkgName) !== sig) changedPackages.push(pkgName)
+        }
+        for (const [compKey, sig] of current.componentSignatures) {
+          if (baseline.componentSignatures.get(compKey) !== sig) changedComponents.push(compKey)
+        }
       }
     }
     const canonicalProjectPath = session.data.canonicalProjectPath
@@ -556,7 +583,7 @@ export class DesktopProjectService {
         dirty: session.data.dirty,
         lockHeld: session.data.lockHeld,
       },
-      packages: current?.packages ?? [],
+      packages,
       changedPackages,
       changedComponents,
       exportProfile: this.deps.gameExport.getProfile(canonicalProjectPath),
@@ -686,8 +713,10 @@ export class DesktopProjectService {
       sessionId = opened.data.sessionId
       revision = opened.data.revision
       this.sessionPaths.set(sessionId, { canonicalDir, fairyFile })
-      const baseline = buildOutlineSignature(this.deps.runtime, sessionId)
-      if (baseline) this.cleanBaselines.set(sessionId, { packageSignatures: baseline.packageSignatures, componentSignatures: baseline.componentSignatures })
+      if (!this.hostController) {
+        const baseline = buildOutlineSignature(this.deps.runtime, sessionId)
+        if (baseline) this.cleanBaselines.set(sessionId, { packageSignatures: baseline.packageSignatures, componentSignatures: baseline.componentSignatures })
+      }
     }
 
     const projectName = fairyFile.replace(/\.fairy$/i, "")
@@ -727,12 +756,14 @@ export class DesktopProjectService {
     })
     if (!saved.ok) throw new Error(saved.error.message)
 
-    const baseline = buildOutlineSignature(this.deps.runtime, input.sessionId)
-    if (baseline) {
-      this.cleanBaselines.set(input.sessionId, {
-        packageSignatures: baseline.packageSignatures,
-        componentSignatures: baseline.componentSignatures,
-      })
+    if (!this.hostController) {
+      const baseline = buildOutlineSignature(this.deps.runtime, input.sessionId)
+      if (baseline) {
+        this.cleanBaselines.set(input.sessionId, {
+          packageSignatures: baseline.packageSignatures,
+          componentSignatures: baseline.componentSignatures,
+        })
+      }
     }
 
     const preview = this.deps.ensureSessionPreview(input.sessionId, saved.data.revision)
@@ -783,23 +814,16 @@ export class DesktopProjectService {
     const canonicalDir = this.getCanonicalPathForSession(sessionId)
     if (!canonicalDir) throw new Error("工程会话已失效，无法回退草稿。")
 
-    // Prefer in-place revert (0.13.1+) to preserve sessionId and held advisory lock with zero unlock/relock race.
-    if (this.deps.backendRuntime) {
+    // Prefer in-place revert via HostController to preserve sessionId and held advisory lock with zero unlock/relock race.
+    if (this.hostController) {
       const current = this.deps.runtime.getSession({ sessionId })
       if (!current.ok) throw new Error(current.error.message)
-      const reverted = await revertBackendSession(this.deps.backendRuntime, {
+      const reverted = await this.hostController.revertSession({
         sessionId,
         expectedRevision: current.data.revision,
       })
       if (!reverted.ok) throw new Error(reverted.error.message)
       this.deps.checkpoints?.markSessionSaved(sessionId)
-      const baseline = buildOutlineSignature(this.deps.runtime, sessionId)
-      if (baseline) {
-        this.cleanBaselines.set(sessionId, {
-          packageSignatures: baseline.packageSignatures,
-          componentSignatures: baseline.componentSignatures,
-        })
-      }
       const meta = this.sessionPaths.get(sessionId)
       const projectName = meta?.fairyFile.replace(/\.fairy$/i, "") ?? path.basename(canonicalDir)
       const preview = this.deps.ensureSessionPreview(sessionId, reverted.data.revision, {
@@ -880,9 +904,9 @@ export class DesktopProjectService {
     const project = this.deps.projects.get(projectId)
     if (!project?.backendSession) throw new Error("工程会话未打开，无法执行资源体检。")
 
-    // Prefer in-memory session materialization (0.13.1+) so unsaved edits and newly imported assets are included.
-    if (this.deps.backendRuntime) {
-      const materialized = await materializeSessionDocument(this.deps.backendRuntime, {
+    // Prefer in-memory session materialization via HostController so unsaved edits and newly imported assets are included.
+    if (this.hostController) {
+      const materialized = await this.hostController.materializeSessionDocument({
         sessionId: project.backendSession.sessionId,
         expectedRevision: project.backendSession.revision,
         allowDirty: true,
@@ -925,7 +949,11 @@ export class DesktopProjectService {
     kinds?: DedupeSupportedKind[]
     allowExportedDuplicates?: boolean
   }): Promise<DedupeDuplicateAssetsResult & { summary?: DesktopProjectSummary | null }> {
-    const result = await dedupeDuplicateAssets({ runtime: this.deps.runtime, ...input })
+    const result = await dedupeDuplicateAssets({
+      runtime: this.deps.runtime,
+      backendRuntime: this.deps.backendRuntime,
+      ...input,
+    })
     if (!result.ok || result.dryRun || result.mergedCount === 0) return result
     const preview = this.deps.ensureSessionPreview(input.sessionId, result.revision)
     return {
@@ -941,7 +969,11 @@ export class DesktopProjectService {
     packageIds?: string[]
     kinds?: PruneSupportedKind[]
   }): Promise<PruneUnusedAssetsResult & { summary?: DesktopProjectSummary | null }> {
-    const result = await pruneUnusedAssets({ runtime: this.deps.runtime, ...input })
+    const result = await pruneUnusedAssets({
+      runtime: this.deps.runtime,
+      backendRuntime: this.deps.backendRuntime,
+      ...input,
+    })
     if (!result.ok || result.dryRun || result.removedCount === 0) return result
     const preview = this.deps.ensureSessionPreview(input.sessionId, result.revision)
     return {
@@ -957,7 +989,11 @@ export class DesktopProjectService {
     folderPath?: string
     files: SliceInputFile[]
   }) {
-    return previewSliceImport({ runtime: this.deps.runtime, ...input })
+    return previewSliceImport({
+      runtime: this.deps.runtime,
+      backendRuntime: this.deps.backendRuntime,
+      ...input,
+    })
   }
 
   async applySlices(input: {
@@ -969,7 +1005,11 @@ export class DesktopProjectService {
     skipDuplicates?: boolean
     replaceExisting?: boolean
   }) {
-    const result = await applySliceImport({ runtime: this.deps.runtime, ...input })
+    const result = await applySliceImport({
+      runtime: this.deps.runtime,
+      backendRuntime: this.deps.backendRuntime,
+      ...input,
+    })
     if (!result.ok) return result
     const preview = this.deps.ensureSessionPreview(input.sessionId, result.revision)
     return {
@@ -1366,7 +1406,10 @@ export class DesktopProjectService {
         }
       } else if (node.kind === "component" && node.instanceProperties && "title" in node.instanceProperties) {
         if (patch.text !== node.instanceProperties.title) {
-          props.componentInstanceProperties = { ...node.instanceProperties, title: patch.text }
+          props.componentInstanceProperties = {
+            extensionType: node.instanceProperties.extensionType,
+            title: patch.text,
+          }
           appliedPatch.text = patch.text
           inversePatch.text = node.instanceProperties.title
         }
@@ -1506,15 +1549,15 @@ export class DesktopProjectService {
     const canonicalDir = this.getCanonicalPathForSession(input.sessionId) ?? path.resolve(input.projectPath)
     const rememberedMeta = this.sessionPaths.get(input.sessionId)
 
-    const backendRuntime = this.deps.backendRuntime
+    const hostController = this.hostController
     const result = await this.deps.checkpoints.rollbackToCheckpoint({
       projectPath: canonicalDir,
       checkpointId: input.checkpointId,
       currentSessionId: input.sessionId,
       runtime: this.deps.runtime,
-      restoreNativeCheckpoint: backendRuntime
+      restoreNativeCheckpoint: hostController
         ? async ({ checkpointId: backendCheckpointId, expectedRevision }) => {
-          const restored = await restoreBackendSessionCheckpoint(backendRuntime, {
+          const restored = await hostController.restoreCheckpoint({
             sessionId: input.sessionId,
             checkpointId: backendCheckpointId,
             expectedRevision,
@@ -1535,28 +1578,21 @@ export class DesktopProjectService {
           }
         }
         : undefined,
-      discardNativeCheckpoint: backendRuntime
+      discardNativeCheckpoint: hostController
         ? async (backendCheckpointId) => {
-          await discardBackendSessionCheckpoint(backendRuntime, {
+          await hostController.discardCheckpoint({
             sessionId: input.sessionId,
             checkpointId: backendCheckpointId,
           })
         }
         : undefined,
-      revertInPlace: backendRuntime
+      revertInPlace: hostController
         ? async (expectedRevision) => {
-          const reverted = await revertBackendSession(backendRuntime, {
+          const reverted = await hostController.revertSession({
             sessionId: input.sessionId,
             expectedRevision,
           })
           if (!reverted.ok) throw new Error(reverted.error.message)
-          const baseline = buildOutlineSignature(this.deps.runtime, input.sessionId)
-          if (baseline) {
-            this.cleanBaselines.set(input.sessionId, {
-              packageSignatures: baseline.packageSignatures,
-              componentSignatures: baseline.componentSignatures,
-            })
-          }
           return {
             sessionId: reverted.data.sessionId,
             revision: reverted.data.revision,
@@ -1573,12 +1609,14 @@ export class DesktopProjectService {
         const opened = await this.deps.runtime.openSession({ projectPath: resolvedDir })
         if (!opened.ok) throw new Error(opened.error.message)
         this.sessionPaths.set(opened.data.sessionId, { canonicalDir: resolvedDir, fairyFile })
-        const baseline = buildOutlineSignature(this.deps.runtime, opened.data.sessionId)
-        if (baseline) {
-          this.cleanBaselines.set(opened.data.sessionId, {
-            packageSignatures: baseline.packageSignatures,
-            componentSignatures: baseline.componentSignatures,
-          })
+        if (!this.hostController) {
+          const baseline = buildOutlineSignature(this.deps.runtime, opened.data.sessionId)
+          if (baseline) {
+            this.cleanBaselines.set(opened.data.sessionId, {
+              packageSignatures: baseline.packageSignatures,
+              componentSignatures: baseline.componentSignatures,
+            })
+          }
         }
         return { sessionId: opened.data.sessionId, revision: opened.data.revision }
       },
@@ -1622,6 +1660,51 @@ export class DesktopProjectService {
     packageId: string
     resourceId?: string
   }): Promise<ResolvedResourceDiskPath | null> {
+    if (this.hostController) {
+      const resolved = await this.hostController.resolveResourceDiskPath(input)
+      if (!resolved.ok) return null
+      const outline = this.deps.runtime.getProjectOutline({ sessionId: input.sessionId })
+      if (!outline.ok) return null
+      const pkg = outline.data.packages.find((item) => item.id === input.packageId)
+      if (!pkg) return null
+      const canonicalDir = resolved.data.canonicalProjectPath
+      const packageDir = resolved.data.packageDir
+      const packageXmlPath = path.join(packageDir, "package.xml")
+      if (!input.resourceId) {
+        const fallbackDirExists = await pathExistsOnDisk(canonicalDir)
+        return {
+          projectDir: canonicalDir,
+          packageId: pkg.id,
+          packageName: pkg.name,
+          packageDir,
+          packageXmlPath,
+          filePath: packageDir,
+          existsOnDisk: resolved.data.existsOnDisk,
+          fallbackDir: canonicalDir,
+          fallbackDirExists,
+        }
+      }
+      const resource = pkg.resources.find((item) => item.id === input.resourceId)
+      if (!resource) return null
+      const packageDirExists = await pathExistsOnDisk(packageDir)
+      const fallbackDir = packageDirExists ? packageDir : canonicalDir
+      const fallbackDirExists = packageDirExists || await pathExistsOnDisk(canonicalDir)
+      return {
+        projectDir: canonicalDir,
+        packageId: pkg.id,
+        packageName: pkg.name,
+        packageDir,
+        packageXmlPath,
+        resourceId: resource.id,
+        resourceName: resource.name,
+        resourceKind: resource.kind,
+        filePath: resolved.data.filePath ?? packageDir,
+        existsOnDisk: resolved.data.existsOnDisk,
+        fallbackDir,
+        fallbackDirExists,
+      }
+    }
+
     const canonicalDir = this.getCanonicalPathForSession(input.sessionId)
     if (!canonicalDir) return null
     const state = this.deps.runtime.readSessionState({ sessionId: input.sessionId })

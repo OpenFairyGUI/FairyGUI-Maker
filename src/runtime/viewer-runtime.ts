@@ -1,15 +1,41 @@
-import { parseJta, type UamAssetResource, type UamComponentResource, type UamDisplayNode, type UamGearBinding, type UamTextProperties, type UamTransitionItem, type UamTransitionModel } from "@openfairygui/core"
+import {
+  parseFntSource,
+  parseJta,
+  parseSpineJson,
+  probeSpineSkelVersion,
+  type UamAssetResource,
+  type UamComponentResource,
+  type UamDisplayNode,
+  type UamGearBinding,
+  type UamTextProperties,
+  type UamTransitionItem,
+  type UamTransitionModel,
+} from "@openfairygui/core"
 import { playRuntimeAudio } from "./audio-budget"
+import {
+  applyNativeLocalizationAndBranch,
+  applyNativeOperation,
+  collectNativeRequiredResources,
+  createNativeObservation,
+  indexNativeObjects,
+  installNativeConstructionBudget,
+  nativeTransitionNames,
+  playNativeTransition,
+  preloadNativePackageFiles,
+  validateNativePackageMetadata,
+  type NativeSpineItem,
+} from "./fgui-package-runtime"
 import { installResourceLoadBudget, loadRuntimeTexture, reserveImage, setImageProbeWorker } from "./image-budget"
 import { acceptRuntimeConnection } from "../runtime-channel"
 import { computeStageRootLayout, readFguiObjectGlobalBounds } from "@openfairygui/preview-kit"
 import { createPickOverlay, type PickOverlayController } from "./pick-overlay"
 import { captureStageToPngBlob, disableRuntimeStorage, flushRuntimeFrame, nextRuntimeFrame } from "./platform"
 import { inspectRuntimeFont, type RuntimeFontEvidence } from "./font-evidence"
-import { checkBudget, checkImageDimensions, checkRuntimeMetadata, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
+import { checkBudget, checkImageDimensions, checkRuntimeMetadata, createMetadataBudget, decompressFuiIfNeeded, ObservationBudget, ResourceBudget, RUNTIME_LIMITS } from "./resource-budget"
 import { buildSpineTempletFromMemory, createSpineSkeletonForTemplet, DEFAULT_SPINE_VERSION, initSpineRuntime, isSpineRuntimeAvailable } from "./spine-runtime"
 import { parseStringsXmlToMap } from "./strings-xml"
 import {
+  type ViewerCompiledPreviewSource,
   type ViewerControlKind,
   type ViewerCommand,
   type ViewerDiagnostic,
@@ -126,6 +152,12 @@ type PreparedAsset = {
 
 const runtime = {
   sourceRevision: "",
+  compiledMode: false,
+  compiledPackageIds: [] as string[],
+  compiledOriginalStringTables: new WeakMap<object, string[]>(),
+  compiledSpineItems: [] as NativeSpineItem[],
+  compiledTarget: null as ViewerCompiledPreviewSource["target"] | null,
+  compiledPreviewSeq: 0,
   scene: null as ViewerScene | null,
   current: null as any,
   rootRecord: null as ComponentRecord | null,
@@ -215,6 +247,26 @@ async function boot() {
   initSpineRuntime()
   if (!fgui.GRoot.inst.displayObject.parent) Laya.stage.addChild(fgui.GRoot.inst.displayObject)
   installResourceLoadBudget(runtime.loaderUrls, runtime.imageUrls)
+  installNativeConstructionBudget({
+    getBudget: () => runtime.budget,
+    getOwnedObjects: () => runtime.ownedObjects,
+    getOwnedTextures: () => runtime.ownedTextures,
+    isActive: () => runtime.compiledMode,
+    onExternalLoader: (kind, target) => {
+      addDiagnosticOnce(
+        "warning",
+        kind === "loader3D" ? "loader3d_external_unsupported" : "external_loader_unsupported",
+        objectPath(target),
+        "外部 URL 不在只读预览资源预算中。",
+      )
+    },
+  })
+  fgui.GRoot.prototype.playOneShotSound = (url: string, volume = 1) => playRuntimeAudio(
+    runtime.audios,
+    url,
+    runtime.muted || Laya.SoundManager?.muted || Laya.SoundManager?.soundMuted ? 0 : volume * (Laya.SoundManager?.soundVolume ?? 1),
+  )
+  bindCompiledInteractionEvents()
   pickOverlay = createPickOverlay({
     getRoot: () => runtime.current,
     getStageSize: () => ({
@@ -241,6 +293,25 @@ async function boot() {
 
 let pickOverlay: PickOverlayController | null = null
 
+function bindCompiledInteractionEvents() {
+  const relay = (eventName: ViewerInteractionEvent["event"]) => (event: any) => {
+    if (!runtime.compiledMode) return
+    const object = event?.target?.$owner
+    const targetId = object && runtime.objectPaths.get(object)
+    if (!targetId) return
+    const data: Record<string, string | number | boolean | null> = {}
+    if ("text" in object && typeof object.text === "string") data.text = object.text
+    if ("value" in object && typeof object.value === "number") data.value = object.value
+    if ("selected" in object && typeof object.selected === "boolean") data.selected = object.selected
+    if ("selectedIndex" in object && typeof object.selectedIndex === "number") data.selectedIndex = object.selectedIndex
+    emitInteraction(targetId, eventName, data)
+  }
+  Laya.stage.on(Laya.Event.CLICK, Laya.stage, relay("click"))
+  Laya.stage.on(Laya.Event.INPUT, Laya.stage, relay("input"))
+  Laya.stage.on(Laya.Event.CHANGE, Laya.stage, relay("change"))
+  Laya.stage.on(Laya.Event.MOUSE_WHEEL, Laya.stage, relay("scroll"))
+}
+
 async function handleCommand(command: ViewerCommand) {
   try {
     if (!command || typeof command.requestId !== "string") return
@@ -251,6 +322,12 @@ async function handleCommand(command: ViewerCommand) {
     switch (command.kind) {
       case "render": {
         const value = await renderScene(command.scene)
+        post({ kind: "rendered", value })
+        respond(command.requestId, value)
+        return
+      }
+      case "render-compiled-preview": {
+        const value = await renderCompiledPreview(command.source)
         post({ kind: "rendered", value })
         respond(command.requestId, value)
         return
@@ -276,7 +353,8 @@ async function handleCommand(command: ViewerCommand) {
         if (!Number.isFinite(view.zoom) || view.zoom < 0.1 || view.zoom > 4 || !/^#[0-9a-fA-F]{6}$/.test(view.background)) throw new Error("Invalid render view")
         if (!Number.isInteger(view.width) || !Number.isInteger(view.height)) throw new Error("Invalid viewport")
         checkImageDimensions(view.width, view.height)
-        const needsRebuild = Boolean(runtime.scene) && (nextStringsXml !== runtime.stringsXml || nextBranch !== runtime.branch)
+        const needsRebuild = (Boolean(runtime.scene) || Boolean(runtime.compiledMode && runtime.compiledTarget))
+          && (nextStringsXml !== runtime.stringsXml || nextBranch !== runtime.branch)
         runtime.zoom = view.zoom
         runtime.background = view.background
         runtime.width = view.width
@@ -287,7 +365,12 @@ async function handleCommand(command: ViewerCommand) {
         runtime.branch = nextBranch
         runtime.translations = parseStringsXmlToMap(nextStringsXml)
         Laya.stage.bgColor = view.background
-        if (needsRebuild) {
+        if (runtime.compiledMode) {
+          applyNativeLocalizationAndBranch(runtime.compiledPackageIds, runtime.compiledOriginalStringTables, runtime.branch, runtime.stringsXml)
+          if (needsRebuild) {
+            await rebuildCompiledPreviewComponent()
+          }
+        } else if (needsRebuild) {
           await rebuildCurrentScene()
         }
         resize()
@@ -321,7 +404,8 @@ async function handleCommand(command: ViewerCommand) {
         return
       }
       case "play-transition":
-        playRootTransition(command.transitionName)
+        if (runtime.compiledMode) playNativeTransition(runtime.current, command.transitionName)
+        else playRootTransition(command.transitionName)
         respond(command.requestId)
         return
       case "observe":
@@ -331,7 +415,9 @@ async function handleCommand(command: ViewerCommand) {
         if (!runtime.current) throw new Error("请先渲染一个 FairyGUI 组件。")
         checkRuntimeMetadata(command.operations)
         const budget = new ObservationBudget()
-        const observations = command.operations.map((operation) => applyOperation(operation, budget))
+        const observations = runtime.compiledMode
+          ? command.operations.map((operation) => applyNativeOperation(operation, runtime.objects, runtime.objectPaths, budget, "Viewer"))
+          : command.operations.map((operation) => applyOperation(operation, budget))
         await nextRuntimeFrame()
         pickOverlay?.refreshSelected()
         respond(command.requestId, { observations, observation: createObservation(budget) })
@@ -349,9 +435,174 @@ async function handleCommand(command: ViewerCommand) {
       }
     }
   } catch (error) {
-    if (command?.kind === "render") resetScene()
+    if (command?.kind === "render" || command?.kind === "render-compiled-preview") resetScene()
     respond(command.requestId, undefined, formatError(error))
   }
+}
+
+function compiledPreviewFileUrl(previewKey: string, filePath: string) {
+  return `/runtime-preview/${encodeURIComponent(previewKey)}/${filePath.split("/").map(encodeURIComponent).join("/")}`
+}
+
+function compiledPreviewPackagePrefix(previewKey: string, publishName: string) {
+  return `/runtime-preview/${encodeURIComponent(previewKey)}/${encodeURIComponent(publishName)}`
+}
+
+async function renderCompiledPreview(source: ViewerCompiledPreviewSource): Promise<ViewerRendered> {
+  if (source?.schemaVersion !== 1 || !Array.isArray(source.packages) || !Array.isArray(source.files) || !source.target) {
+    throw new Error("Compiled Preview 契约无效。")
+  }
+  if (source.sourceRevision !== runtime.sourceRevision) {
+    throw new Error("Compiled Preview 与当前工程修订版本不一致。")
+  }
+  checkRuntimeMetadata(source)
+  checkBudget(source.packages.length, RUNTIME_LIMITS.nodes, "compiled_preview_packages")
+  checkBudget(source.files.length, RUNTIME_LIMITS.nodes, "compiled_preview_files")
+
+  resetScene()
+  runtime.compiledMode = true
+  runtime.diagnostics = source.diagnostics.map((item) => ({ ...item }))
+
+  const previewKey = `p${++runtime.compiledPreviewSeq}`
+  const bytesByPath = new Map<string, Uint8Array<ArrayBuffer>>()
+  for (const file of source.files) {
+    if (!(file.data instanceof ArrayBuffer) || file.data.byteLength !== file.size) {
+      throw new Error(`Compiled Preview file size mismatch: ${file.path}`)
+    }
+    bytesByPath.set(file.path, new Uint8Array(file.data))
+  }
+
+  let inflatedBytes = 0
+  let packageItems = 0
+  const metadataBudget = createMetadataBudget()
+  for (const pkg of source.packages) {
+    if (!(pkg.fuiData instanceof ArrayBuffer)) {
+      throw new Error(`Compiled Preview package binary missing: ${pkg.packageId}`)
+    }
+    const signal = AbortSignal.any([runtime.loading.signal, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
+    const encoded = new Uint8Array(pkg.fuiData)
+    runtime.budget.encoded(encoded.byteLength)
+    const bytes = await decompressFuiIfNeeded(encoded, signal, RUNTIME_LIMITS.inflatedBytes - inflatedBytes)
+    inflatedBytes += bytes.byteLength
+    packageItems += validateNativePackageMetadata(bytes, metadataBudget)
+    checkBudget(packageItems, RUNTIME_LIMITS.nodes, "package_items")
+    const loaded = fgui.UIPackage.addPackage(compiledPreviewPackagePrefix(previewKey, pkg.publishName), bytes.buffer)
+    runtime.compiledPackageIds.push(loaded.id)
+    if (loaded.id !== pkg.packageId) {
+      throw new Error(`Compiled Preview 包 ID 不匹配：${pkg.packageId}`)
+    }
+  }
+
+  const { requiredFiles, spineItems } = collectNativeRequiredResources({
+    packageIds: runtime.compiledPackageIds,
+    packageNames: source.packages.map((pkg) => pkg.publishName || pkg.packageName),
+    files: source.files,
+    urlForPath: (filePath) => compiledPreviewFileUrl(previewKey, filePath),
+    budget: runtime.budget,
+    missingResourcePolicy: "warn",
+    onWarning: (message) => {
+      addDiagnosticOnce("warning", "compiled_preview_resource_missing", `component:${source.target.packageId}/${source.target.componentId}`, message)
+    },
+  })
+  runtime.compiledSpineItems = spineItems
+
+  await preloadNativePackageFiles({
+    files: source.files,
+    requiredFiles,
+    spineItems,
+    packageIds: runtime.compiledPackageIds,
+    urlForPath: (filePath) => compiledPreviewFileUrl(previewKey, filePath),
+    readFile: (filePath) => {
+      const data = bytesByPath.get(filePath)
+      if (!data) throw new Error(`Compiled Preview resource missing: ${filePath}`)
+      return data
+    },
+    loadingSignal: runtime.loading.signal,
+    budget: runtime.budget,
+    loaderUrls: runtime.loaderUrls,
+    imageUrls: runtime.imageUrls,
+    blobUrls: runtime.blobUrls,
+    audios: runtime.audios,
+    ownedSpineTemplets: runtime.ownedSpineTemplets,
+    onSpineError: (entry, error) => {
+      addDiagnosticOnce(
+        "error",
+        "loader3d_spine_load_failed",
+        `component:${source.target.packageId}/${source.target.componentId}`,
+        `Spine 运行时加载失败 (${entry.skeletonPath})：${formatError(error)}`,
+      )
+    },
+  })
+
+  applyNativeLocalizationAndBranch(runtime.compiledPackageIds, runtime.compiledOriginalStringTables, runtime.branch, runtime.stringsXml)
+  const pkg = fgui.UIPackage.getById(source.target.packageId)
+  const item = pkg?.getItemById(source.target.componentId)
+  if (!pkg || !item) {
+    throw new Error(`Compiled Preview 未注册组件：${source.target.packageName}/${source.target.componentName}`)
+  }
+  const current = pkg.createObject(item.name || source.target.componentName)
+  if (!current) {
+    throw new Error(`无法创建组件：${source.target.packageName}/${source.target.componentName}`)
+  }
+
+  const rootKey = `${source.target.packageId}/${source.target.componentId}`
+  if (runtime.lastRootKey && runtime.lastRootKey !== rootKey) {
+    runtime.panX = 0
+    runtime.panY = 0
+  }
+  runtime.lastRootKey = rootKey
+  runtime.compiledTarget = { ...source.target }
+  runtime.rootDesignWidth = Math.max(1, Number(current.sourceWidth || current.width || 1))
+  runtime.rootDesignHeight = Math.max(1, Number(current.sourceHeight || current.height || 1))
+  runtime.current = current
+  runtime.rootRecord = null
+  fgui.GRoot.inst.removeChildren(0, -1, false)
+  fgui.GRoot.inst.addChild(current)
+  runtime.objectPaths = new WeakMap()
+  indexNativeObjects(current, `/${source.target.packageId}/${source.target.componentId}`, runtime.objects, runtime.objectPaths)
+  layoutCurrent()
+  await nextRuntimeFrame()
+  pickOverlay?.refreshSelected()
+
+  return {
+    packageId: source.target.packageId,
+    componentId: source.target.componentId,
+    packageName: source.target.packageName,
+    componentName: source.target.componentName,
+    width: Number(current.width || 0),
+    height: Number(current.height || 0),
+    transitions: nativeTransitionNames(current),
+    diagnostics: runtime.diagnostics.map((entry) => ({ ...entry })),
+    ...createObservation(),
+  }
+}
+
+async function rebuildCompiledPreviewComponent() {
+  if (!runtime.compiledTarget) return
+  fgui.GRoot.inst?.removeChildren(0, -1, true)
+  for (const object of runtime.ownedObjects) {
+    if (!object.parent && !object.isDisposed) { try { object.dispose() } catch {} }
+  }
+  runtime.ownedObjects.clear()
+  runtime.budget.nodes = 0
+  runtime.current = null
+  runtime.objects.clear()
+  runtime.objectPaths = new WeakMap()
+
+  const pkg = fgui.UIPackage.getById(runtime.compiledTarget.packageId)
+  const item = pkg?.getItemById(runtime.compiledTarget.componentId)
+  if (!pkg || !item) return
+  const current = pkg.createObject(item.name || runtime.compiledTarget.componentName)
+  if (!current) return
+  runtime.rootDesignWidth = Math.max(1, Number(current.sourceWidth || current.width || 1))
+  runtime.rootDesignHeight = Math.max(1, Number(current.sourceHeight || current.height || 1))
+  runtime.current = current
+  fgui.GRoot.inst.removeChildren(0, -1, false)
+  fgui.GRoot.inst.addChild(current)
+  indexNativeObjects(current, `/${runtime.compiledTarget.packageId}/${runtime.compiledTarget.componentId}`, runtime.objects, runtime.objectPaths)
+  layoutCurrent()
+  await nextRuntimeFrame()
+  pickOverlay?.refreshSelected()
 }
 
 async function renderScene(scene: ViewerScene): Promise<ViewerRendered> {
@@ -559,7 +810,7 @@ function movieFrameDelay(resource: UamAssetResource, index: number, fps: number)
 }
 
 function prepareBitmapFont(key: string, resource: UamAssetResource, data: ArrayBuffer) {
-  const parsed = parseFnt(new TextDecoder().decode(data))
+  const parsed = parseFntSource(new Uint8Array(data))
   const font = new Laya.BitmapFont()
   const fontProps = resource.kind === "font" ? resource.font : undefined
   font.tint = fontProps?.tint !== false
@@ -895,13 +1146,21 @@ async function populateList(record: ComponentRecord, object: any, node: Extract<
     const child = await buildComponent(ref.packageId, ref.resourceId, `${path}/item:${index}`, new Set([resourceKey(record.packageId, record.resource.id)]))
     if (item.name) child.name = item.name
     applyControllerOverrides(child, item.controllers)
-    const translatedTitle = translateNodeField(record, node.id, `item_${index}`) ?? item.title
+    // Prefer official TranslationHelper keys (`<nodeId>-<j>`, `<nodeId>-<j>-0`, `<nodeId>-<j>-<target>`);
+    // fall back to legacy Maker keys (`item_<j>`, `item_<j>-cp-<target>`) for previously saved packs.
+    const translatedTitle = translateNodeField(record, node.id, String(index))
+      ?? translateNodeField(record, node.id, `item_${index}`)
+      ?? item.title
+    const translatedSelectedTitle = translateNodeField(record, node.id, `${index}-0`) ?? item.selectedTitle
     if (translatedTitle != null) setTextTarget(child, translatedTitle)
     if (item.icon != null) setIconTarget(child, item.icon)
     for (const override of item.propertyOverrides ?? []) {
       const target = findChildByPath(child, override.target)
       const translated = override.propertyId === 0
-        ? translateNodeField(record, node.id, `item_${index}-cp-${override.target}`)
+        ? (
+          translateNodeField(record, node.id, `${index}-${override.target}`)
+          ?? translateNodeField(record, node.id, `item_${index}-cp-${override.target}`)
+        )
         : undefined
       if (target?.setProp) target.setProp(override.propertyId, translated ?? override.value)
     }
@@ -909,7 +1168,7 @@ async function populateList(record: ComponentRecord, object: any, node: Extract<
     if (control) {
       if (translatedTitle != null) control.title = translatedTitle
       if (item.icon != null) control.icon = item.icon
-      if (item.selectedTitle != null) control.selectedTitle = item.selectedTitle
+      if (translatedSelectedTitle != null) control.selectedTitle = translatedSelectedTitle
       if (item.selectedIcon != null) control.selectedIcon = item.selectedIcon
     }
     object.addChild(child)
@@ -982,15 +1241,27 @@ function configureComponentControl(record: ComponentRecord, deferValueVisual = f
 
 function configureNodeControl(ownerRecord: ComponentRecord, object: any, node: UamDisplayNode, path: string) {
   const translatedTitle = translateNodeField(ownerRecord, node.id)
-  const translatedSelectedTitle = translateNodeField(ownerRecord, node.id, "selectedTitle")
+  const translatedSelectedTitle = translateNodeField(ownerRecord, node.id, "0")
+    ?? translateNodeField(ownerRecord, node.id, "selectedTitle")
   if (node.kind === "component") {
     if (node.instanceProperties) {
       const kind = extensionControlKind(node.instanceProperties.extensionType)
       const record = runtime.recordByObject.get(object) ?? ownerRecord
+      const comboItems = node.instanceProperties.extensionType === "ComboBox" && Array.isArray(node.instanceProperties.items)
+        ? {
+          items: node.instanceProperties.items.map((item, index) => (
+            translateNodeField(ownerRecord, node.id, String(index))
+            ?? translateNodeField(ownerRecord, node.id, `item_${index}`)
+            ?? (typeof item === "string" ? item : item.title)
+          )),
+          icons: node.instanceProperties.items.map((item) => (typeof item === "string" ? "" : (item.icon ?? ""))),
+        }
+        : undefined
       const translatedProps = {
         ...node.instanceProperties,
         ...(translatedTitle !== undefined && "title" in node.instanceProperties ? { title: translatedTitle } : {}),
         ...(translatedSelectedTitle !== undefined && "selectedTitle" in node.instanceProperties ? { selectedTitle: translatedSelectedTitle } : {}),
+        ...(comboItems ?? {}),
       }
       if (kind) {
         configureControl(record, ownerRecord, object, kind, translatedProps)
@@ -1005,10 +1276,18 @@ function configureNodeControl(ownerRecord: ComponentRecord, object: any, node: U
   }
   if (["button", "label", "comboBox", "progressBar", "slider", "scrollBar"].includes(node.kind)) {
     const record = runtime.recordByObject.get(object) ?? ownerRecord
+    const translatedItems = node.kind === "comboBox" && Array.isArray(node.items)
+      ? node.items.map((item, index) => (
+        translateNodeField(ownerRecord, node.id, String(index))
+        ?? translateNodeField(ownerRecord, node.id, `item_${index}`)
+        ?? item
+      ))
+      : undefined
     const translatedNode = {
       ...node,
       ...(translatedTitle !== undefined && "title" in node ? { title: translatedTitle } : {}),
       ...(translatedSelectedTitle !== undefined && "selectedTitle" in node ? { selectedTitle: translatedSelectedTitle } : {}),
+      ...(translatedItems !== undefined ? { items: translatedItems } : {}),
     }
     configureControl(record, ownerRecord, object, node.kind as ViewerControlKind, translatedNode, { preserveExistingPivot: hasExplicitNodePivot(node) })
     return
@@ -2234,8 +2513,8 @@ function snapshotObject(object: any, budget: ObservationBudget, depth = 1, fonts
   }
   if (typeof object?.text === "string") {
     snapshot.text = budget.text(object.text)
-    const measuredW = Number(object.textWidth ?? object._textField?.textWidth ?? NaN)
-    const measuredH = Number(object.textHeight ?? object._textField?.textHeight ?? NaN)
+    const measuredW = Number(object.textWidth ?? object.displayObject?.textWidth ?? object._displayObject?.textWidth ?? object._textField?.textWidth ?? NaN)
+    const measuredH = Number(object.textHeight ?? object.displayObject?.textHeight ?? object._displayObject?.textHeight ?? object._textField?.textHeight ?? NaN)
     if (Number.isFinite(measuredW) && measuredW >= 0) snapshot.textWidth = Math.round(measuredW)
     if (Number.isFinite(measuredH) && measuredH >= 0) snapshot.textHeight = Math.round(measuredH)
     if (typeof object.singleLine === "boolean") snapshot.singleLine = object.singleLine
@@ -2281,6 +2560,9 @@ function snapshotTransitions(budget: ObservationBudget): ViewerObservation["avai
 
 function createObservation(budget = new ObservationBudget()): ViewerObservation {
   if (!runtime.current) throw new Error("请先渲染一个 FairyGUI 组件。")
+  if (runtime.compiledMode) {
+    return createNativeObservation(runtime.current, runtime.objectPaths, budget)
+  }
   return { objectTree: snapshotObject(runtime.current, budget), controllers: snapshotControllers(budget), availableTransitions: snapshotTransitions(budget) }
 }
 
@@ -2402,6 +2684,17 @@ function resetScene() {
     if (!object.parent && !object.isDisposed) { try { object.dispose() } catch {} }
   }
   runtime.ownedObjects.clear()
+  for (const packageId of runtime.compiledPackageIds.reverse()) {
+    try { fgui.UIPackage.removePackage(packageId) } catch { /* already removed */ }
+  }
+  runtime.compiledPackageIds = []
+  runtime.compiledSpineItems = []
+  runtime.compiledTarget = null
+  runtime.compiledMode = false
+  if (typeof fgui !== "undefined") {
+    fgui.TranslationHelper.strings = null
+    fgui.UIPackage.branch = ""
+  }
   runtime.current = null
   runtime.rootRecord = null
   for (const fontName of runtime.bitmapFonts) Laya.Text.unregisterBitmapFont?.(fontName, true)
@@ -2535,47 +2828,6 @@ function mimeType(path: string, data?: ArrayBuffer) {
   return "application/octet-stream"
 }
 
-type ParsedGlyph = { charId: number; img: string | null; x: number; y: number; xoffset: number; yoffset: number; width: number; height: number; xadvance: number }
-
-function parseFnt(text: string) {
-  let hasFace = false
-  let fontSize = 0
-  let lineHeight = 0
-  let resizable = false
-  const glyphs: ParsedGlyph[] = []
-  for (const line of text.split(/\r?\n/)) {
-    const parts = line.trim().match(/(?:[^\s"]+|"[^"]*")+/g) ?? []
-    const attrs = new Map(parts.slice(1).map((part) => {
-      const index = part.indexOf("=")
-      return [part.slice(0, index), part.slice(index + 1).replace(/^"|"$/g, "")] as const
-    }).filter(([key]) => key))
-    if (parts[0] === "info") {
-      hasFace = attrs.has("face")
-      fontSize = numberValue(attrs.get("size"), 0)
-      resizable = attrs.get("resizable") === "true"
-    } else if (parts[0] === "common") {
-      lineHeight = numberValue(attrs.get("lineHeight"), 0)
-      if (!fontSize) fontSize = lineHeight
-    } else if (parts[0] === "char") {
-      const charId = numberValue(attrs.get("id"), 0)
-      const img = attrs.get("img") || null
-      if (!charId || (!hasFace && !img)) continue
-      glyphs.push({
-        charId,
-        img,
-        x: numberValue(attrs.get("x"), 0),
-        y: numberValue(attrs.get("y"), 0),
-        xoffset: numberValue(attrs.get("xoffset"), 0),
-        yoffset: numberValue(attrs.get("yoffset"), 0),
-        width: numberValue(attrs.get("width"), 0),
-        height: numberValue(attrs.get("height"), 0),
-        xadvance: numberValue(attrs.get("xadvance"), 0),
-      })
-    }
-  }
-  return { fontSize, lineHeight, resizable, glyphs }
-}
-
 function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuffer): PreparedSkeletonInfo {
   const kind: "spine" | "dragonBones" = resource.kind === "dragonBones" ? "dragonBones" : "spine"
   const skeletonProps = (resource.kind === "spine" || resource.kind === "dragonBones") ? resource.skeleton : undefined
@@ -2600,30 +2852,25 @@ function parseRuntimeSkeletonMetadata(resource: UamAssetResource, data: ArrayBuf
   const bytes = new Uint8Array(data)
   if (kind === "spine" && (fileHint.endsWith(".json") || (bytes[0] === 0x7b))) {
     try {
-      const parsed = JSON.parse(new TextDecoder("utf-8").decode(bytes)) as Record<string, unknown>
-      const skeleton = parsed.skeleton && typeof parsed.skeleton === "object" && !Array.isArray(parsed.skeleton)
-        ? parsed.skeleton as Record<string, unknown>
-        : null
-      if (typeof skeleton?.spine === "string") spineVersion = skeleton.spine
-      if (!width && typeof skeleton?.width === "number" && skeleton.width > 0) width = Math.round(skeleton.width)
-      if (!height && typeof skeleton?.height === "number" && skeleton.height > 0) height = Math.round(skeleton.height)
-      if (parsed.animations && typeof parsed.animations === "object" && !Array.isArray(parsed.animations)) {
-        animations = Object.keys(parsed.animations as Record<string, unknown>)
-      }
-      if (Array.isArray(parsed.skins)) {
-        skins = parsed.skins
-          .map((item) => (item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string" ? (item as { name: string }).name : ""))
-          .filter(Boolean)
-      } else if (parsed.skins && typeof parsed.skins === "object") {
-        skins = Object.keys(parsed.skins as Record<string, unknown>)
-      }
+      const meta = parseSpineJson(new TextDecoder("utf-8").decode(bytes))
+      spineVersion = meta.version
+      if (!width && meta.width && meta.width > 0) width = Math.round(meta.width)
+      if (!height && meta.height && meta.height > 0) height = Math.round(meta.height)
+      animations = meta.animations
+      skins = meta.skins
     } catch {
       // Fall back to declared resource dimensions/skeleton props.
     }
   } else if (kind === "spine" && bytes.byteLength >= 8) {
-    const header = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
-    const match = /\b([34]\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)\b/.exec(header)
-    if (match) spineVersion = match[1]!
+    const probed = probeSpineSkelVersion(bytes)
+    spineVersion = probed.version
+    if (!spineVersion) {
+      const header = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
+      const match = /\b([34]\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)\b/.exec(header)
+      if (match) spineVersion = match[1]!
+    }
+    if (!width && probed.bounds && probed.bounds.width > 0) width = Math.round(probed.bounds.width)
+    if (!height && probed.bounds && probed.bounds.height > 0) height = Math.round(probed.bounds.height)
   }
 
   if (!hasExplicitAnchorX) anchorX = Math.round(width / 2)

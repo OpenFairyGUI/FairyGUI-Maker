@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import {
   deriveMovieClipModelFromJta,
+  encodeJta as coreEncodeJta,
   generateId,
   parseJta,
   type UamMovieClipResource,
@@ -16,8 +16,6 @@ import { assertNotPrivateMakerPath } from "./backend-files"
 import { rasterizeSvgAsset } from "./generated-assets"
 import { postProcessGeneratedBitmap } from "./image-providers"
 
-const JTA_FILE_MARK = "yytou"
-const JTA_VERSION_102 = 102
 const MAX_JTA_BYTES = 16 * 1024 * 1024
 const MAX_MOVIECLIP_FRAMES = 64
 const MAX_FRAME_DIMENSION = 1024
@@ -49,8 +47,8 @@ export type JtaEncodeSpec = {
 }
 
 /**
- * Encodes a FairyGUI `.jta` v102 binary buffer that round-trips cleanly through
- * `@openfairygui/core`'s `parseJta` and `deriveMovieClipModelFromJta`.
+ * Encodes a FairyGUI `.jta` v102 binary buffer via `@openfairygui/core`'s `encodeJta()`
+ * with byte-level texture deduplication and round-trip verification via `parseJta()`.
  */
 export function encodeJta(spec: JtaEncodeSpec): {
   jtaBytes: Uint8Array<ArrayBuffer>
@@ -67,102 +65,35 @@ export function encodeJta(spec: JtaEncodeSpec): {
     throw new Error(`MovieClip 帧数无效（需 1–1000 帧）：${spec.frames.length}`)
   }
 
-  // Deduplicate identical PNG textures by SHA-256 to keep `.jta` compact.
-  const textures: Uint8Array[] = []
-  const textureIndexByHash = new Map<string, number>()
-  const encodedFrames: Array<{
-    delay: number
-    rectX: number
-    rectY: number
-    rectWidth: number
-    rectHeight: number
-    textureIndex: number
-  }> = []
-
-  for (const frame of spec.frames) {
-    let textureIndex = -1
-    let rectWidth = Math.max(0, Math.min(32767, Math.round(frame.rectWidth)))
-    let rectHeight = Math.max(0, Math.min(32767, Math.round(frame.rectHeight)))
-    if (frame.pngBytes && frame.pngBytes.byteLength > 0 && rectWidth > 0 && rectHeight > 0) {
-      const hash = createHash("sha256").update(frame.pngBytes).digest("hex")
-      const existing = textureIndexByHash.get(hash)
-      if (existing !== undefined) {
-        textureIndex = existing
-      } else {
-        textureIndex = textures.length
-        textureIndexByHash.set(hash, textureIndex)
-        textures.push(frame.pngBytes)
+  const encoded = coreEncodeJta({
+    fps,
+    speed,
+    repeatDelay,
+    swing,
+    boundsWidth,
+    boundsHeight,
+    deduplicateTextures: true,
+    frames: spec.frames.map((frame) => {
+      const rectWidth = Math.max(0, Math.min(32767, Math.round(frame.rectWidth)))
+      const rectHeight = Math.max(0, Math.min(32767, Math.round(frame.rectHeight)))
+      const hasTexture = Boolean(frame.pngBytes && frame.pngBytes.byteLength > 0 && rectWidth > 0 && rectHeight > 0)
+      return {
+        delay: Math.max(0, Math.min(32767, Math.round(frame.delay ?? 0))),
+        rectX: Math.max(-32768, Math.min(32767, Math.round(frame.rectX))),
+        rectY: Math.max(-32768, Math.min(32767, Math.round(frame.rectY))),
+        rectWidth: hasTexture ? rectWidth : 0,
+        rectHeight: hasTexture ? rectHeight : 0,
+        texture: hasTexture ? frame.pngBytes : null,
       }
-    } else {
-      rectWidth = 0
-      rectHeight = 0
-    }
-    encodedFrames.push({
-      delay: Math.max(0, Math.min(32767, Math.round(frame.delay ?? 0))),
-      rectX: Math.max(-32768, Math.min(32767, Math.round(frame.rectX))),
-      rectY: Math.max(-32768, Math.min(32767, Math.round(frame.rectY))),
-      rectWidth,
-      rectHeight,
-      textureIndex,
-    })
-  }
+    }),
+  })
 
-  const markBytes = new TextEncoder().encode(JTA_FILE_MARK)
-  let totalBytes =
-    2 + markBytes.byteLength // markLen + mark
-    + 4 // version
-    + 1 // fps
-    + 3 // reserved
-    + 4 // bounds origin (x, y)
-    + 2 + 2 // boundsWidth, boundsHeight
-    + 1 + 1 + 1 // speed, repeatDelay, swing
-    + 2 // frameCount
-    + encodedFrames.length * 12 // 6 * int16 per frame
-    + 2 // textureCount
-  for (const tex of textures) {
-    totalBytes += 4 + tex.byteLength
-  }
-
-  const buffer = new ArrayBuffer(totalBytes)
-  const view = new DataView(buffer)
-  const out = new Uint8Array(buffer)
-  let offset = 0
-
-  view.setUint16(offset, markBytes.byteLength, false); offset += 2
-  out.set(markBytes, offset); offset += markBytes.byteLength
-  view.setInt32(offset, JTA_VERSION_102, false); offset += 4
-  view.setInt8(offset, fps); offset += 1
-  offset += 3 // reserved zeros
-  view.setInt16(offset, 0, false); offset += 2
-  view.setInt16(offset, 0, false); offset += 2
-  view.setUint16(offset, boundsWidth, false); offset += 2
-  view.setUint16(offset, boundsHeight, false); offset += 2
-  view.setUint8(offset, speed); offset += 1
-  view.setUint8(offset, repeatDelay); offset += 1
-  view.setInt8(offset, swing ? 1 : 0); offset += 1
-  view.setInt16(offset, encodedFrames.length, false); offset += 2
-
-  for (const frame of encodedFrames) {
-    view.setInt16(offset, frame.delay, false); offset += 2
-    view.setInt16(offset, frame.rectX, false); offset += 2
-    view.setInt16(offset, frame.rectY, false); offset += 2
-    view.setInt16(offset, frame.rectWidth, false); offset += 2
-    view.setInt16(offset, frame.rectHeight, false); offset += 2
-    view.setInt16(offset, frame.textureIndex, false); offset += 2
-  }
-
-  view.setInt16(offset, textures.length, false); offset += 2
-  for (const tex of textures) {
-    view.setInt32(offset, tex.byteLength, false); offset += 4
-    out.set(tex, offset); offset += tex.byteLength
-  }
-
-  // Self-verify round-trip with OpenFairyGUI core parser.
-  parseJta(out)
-
+  // Self-verify round-trip with OpenFairyGUI core parser and report deduplicated texture count.
+  const jtaBytes = Uint8Array.from(encoded)
+  const verified = parseJta(jtaBytes)
   return {
-    jtaBytes: out,
-    uniqueTextureCount: textures.length,
+    jtaBytes,
+    uniqueTextureCount: verified.textures.length,
   }
 }
 

@@ -488,6 +488,27 @@ test("Localization extracts FairyGUI strings.xml keys, round-trips XML & CSV, an
               fontSize: 20,
               singleLine: true,
             }),
+            makeBaseNode({
+              kind: "list",
+              id: "n3",
+              name: "taskList",
+              size: { width: 400, height: 240 },
+              listItems: [
+                {
+                  title: "每日签到",
+                  selectedTitle: "已选中任务",
+                  propertyOverrides: [{ target: "desc", propertyId: 0, value: "登录即领" }],
+                },
+              ],
+            }),
+            makeBaseNode({
+              kind: "comboBox",
+              id: "n4",
+              name: "langBox",
+              size: { width: 200, height: 44 },
+              title: "中文",
+              items: ["中文", "English"],
+            }),
           ],
           controllers: [],
           transitions: [],
@@ -505,11 +526,21 @@ test("Localization extracts FairyGUI strings.xml keys, round-trips XML & CSV, an
   assert.ok(keys.has("PKG1COMP1-n0-texts_1"))
   assert.ok(keys.has("PKG1COMP1-n0-texts_def"))
   assert.ok(keys.has("PKG1COMP1-n1"))
-  assert.ok(keys.has("PKG1COMP1-n1-selectedTitle"))
+  // Official FairyGUI TranslationHelper key grammar (via @openfairygui/core):
+  assert.ok(keys.has("PKG1COMP1-n1-0"), "Button selectedTitle must use official -0 suffix")
+  assert.equal(keys.has("PKG1COMP1-n1-selectedTitle"), false, "Legacy -selectedTitle suffix must not be emitted")
   assert.ok(keys.has("PKG1COMP1-n1-cp-badge.label"))
   assert.ok(keys.has("PKG1COMP1-n2"))
   assert.ok(keys.has("PKG1COMP1-n2-prompt"))
+  assert.ok(keys.has("PKG1COMP1-n3-0"), "List item title must use official -<index> suffix")
+  assert.ok(keys.has("PKG1COMP1-n3-0-0"), "List item selectedTitle must use official -<index>-0 suffix")
+  assert.ok(keys.has("PKG1COMP1-n3-0-desc"), "List item propertyOverride must use official -<index>-<target> suffix")
+  assert.ok(keys.has("PKG1COMP1-n4"), "ComboBox title must be extracted")
+  assert.ok(keys.has("PKG1COMP1-n4-0"), "ComboBox item title must use official -<index> suffix")
+  assert.ok(keys.has("PKG1COMP1-n4-1"))
   assert.equal(keys.has("PKG1COMP1-n_num"), false, "pure numeric string should be skipped by default")
+  assert.match(extracted.stringsXml, /mz="startBtn"/, "Serialized strings.xml should emit official mz nodeName attr")
+  assert.match(extracted.stringsXml, /<!-- Lobby\/Main -->/, "Serialized strings.xml should emit official package/component group comments")
 
   // XML round-trip with special characters & UBB markup
   const sampleMap = {

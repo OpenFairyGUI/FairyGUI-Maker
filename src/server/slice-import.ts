@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import path from "node:path"
+import { BackendRuntime, listBackendResourceDigests } from "@openfairygui/backend/node"
 import {
   createDefaultUamImageResourceProperties,
   generateId,
@@ -13,6 +14,7 @@ import { z } from "zod"
 import { scale9TupleSchema } from "../design-plugins/protocol"
 
 const SUPPORTED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"])
+const FORMAT_MIGRATABLE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg"])
 const MAX_BATCH_FILES = 100
 const MAX_SINGLE_SLICE_BYTES = 16 * 1024 * 1024
 
@@ -20,6 +22,7 @@ export const sliceInputFileSchema = z.object({
   name: z.string().trim().min(1).max(255),
   bytes: z.instanceof(Uint8Array),
   scale9Grid: scale9TupleSchema.nullable().optional(),
+  targetResourceId: z.string().trim().min(1).max(128).optional(),
 })
 
 export type SliceInputFile = z.infer<typeof sliceInputFileSchema>
@@ -96,13 +99,52 @@ function safeProbeDimensions(bytes: Uint8Array) {
   }
 }
 
-function collectExistingHashes(
+async function collectExistingHashes(
   runtime: OpenFairyGuiBackendRuntime,
   sessionId: string,
   expectedRevision: number,
   packages: Array<{ id: string; name: string; resources: Array<{ id: string; kind: string; name: string; path: string }> }>,
+  backendRuntime?: BackendRuntime,
 ) {
   const byHash = new Map<string, SliceDuplicateMatch>()
+  const resolvedBackend = backendRuntime ?? (runtime instanceof BackendRuntime ? runtime : undefined)
+  if (resolvedBackend) {
+    try {
+      const digests = await listBackendResourceDigests(resolvedBackend, {
+        sessionId,
+        expectedRevision,
+        includeSha256: true,
+      })
+      if (digests.ok) {
+        const metaByKey = new Map<string, { packageName: string; name: string; path: string }>()
+        for (const pkg of packages) {
+          for (const resource of pkg.resources) {
+            if (resource.kind !== "image") continue
+            metaByKey.set(`${pkg.id}/${resource.id}`, {
+              packageName: pkg.name,
+              name: resource.name,
+              path: resource.path,
+            })
+          }
+        }
+        for (const entry of digests.data.resources) {
+          if (entry.kind !== "image" || !entry.sha256) continue
+          const meta = metaByKey.get(`${entry.packageId}/${entry.resourceId}`)
+          if (!meta || byHash.has(entry.sha256)) continue
+          byHash.set(entry.sha256, {
+            packageId: entry.packageId,
+            packageName: meta.packageName,
+            resourceId: entry.resourceId,
+            name: meta.name,
+            path: meta.path,
+          })
+        }
+        return byHash
+      }
+    } catch {
+      // Fall through to legacy readResourceBytes loop for proxied or mock runtimes.
+    }
+  }
   for (const pkg of packages) {
     for (const resource of pkg.resources) {
       if (resource.kind !== "image") continue
@@ -123,14 +165,15 @@ function collectExistingHashes(
   return byHash
 }
 
-export function previewSliceImport(input: {
+export async function previewSliceImport(input: {
   runtime: OpenFairyGuiBackendRuntime
+  backendRuntime?: BackendRuntime
   sessionId: string
   expectedRevision: number
   packageId: string
   folderPath?: string
   files: SliceInputFile[]
-}): SliceImportPreviewResult {
+}): Promise<SliceImportPreviewResult> {
   if (input.files.length === 0 || input.files.length > MAX_BATCH_FILES) {
     return { ok: false, error: { code: "slice_batch_size_invalid", message: `单次批量导入支持 1–${MAX_BATCH_FILES} 张切图。` } }
   }
@@ -141,8 +184,15 @@ export function previewSliceImport(input: {
   if (!targetPkg) return { ok: false, error: { code: "slice_package_not_found", message: `目标包不存在：${input.packageId}` } }
 
   const folderPath = normalizeFolderPath(input.folderPath)
-  const existingHashes = collectExistingHashes(input.runtime, input.sessionId, revision, project.packages)
+  const existingHashes = await collectExistingHashes(
+    input.runtime,
+    input.sessionId,
+    revision,
+    project.packages,
+    input.backendRuntime,
+  )
   const existingImagesBySlot = new Map<string, { resource: UamImageResource; width: number | null; height: number | null }>()
+  const existingImagesById = new Map<string, { resource: UamImageResource; width: number | null; height: number | null }>()
   for (const resource of targetPkg.resources) {
     if (resource.kind !== "image") continue
     const slotKey = `${normalizeFolderPath(resource.path)}::${resource.name.toLowerCase()}`
@@ -156,7 +206,9 @@ export function previewSliceImport(input: {
         height = probed.height
       }
     }
-    existingImagesBySlot.set(slotKey, { resource, width, height })
+    const entry = { resource, width, height }
+    existingImagesBySlot.set(slotKey, entry)
+    existingImagesById.set(resource.id, entry)
   }
 
   const items: SlicePreviewItem[] = input.files.map((file) => {
@@ -187,7 +239,8 @@ export function previewSliceImport(input: {
     }
 
     const slotKey = `${folderPath}::${cleanName.toLowerCase()}`
-    const existing = existingImagesBySlot.get(slotKey)
+    const existing = (file.targetResourceId ? existingImagesById.get(file.targetResourceId) : undefined)
+      ?? existingImagesBySlot.get(slotKey)
     const duplicate = existingHashes.get(hash) ?? null
     if (existing) {
       const dimensionChanged = (existing.width !== null && existing.width !== probed.width)
@@ -228,6 +281,7 @@ export function previewSliceImport(input: {
 
 export async function applySliceImport(input: {
   runtime: OpenFairyGuiBackendRuntime
+  backendRuntime?: BackendRuntime
   sessionId: string
   expectedRevision: number
   packageId: string
@@ -236,13 +290,17 @@ export async function applySliceImport(input: {
   skipDuplicates?: boolean
   replaceExisting?: boolean
 }): Promise<SliceImportApplyResult> {
-  const preview = previewSliceImport(input)
+  const preview = await previewSliceImport(input)
   if (!preview.ok) return preview
 
   const stateResult = input.runtime.readSessionState({ sessionId: input.sessionId, expectedRevision: preview.revision })
   if (!stateResult.ok) return { ok: false, error: stateResult.error }
   const targetPkg = stateResult.data.project.packages.find((pkg) => pkg.id === input.packageId)
   if (!targetPkg) return { ok: false, error: { code: "slice_package_not_found", message: `目标包不存在：${input.packageId}` } }
+  const existingImagesById = new Map<string, UamImageResource>()
+  for (const resource of targetPkg.resources) {
+    if (resource.kind === "image") existingImagesById.set(resource.id, resource)
+  }
 
   const usedIds = new Set(targetPkg.resources.map((resource) => resource.id))
   const nextUniqueId = () => {
@@ -288,10 +346,21 @@ export async function applySliceImport(input: {
     }
 
     if (item.action === "replace" && item.existingResourceId) {
+      const existingResource = existingImagesById.get(item.existingResourceId)
+      const existingFileName = existingResource?.fileName || existingResource?.name || ""
+      const existingExt = path.posix.extname(existingFileName).toLowerCase()
+      const incomingExt = path.posix.extname(item.name).toLowerCase()
+      const shouldMigrateFileName =
+        existingExt !== ""
+        && incomingExt !== ""
+        && existingExt !== incomingExt
+        && FORMAT_MIGRATABLE_EXTENSIONS.has(existingExt)
+        && FORMAT_MIGRATABLE_EXTENSIONS.has(incomingExt)
       operations.push({
         kind: "replaceResourceBytes",
         selector: { packageId: input.packageId, resourceId: item.existingResourceId },
         sourceBytes: Uint8Array.from(file.bytes),
+        ...(shouldMigrateFileName ? { fileName: item.name } : {}),
       })
       if (file.scale9Grid !== undefined) {
         operations.push({

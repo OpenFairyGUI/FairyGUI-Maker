@@ -801,6 +801,23 @@ test("MCP 3-layer UI craft guardrails: instructions + guide tool, post-transacti
     assert.equal(fixedContent.length, 1, "fixing slider grip relation should clear craftLintNotice")
     rev = (fixedSliderTx.structuredContent as { backendResult: { data: { revision: number } } }).backendResult.data.revision
 
+    // Layer 2d-pre: preflight_transaction strips trailing .xml natively via MCP beforeValidate
+    const preflightXmlTx = await client.callTool({
+      name: "openfairygui_backend_preflight_transaction",
+      arguments: {
+        sessionId: opened.sessionId,
+        expectedRevision: rev,
+        operations: [{
+          kind: "renameResource",
+          selector: { packageId: "COMM0001", resourceId: "MAIN0001" },
+          newName: "MainPanel.xml.xml",
+        }],
+      },
+    })
+    assert.equal(Boolean(preflightXmlTx.isError), false, JSON.stringify(preflightXmlTx))
+    const preflightResult = (preflightXmlTx.structuredContent as { backendResult: { ok: boolean; data?: { changedEntities?: Array<{ resourceId?: string }> } } }).backendResult
+    assert.equal(preflightResult.ok, true)
+
     // Layer 2d: renaming a component with accidental trailing .xml auto-strips .xml to prevent .xml.xml on disk
     const renameXmlTx = await client.callTool({
       name: "openfairygui_backend_apply_transaction",

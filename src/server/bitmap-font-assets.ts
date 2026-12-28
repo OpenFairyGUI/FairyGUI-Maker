@@ -2,7 +2,10 @@ import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import {
   createDefaultUamImageResourceProperties,
+  formatFnt,
   generateId,
+  parseFnt,
+  parseFntSource,
   probeRasterImage,
   type UamFontResource,
   type UamImageResource,
@@ -108,75 +111,45 @@ export function inferCharFromGlyphFileName(fileName: string): string | null {
 }
 
 /**
- * Parses AngelCode BMFont or FairyGUI `.fnt` text format.
+ * Parses AngelCode BMFont (text or binary v3) or FairyGUI `.fnt` via `@openfairygui/core`.
  */
-export function parseBitmapFontFnt(text: string): ParsedFntDocument {
-  const lines = text.split(/\r?\n/)
+export function parseBitmapFontFnt(source: string | Uint8Array): ParsedFntDocument {
+  const parsed = typeof source === "string" ? parseFnt(source) : parseFntSource(source)
   let face: string | null = null
-  let hasFace = false
-  let colored = false
-  let resizable = false
-  let fontSize = 0
-  let lineHeight = 0
-  let xadvance = 0
-  const pages: Array<{ id: number; file: string }> = []
-  const glyphs: ParsedFntGlyph[] = []
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim()
-    if (!line) continue
-    const tag = /^(\S+)/.exec(line)?.[1] ?? ""
-    const attrs: Record<string, string> = {}
-    const rest = line.slice(tag.length)
-    for (const match of rest.matchAll(/([A-Za-z_][\w-]*)=("([^"]*)"|\S+)/gu)) {
-      const key = match[1]
-      if (!key) continue
-      attrs[key] = match[3] !== undefined ? match[3] : (match[2] ?? "")
-    }
-
-    if (tag === "info") {
-      if (attrs.face !== undefined) {
-        face = attrs.face
-        hasFace = true
-        colored = true
-      }
-      if (attrs.colored !== undefined) colored = attrs.colored === "true"
-      fontSize = Math.abs(Number.parseInt(attrs.size ?? "", 10) || 0)
-      resizable = attrs.resizable === "true"
-    } else if (tag === "common") {
-      lineHeight = Number.parseInt(attrs.lineHeight ?? "", 10) || 0
-      xadvance = Number.parseInt(attrs.xadvance ?? "", 10) || 0
-      if (fontSize === 0) fontSize = lineHeight
-      else if (lineHeight === 0) lineHeight = fontSize
-    } else if (tag === "page") {
-      const id = Number.parseInt(attrs.id ?? "0", 10) || 0
-      const file = attrs.file ?? ""
-      if (file) pages.push({ id, file })
-    } else if (tag === "char") {
-      const charId = Number.parseInt(attrs.id ?? "", 10) || 0
-      if (charId <= 0) continue
-      const img = attrs.img || null
-      if (!hasFace && !img) continue
-      glyphs.push({
-        charId,
-        img,
-        x: Number.parseInt(attrs.x ?? "0", 10) || 0,
-        y: Number.parseInt(attrs.y ?? "0", 10) || 0,
-        width: Number.parseInt(attrs.width ?? "0", 10) || 0,
-        height: Number.parseInt(attrs.height ?? "0", 10) || 0,
-        xoffset: Number.parseInt(attrs.xoffset ?? "0", 10) || 0,
-        yoffset: Number.parseInt(attrs.yoffset ?? "0", 10) || 0,
-        xadvance: Number.parseInt(attrs.xadvance ?? "0", 10) || 0,
-        channel: Number.parseInt(attrs.chnl ?? "15", 10) || 15,
-      })
-    }
+  if (typeof source === "string" && parsed.hasFace) {
+    const faceMatch = /^\s*info\b[^\r\n]*?\bface=("([^"]*)"|(\S+))/m.exec(source)
+    face = faceMatch ? (faceMatch[2] ?? faceMatch[3] ?? "") : ""
   }
-
-  return { face, hasFace, colored, resizable, fontSize, lineHeight, xadvance, pages, glyphs }
+  const pages = (parsed.pages ?? [])
+    .map((file, id) => ({ id, file }))
+    .filter((entry) => Boolean(entry.file))
+  return {
+    face,
+    hasFace: parsed.hasFace,
+    colored: parsed.colored,
+    resizable: parsed.resizable,
+    fontSize: parsed.fontSize,
+    lineHeight: parsed.lineHeight,
+    xadvance: parsed.xadvance,
+    pages,
+    glyphs: parsed.glyphs.map((glyph) => ({
+      charId: glyph.charId,
+      img: glyph.img,
+      x: glyph.x,
+      y: glyph.y,
+      width: glyph.width,
+      height: glyph.height,
+      xoffset: glyph.xoffset,
+      yoffset: glyph.yoffset,
+      xadvance: glyph.xadvance,
+      channel: glyph.channel || 15,
+    })),
+  }
 }
 
 /**
- * Formats a standard AngelCode / FairyGUI compatible `.fnt` descriptor referencing a single atlas texture.
+ * Formats a standard AngelCode / FairyGUI compatible `.fnt` descriptor referencing a single atlas texture
+ * via `@openfairygui/core`'s `formatFnt()`.
  */
 export function formatAtlasFnt(input: {
   face: string
@@ -198,20 +171,32 @@ export function formatAtlasFnt(input: {
     xadvance: number
   }>
 }): string {
-  const safeFace = input.face.replaceAll('"', "")
-  const safeAtlas = input.atlasFileName.replaceAll('"', "")
-  const lines: string[] = [
-    `info face="${safeFace}" size=${input.fontSize} bold=0 italic=0 charset="" unicode=1 stretchH=100 smooth=1 aa=1 padding=0,0,0,0 spacing=${GLYPH_PADDING},${GLYPH_PADDING} resizable=${input.autoScale ? "true" : "false"} colored=${input.tint ? "true" : "false"}`,
-    `common lineHeight=${input.lineHeight} base=${input.lineHeight} scaleW=${input.atlasWidth} scaleH=${input.atlasHeight} pages=1 packed=0`,
-    `page id=0 file="${safeAtlas}"`,
-    `chars count=${input.glyphs.length}`,
-  ]
-  for (const glyph of input.glyphs) {
-    lines.push(
-      `char id=${glyph.charId} x=${glyph.x} y=${glyph.y} width=${glyph.width} height=${glyph.height} xoffset=${glyph.xoffset} yoffset=${glyph.yoffset} xadvance=${glyph.xadvance} page=0 chnl=15`,
+  const base = formatFnt({
+    face: input.face,
+    fontSize: input.fontSize,
+    lineHeight: input.lineHeight,
+    colored: input.tint,
+    resizable: input.autoScale,
+    pages: [input.atlasFileName],
+    glyphs: input.glyphs.map((glyph) => ({
+      charId: glyph.charId,
+      x: glyph.x,
+      y: glyph.y,
+      width: glyph.width,
+      height: glyph.height,
+      xoffset: glyph.xoffset,
+      yoffset: glyph.yoffset,
+      xadvance: glyph.xadvance,
+      channel: 15,
+    })),
+  })
+  // Preserve AngelCode BMFont atlas header metrics matching packGlyphAtlas()'s 3px inter-glyph padding.
+  return base
+    .replace(/^info ([^\n]*)$/m, "info $1 spacing=3,3")
+    .replace(
+      /^common ([^\n]*)$/m,
+      `common $1 base=${input.lineHeight} scaleW=${input.atlasWidth} scaleH=${input.atlasHeight} pages=1`,
     )
-  }
-  return `${lines.join("\n")}\n`
 }
 
 function normalizeFolderPath(folderPath?: string, fallback = "/fonts/"): string {

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises"
 import path from "node:path"
+import { BackendRuntime, listBackendResourceDigests } from "@openfairygui/backend/node"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { Resvg } from "@resvg/resvg-js"
@@ -201,15 +202,54 @@ function summarizeHandoffMeta(meta: DesignHandoffMetaV1): DesignHandoffSummary {
   }
 }
 
-function collectSessionImageHashes(
+async function collectSessionImageHashes(
   runtime: OpenFairyGuiBackendRuntime,
   sessionId: string,
-): Map<string, SliceDuplicateMatch> {
+  backendRuntime?: BackendRuntime,
+): Promise<Map<string, SliceDuplicateMatch>> {
   const map = new Map<string, SliceDuplicateMatch>()
   const session = runtime.getSession({ sessionId })
   if (!session.ok) return map
   const state = runtime.readSessionState({ sessionId, expectedRevision: session.data.revision })
   if (!state.ok) return map
+  const resolvedBackend = backendRuntime ?? (runtime instanceof BackendRuntime ? runtime : undefined)
+  if (resolvedBackend) {
+    try {
+      const digests = await listBackendResourceDigests(resolvedBackend, {
+        sessionId,
+        expectedRevision: state.data.revision,
+        includeSha256: true,
+      })
+      if (digests.ok) {
+        const metaByKey = new Map<string, { packageName: string; name: string; path: string }>()
+        for (const pkg of state.data.project.packages) {
+          for (const resource of pkg.resources) {
+            if (resource.kind !== "image") continue
+            metaByKey.set(`${pkg.id}/${resource.id}`, {
+              packageName: pkg.name,
+              name: resource.name,
+              path: resource.path,
+            })
+          }
+        }
+        for (const entry of digests.data.resources) {
+          if (entry.kind !== "image" || !entry.sha256) continue
+          const meta = metaByKey.get(`${entry.packageId}/${entry.resourceId}`)
+          if (!meta || map.has(entry.sha256)) continue
+          map.set(entry.sha256, {
+            packageId: entry.packageId,
+            packageName: meta.packageName,
+            resourceId: entry.resourceId,
+            name: meta.name,
+            path: meta.path,
+          })
+        }
+        return map
+      }
+    } catch {
+      // Fall through to legacy readResourceBytes loop.
+    }
+  }
   for (const pkg of state.data.project.packages) {
     for (const resource of pkg.resources) {
       if (resource.kind !== "image") continue
@@ -275,6 +315,7 @@ export class DesignHandoffStore {
     private readonly dataDir: string,
     private readonly registry: DesignPluginRegistry,
     private readonly pluginHost: DesignPluginHost,
+    private readonly backendRuntime?: BackendRuntime,
   ) {
     this.handoffsRoot = path.join(dataDir, "design-handoffs")
     this.inspectCacheRoot = path.join(this.handoffsRoot, ".inspect-cache")
@@ -599,7 +640,7 @@ export class DesignHandoffStore {
     }
 
     const projectHashes = input.sessionId && runtime
-      ? collectSessionImageHashes(runtime, input.sessionId)
+      ? await collectSessionImageHashes(runtime, input.sessionId, this.backendRuntime)
       : new Map<string, SliceDuplicateMatch>()
 
     const bindingByNode = new Map(manifest.bindings.map((b) => [b.sourceNodeId, b]))
@@ -752,7 +793,7 @@ export class DesignHandoffStore {
     }
 
     const assetsById = new Map(Object.values(rec.meta.assetsMeta).map((item) => [item.assetId, item]))
-    const existingHashes = collectSessionImageHashes(runtime, input.sessionId)
+    const existingHashes = await collectSessionImageHashes(runtime, input.sessionId, this.backendRuntime)
     const normalizedFolder = !input.folderPath || input.folderPath === "/"
       ? "/"
       : `/${input.folderPath.replaceAll("\\", "/").split("/").filter(Boolean).join("/")}/`
@@ -838,8 +879,9 @@ export class DesignHandoffStore {
     let currentRevision = stateResult.data.revision
     if (filesToApply.length > 0) {
       // Pre-validate via previewSliceImport for deterministic error reporting.
-      const preview = previewSliceImport({
+      const preview = await previewSliceImport({
         runtime,
+        backendRuntime: this.backendRuntime,
         sessionId: input.sessionId,
         expectedRevision: currentRevision,
         packageId: input.packageId,
@@ -850,6 +892,7 @@ export class DesignHandoffStore {
 
       const applied = await applySliceImport({
         runtime,
+        backendRuntime: this.backendRuntime,
         sessionId: input.sessionId,
         expectedRevision: currentRevision,
         packageId: input.packageId,

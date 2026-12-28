@@ -60,6 +60,38 @@ export type ViewerScene = {
   diagnostics: ViewerDiagnostic[]
 }
 
+export type ViewerCompiledPreviewFile = {
+  path: string
+  mimeType: string
+  size: number
+  data: ArrayBuffer
+}
+
+export type ViewerCompiledPreviewPackage = {
+  packageId: string
+  packageName: string
+  publishName: string
+  fileName: string
+  fuiData: ArrayBuffer
+  dependencyPackageIds: string[]
+}
+
+export type ViewerCompiledPreviewSource = {
+  schemaVersion: 1
+  sourceRevision: string
+  projectId: string
+  target: {
+    packageId: string
+    packageName: string
+    componentId: string
+    componentName: string
+  }
+  packages: ViewerCompiledPreviewPackage[]
+  files: ViewerCompiledPreviewFile[]
+  diagnostics: ViewerDiagnostic[]
+  branches?: string[]
+}
+
 export type ViewerConnectMessage = {
   type: "fairygui.viewer.connect"
   protocolVersion: typeof VIEWER_PROTOCOL_VERSION
@@ -70,6 +102,7 @@ export type ViewerConnectMessage = {
 
 export type ViewerCommand = { expectedRuntimeEventSeq?: number } & (
   | { kind: "render"; requestId: string; scene: ViewerScene }
+  | { kind: "render-compiled-preview"; requestId: string; source: ViewerCompiledPreviewSource }
   | { kind: "render-artifact"; requestId: string; source: PlayerRenderSource }
   | { kind: "prepare-artifact"; requestId: string; source: PlayerRenderSource }
   | { kind: "unload-artifact"; requestId: string }

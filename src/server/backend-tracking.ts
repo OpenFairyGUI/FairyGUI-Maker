@@ -40,12 +40,33 @@ export function publicBackendSession(session: BackendSession) {
   }
 }
 
-export function trackBackendResult(sessions: Map<string, BackendSession>, activity: BackendActivity[], method: string, input: any, result: any) {
+export function recordBackendActivity(
+  activity: BackendActivity[],
+  entry: { method: string; sessionId?: string | null; errorCode?: string | null; at?: string },
+) {
+  activity.push({
+    method: entry.method,
+    sessionId: entry.sessionId ?? null,
+    at: entry.at ?? new Date().toISOString(),
+    errorCode: entry.errorCode ? String(entry.errorCode).slice(0, 128) : null,
+  })
+  if (activity.length > 100) activity.shift()
+}
+
+export function trackBackendResult(
+  sessions: Map<string, BackendSession>,
+  activity: BackendActivity[],
+  method: string,
+  input: any,
+  result: any,
+  options?: { skipActivity?: boolean },
+) {
   const sessionId = result?.data?.sessionId ?? input?.sessionId
   const now = new Date().toISOString()
   const errorCode = result?.ok === false ? String(result.error?.code ?? "backend_error").slice(0, 128) : null
-  activity.push({ method, sessionId: sessionId ?? null, at: now, errorCode })
-  if (activity.length > 100) activity.shift()
+  if (!options?.skipActivity) {
+    recordBackendActivity(activity, { method, sessionId: sessionId ?? null, at: now, errorCode })
+  }
   // Backend also closes clean idle sessions on its own, without calling closeSession; forget them once a call reports them gone.
   if (sessionId && ((method === "closeSession" && result?.ok) || errorCode === "session_not_found")) {
     sessions.delete(sessionId)
@@ -72,7 +93,15 @@ export function trackBackendResult(sessions: Map<string, BackendSession>, activi
   })
 }
 
-export function createTrackedRuntime(runtime: OpenFairyGuiBackendRuntime, sessions: Map<string, BackendSession>, activity: BackendActivity[], saveGrants: HostSaveGrants, onResult: (method: string, input: any, result: any) => void) {
+export function createTrackedRuntime(
+  runtime: OpenFairyGuiBackendRuntime,
+  sessions: Map<string, BackendSession>,
+  activity: BackendActivity[],
+  saveGrants: HostSaveGrants,
+  onResult: (method: string, input: any, result: any) => void,
+  options?: { observeViaNativeHook?: boolean },
+) {
+  const observeViaNativeHook = options?.observeViaNativeHook === true
   const trackedMethods = new Set<string>(DEFAULT_TRACKED_METHODS)
   try {
     const caps = runtime.getCapabilities()
@@ -88,18 +117,20 @@ export function createTrackedRuntime(runtime: OpenFairyGuiBackendRuntime, sessio
       if (typeof value !== "function") return value
       if (typeof property !== "string" || !trackedMethods.has(property)) return value.bind(target)
       return (...args: any[]) => {
-        const closingId = property === "closeSession" ? args[0]?.sessionId as string : undefined
+        const closingId = !observeViaNativeHook && property === "closeSession" ? args[0]?.sessionId as string : undefined
         if (closingId) saveGrants.beginClose(closingId)
-        const finish = (result: any) => {
-          trackBackendResult(sessions, activity, property, args[0], result)
+        const finish = (result: any, isUnhandledFailure = false) => {
+          trackBackendResult(sessions, activity, property, args[0], result, {
+            skipActivity: observeViaNativeHook && !isUnhandledFailure,
+          })
           if (result?.ok && (property === "openSession" || property === "openProjectSession")) saveGrants.invalidateSession(result.data.sessionId)
           onResult(property, args[0], result)
           return result
         }
-        const fail = () => finish(hostBackendFailure("backend_unhandled_error", "Backend tool execution failed."))
+        const fail = () => finish(hostBackendFailure("backend_unhandled_error", "Backend tool execution failed."), true)
         try {
           const result = value.apply(target, args)
-          if (result && typeof result.then === "function") return result.then(finish, fail).finally(() => { if (closingId) saveGrants.endClose(closingId) })
+          if (result && typeof result.then === "function") return result.then((res: any) => finish(res), fail).finally(() => { if (closingId) saveGrants.endClose(closingId) })
           if (closingId) saveGrants.endClose(closingId)
           return finish(result)
         } catch {

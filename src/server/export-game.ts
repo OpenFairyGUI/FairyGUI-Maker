@@ -1,18 +1,16 @@
 import { randomUUID } from "node:crypto"
-import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises"
 import path from "node:path"
 import {
-  materializeSessionDocument,
   publishBackendSession,
   type BackendRuntime,
 } from "@openfairygui/backend/node"
-import { ProjectType, type Document } from "@openfairygui/core"
+import { ProjectType } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 import {
-  publishCodeGeneration,
   resolveCodegenEmitter,
   resolvePublishOptions,
-  type PublishFileSystem,
+  type PublishCodeGenerationOverrides,
 } from "@openfairygui/functions"
 import { publishNode } from "@openfairygui/functions/node"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
@@ -271,100 +269,21 @@ export class GameExportService {
       let resolvedProjectType: number
       let selectedPackages: string[]
       let publishedFiles: Array<{ path: string; size: number }>
-      let exportDocument: Document
-
-      if (this.backendRuntime) {
-        const materialized = await materializeSessionDocument(this.backendRuntime, {
-          sessionId: parsed.data.sessionId,
-          expectedRevision: parsed.data.expectedRevision,
-          allowDirty: false,
-        })
-        if (!materialized.ok) {
-          if (materialized.error.code === "session_not_found") {
-            return { ok: false, error: { code: "export_session_unavailable", message: "当前工程会话不可用，请重新打开工程。" } }
-          }
-          if (materialized.error.code === "stale_write") {
-            return { ok: false, error: { code: "export_revision_stale", message: "工程状态已更新，请刷新后重新导出。" } }
-          }
-          if (materialized.error.code === "session_dirty") {
-            return { ok: false, error: { code: "export_requires_saved_session", message: "导出前请先保存工程修改，确保导出的 .fui 与磁盘一致。" } }
-          }
-          return { ok: false, error: { code: "export_failed", message: materialized.error.message } }
-        }
-        const document = materialized.data.document
-        exportDocument = document
-        resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
-        const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
-        const allPackageNames = resolved.packages && resolved.packages.length > 0
-          ? resolved.packages
-          : document.getRoot().listPackages().map((pkg) => pkg.getName())
-        const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
-        selectedPackages = requestedNames
-          ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
-          : allPackageNames
-        if (selectedPackages.length === 0) {
-          return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
-        }
-        const published = await publishBackendSession(this.backendRuntime, {
-          sessionId: parsed.data.sessionId,
-          expectedRevision: parsed.data.expectedRevision,
-          allowDirty: false,
-          output: stagingOutput,
-          targetProjectType: resolvedProjectType,
-          compressed: resolved.compressed,
-          fileExtension: resolved.fileExtension,
-          packages: selectedPackages,
-          atlas: resolved.atlas,
-          plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
-          allowProjectPlugins: false,
-          codeGeneration: false,
-        })
-        if (!published.ok) {
-          return { ok: false, error: { code: "export_failed", message: published.error.message } }
-        }
-        publishedFiles = published.data.files
-      } else {
-        const fairyPath = await resolveFairyPath(projectRoot)
-        const document = await new NodeIO().readProject(fairyPath)
-        exportDocument = document
-        resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
-        document.getRoot().setProjectType(resolvedProjectType)
-        const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
-
-        const allPackageNames = resolved.packages && resolved.packages.length > 0
-          ? resolved.packages
-          : document.getRoot().listPackages().map((pkg) => pkg.getName())
-        const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
-        selectedPackages = requestedNames
-          ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
-          : allPackageNames
-        if (selectedPackages.length === 0) {
-          return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
-        }
-
-        const result = await publishNode({
-          document,
-          output: stagingOutput,
-          compressed: resolved.compressed,
-          fileExtension: resolved.fileExtension,
-          packages: selectedPackages,
-          assetsPath: path.join(path.dirname(fairyPath), "assets"),
-          atlas: resolved.atlas,
-          plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
-          codeGeneration: false,
-        })
-        publishedFiles = result.files
-      }
-
-      // Optional client binding code generation staged strictly inside stagingCodeOutput.
+      let publishedCodeFiles: Array<{ path: string; size: number }> = []
       let codeEmitterId: string | undefined
-      const stagedCodeFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
-      if (wantsCodegen && resolvedCodeOutputDir) {
-        const existingSettings = exportDocument.getRoot().getSettings()
-        const existingCodegen = existingSettings.publish?.codeGeneration
-        const existingCodeType = existingCodegen?.codeType?.trim() ?? ""
-        const matchedEmitter = resolveCodegenEmitter(resolvedProjectType, existingCodeType)
-          ?? resolveCodegenEmitter(resolvedProjectType, "")
+
+      const resolveCodegenConfig = (
+        projectTypeValue: number,
+        existingCodeTypeRaw: string | undefined,
+      ):
+        | { ok: true; overrides: PublishCodeGenerationOverrides | false; emitterId?: string }
+        | { ok: false; error: { code: string; message: string } } => {
+        if (!wantsCodegen || !resolvedCodeOutputDir) {
+          return { ok: true, overrides: false }
+        }
+        const existingCodeType = existingCodeTypeRaw?.trim() ?? ""
+        const matchedExisting = resolveCodegenEmitter(projectTypeValue, existingCodeType)
+        const matchedEmitter = matchedExisting ?? resolveCodegenEmitter(projectTypeValue, "")
         if (!matchedEmitter) {
           return {
             ok: false,
@@ -374,88 +293,142 @@ export class GameExportService {
             },
           }
         }
-        codeEmitterId = matchedEmitter.id
-        const effectiveCodeType = resolveCodegenEmitter(resolvedProjectType, existingCodeType) ? existingCodeType : ""
-        exportDocument.getRoot().setSettings({
-          ...existingSettings,
-          publish: {
-            ...(existingSettings.publish ?? {}),
-            codeGeneration: {
-              ...(existingCodegen ?? {}),
-              allowGenCode: true,
-              codePath: stagingCodeOutput,
-              codeType: effectiveCodeType,
-              ...(trimmedCodeNamespace ? { packageName: trimmedCodeNamespace } : {}),
-              ...(parsed.data.codeIgnoreNoname !== undefined ? { ignoreNoname: parsed.data.codeIgnoreNoname } : {}),
-              ...(parsed.data.codeGetMemberByName !== undefined ? { getMemberByName: parsed.data.codeGetMemberByName } : {}),
-            },
+        const effectiveCodeType = matchedExisting ? existingCodeType : ""
+        return {
+          ok: true,
+          emitterId: matchedEmitter.id,
+          overrides: {
+            allowGenCode: true,
+            codePath: stagingCodeOutput,
+            codeType: effectiveCodeType,
+            ...(trimmedCodeNamespace ? { packageName: trimmedCodeNamespace } : {}),
+            ...(parsed.data.codeIgnoreNoname !== undefined ? { ignoreNoname: parsed.data.codeIgnoreNoname } : {}),
+            ...(parsed.data.codeGetMemberByName !== undefined ? { getMemberByName: parsed.data.codeGetMemberByName } : {}),
+            forcePackageGenCode: true,
+            ignorePackageCodePath: true,
           },
-        })
-        const selectedPkgSet = new Set(selectedPackages)
-        const selectedPkgObjects = exportDocument.getRoot().listPackages().filter((pkg) => selectedPkgSet.has(pkg.getName()))
-        for (const pkg of selectedPkgObjects) {
-          pkg.setGenCode(true)
-          pkg.setCodePath("")
         }
-        await mkdir(stagingCodeOutput, { recursive: true })
-        const stagedCodeMap = new Map<string, number>()
-        const assertInStagingCode = (targetPath: string) => {
-          const abs = path.resolve(targetPath)
-          if (!isContained(stagingCodeOutput, abs)) {
-            throw new Error(`export_code_output_outside_staging:${abs}`)
+      }
+
+      if (this.backendRuntime) {
+        const state = this.backendRuntime.readSessionState({
+          sessionId: parsed.data.sessionId,
+          expectedRevision: parsed.data.expectedRevision,
+        })
+        if (!state.ok) {
+          if (state.error.code === "session_not_found") {
+            return { ok: false, error: { code: "export_session_unavailable", message: "当前工程会话不可用，请重新打开工程。" } }
           }
-          return abs
+          if (state.error.code === "stale_read") {
+            return { ok: false, error: { code: "export_revision_stale", message: "工程状态已更新，请刷新后重新导出。" } }
+          }
+          return { ok: false, error: { code: "export_failed", message: state.error.message } }
         }
-        const codeFs: PublishFileSystem = {
-          async readFileRaw(filePath) {
-            const abs = assertInStagingCode(filePath)
-            const data = await readFile(abs)
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-          },
-          async writeFileRaw(filePath, data) {
-            const abs = assertInStagingCode(filePath)
-            await mkdir(path.dirname(abs), { recursive: true })
-            await writeFile(abs, data)
-            stagedCodeMap.set(abs, data.byteLength)
-          },
-          async mkdir(dirPath) {
-            const abs = assertInStagingCode(dirPath)
-            await mkdir(abs, { recursive: true })
-          },
-          async readdir(dirPath) {
-            const abs = assertInStagingCode(dirPath)
-            return await readdir(abs)
-          },
-          async deleteFile(filePath) {
-            const abs = assertInStagingCode(filePath)
-            await rm(abs, { force: true })
-            stagedCodeMap.delete(abs)
-          },
-          join(...segments) {
-            return path.join(...segments)
-          },
+        resolvedProjectType = targetToProjectType(parsed.data.targetType, state.data.project.projectType)
+        const allPackageNames = state.data.project.packages.map((pkg) => pkg.name)
+        const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
+        selectedPackages = requestedNames
+          ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
+          : allPackageNames
+        if (selectedPackages.length === 0) {
+          return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
         }
-        await publishCodeGeneration(exportDocument, {
-          basePath: projectRoot,
-          fs: codeFs,
-          packages: selectedPkgObjects,
-          projectType: resolvedProjectType,
-          plugins: [],
+        const existingCodeType = (state.data.project.settings?.publish as { codeGeneration?: { codeType?: string } } | undefined)
+          ?.codeGeneration?.codeType
+        const codegen = resolveCodegenConfig(resolvedProjectType, existingCodeType)
+        if (!codegen.ok) return codegen
+        if (wantsCodegen && resolvedCodeOutputDir) {
+          await mkdir(stagingCodeOutput, { recursive: true })
+        }
+        const published = await publishBackendSession(this.backendRuntime, {
+          sessionId: parsed.data.sessionId,
+          expectedRevision: parsed.data.expectedRevision,
+          allowDirty: false,
+          output: stagingOutput,
+          targetProjectType: resolvedProjectType,
+          packages: selectedPackages,
+          plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
+          allowProjectPlugins: false,
+          codeGeneration: codegen.overrides,
         })
-        for (const [absolutePath, size] of stagedCodeMap.entries()) {
+        if (!published.ok) {
+          if (published.error.code === "session_not_found") {
+            return { ok: false, error: { code: "export_session_unavailable", message: "当前工程会话不可用，请重新打开工程。" } }
+          }
+          if (published.error.code === "stale_write") {
+            return { ok: false, error: { code: "export_revision_stale", message: "工程状态已更新，请刷新后重新导出。" } }
+          }
+          if (published.error.code === "session_dirty") {
+            return { ok: false, error: { code: "export_requires_saved_session", message: "导出前请先保存工程修改，确保导出的 .fui 与磁盘一致。" } }
+          }
+          return { ok: false, error: { code: "export_failed", message: published.error.message } }
+        }
+        publishedFiles = published.data.files
+        publishedCodeFiles = published.data.codeFiles ?? []
+        codeEmitterId = published.data.codeEmitterId ?? codegen.emitterId
+      } else {
+        const fairyPath = await resolveFairyPath(projectRoot)
+        const document = await new NodeIO().readProject(fairyPath)
+        resolvedProjectType = targetToProjectType(parsed.data.targetType, document.getRoot().getProjectType())
+        const resolved = resolvePublishOptions(document, { targetProjectType: resolvedProjectType })
+
+        const allPackageNames = resolved.packages && resolved.packages.length > 0
+          ? resolved.packages
+          : document.getRoot().listPackages().map((pkg) => pkg.getName())
+        const requestedNames = parsed.data.packageNames?.length ? new Set(parsed.data.packageNames) : null
+        selectedPackages = requestedNames
+          ? allPackageNames.filter((pkgName) => requestedNames.has(pkgName))
+          : allPackageNames
+        if (selectedPackages.length === 0) {
+          return { ok: false, error: { code: "export_no_matching_packages", message: "未匹配到可导出的 FairyGUI 包。" } }
+        }
+        const existingCodeType = document.getRoot().getSettings().publish?.codeGeneration?.codeType
+        const codegen = resolveCodegenConfig(resolvedProjectType, existingCodeType)
+        if (!codegen.ok) return codegen
+        if (wantsCodegen && resolvedCodeOutputDir) {
+          await mkdir(stagingCodeOutput, { recursive: true })
+        }
+
+        const result = await publishNode({
+          document,
+          output: stagingOutput,
+          targetProjectType: resolvedProjectType,
+          compressed: resolved.compressed,
+          fileExtension: resolved.fileExtension,
+          packages: selectedPackages,
+          assetsPath: path.join(path.dirname(fairyPath), "assets"),
+          atlas: resolved.atlas,
+          plugins: [BINARY_INTEGER_SANITIZE_PLUGIN],
+          allowProjectPlugins: false,
+          codeGeneration: codegen.overrides,
+        })
+        publishedFiles = result.files
+        publishedCodeFiles = result.codeFiles ?? []
+        codeEmitterId = result.codeEmitterId ?? codegen.emitterId
+      }
+
+      // Optional client binding code generation files are emitted into stagingCodeOutput via contained codeGenerationFs.
+      const stagedCodeFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
+      const codeFileKeySet = new Set<string>()
+      if (wantsCodegen && resolvedCodeOutputDir) {
+        for (const file of publishedCodeFiles) {
+          const absolutePath = path.resolve(file.path)
           const relativePath = path.relative(stagingCodeOutput, absolutePath)
           if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
             return { ok: false, error: { code: "export_code_output_outside_staging", message: "绑定代码输出越出暂存目录，已中止导出。" } }
           }
-          stagedCodeFiles.push({ absolutePath, relativePath, size })
+          codeFileKeySet.add(normalizeKey(absolutePath))
+          stagedCodeFiles.push({ absolutePath, relativePath, size: file.size })
         }
         stagedCodeFiles.sort((left, right) => left.relativePath.localeCompare(right.relativePath))
       }
 
-      // Ensure every emitted file lies strictly inside stagingOutput before touching outputDir.
+      // Ensure every emitted runtime file lies strictly inside stagingOutput before touching outputDir.
+      // publishNode shares its write tracker with codeGenerationFs, so exclude verified staged codegen files.
       const stagedFiles: Array<{ absolutePath: string; relativePath: string; size: number }> = []
       for (const file of publishedFiles) {
         const absolutePath = path.resolve(file.path)
+        if (codeFileKeySet.has(normalizeKey(absolutePath))) continue
         const relativePath = path.relative(stagingOutput, absolutePath)
         if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
           return { ok: false, error: { code: "export_output_outside_staging", message: "发布输出越出暂存目录，已中止导出。" } }

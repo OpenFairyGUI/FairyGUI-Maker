@@ -24,6 +24,7 @@ import { registerImportDraftApi } from "./import-drafts"
 import type { HostProjectSnapshot } from "./project-snapshot"
 import type { HostSaveGrants } from "./save-grants"
 import { sessionPreviewInput, sessionPreviewResult } from "./session-preview"
+import type { SessionCompiledPreviewService } from "./compiled-preview"
 import {
   type ViewerRenderBroker,
   rendererInteractionSchema,
@@ -138,6 +139,7 @@ export function registerApi(
     ownerSessions: Set<string>
     saveApprovalsEnabled: boolean
     runtime: OpenFairyGuiBackendRuntime
+    compiledPreview?: SessionCompiledPreviewService
     ensureSessionPreview(sessionId: string, expectedRevision: number): { ok: true; project: RegisteredProject } | Extract<ReturnType<typeof sessionPreviewResult>, { ok: false }>
     ensureDraftPreview(draftId: string): Promise<RegisteredProject>
     removeDraftPreview(draftId: string): void
@@ -279,6 +281,41 @@ export function registerApi(
       c.header("Content-Security-Policy", "default-src 'none'; sandbox")
       c.header("Content-Length", String(result.data.sourceBytes.byteLength))
       return c.body(Uint8Array.from(result.data.sourceBytes).buffer)
+    })
+    .get("/api/projects/:projectId/compiled-preview", zValidator("query", z.object({
+      sourceRevision: z.string().regex(/^[a-f0-9]{64}$/),
+      packageId: z.string().min(1).max(256),
+      componentId: z.string().min(1).max(256),
+    }).strict()), async (c) => {
+      const { projects, compiledPreview } = readState()
+      const project = projects.get(c.req.param("projectId"))
+      if (!project?.backendSession) return c.json({ error: "Session preview not found" }, 404)
+      const { sourceRevision, packageId, componentId } = c.req.valid("query")
+      if (project.sourceRevision !== sourceRevision) return c.json({ error: "session_preview_stale: refresh the preview" }, 409)
+      if (!compiledPreview?.available) {
+        return c.json({ error: "Compiled preview is unavailable for this runtime", code: "compiled_preview_unavailable" }, 501)
+      }
+      const result = await compiledPreview.compileSessionComponent({
+        sessionId: project.backendSession.sessionId,
+        expectedRevision: project.backendSession.revision,
+        sourceRevision,
+        projectId: project.fairyguiProjectId,
+        packageId,
+        componentId,
+      })
+      if (!result.ok) {
+        if (result.stale) {
+          return c.json({ error: result.message, backendError: { code: result.code } }, 409)
+        }
+        return c.json({ error: result.message, code: result.code }, result.fallback ? 422 : 500)
+      }
+      c.header("Content-Type", "application/octet-stream")
+      c.header("Content-Disposition", "attachment")
+      c.header("Content-Security-Policy", "default-src 'none'; sandbox")
+      c.header("X-Maker-Preview-Mode", "compiled-fui")
+      c.header("X-Maker-Preview-Cache", result.cacheHit ? "hit" : "miss")
+      c.header("Content-Length", String(result.payload.byteLength))
+      return c.body(Uint8Array.from(result.payload).buffer)
     })
     .post("/api/projects/:projectId/refresh", zValidator("json", z.object({
       bindingId: z.uuid(), fairyguiProjectId: z.string().min(1).max(128),

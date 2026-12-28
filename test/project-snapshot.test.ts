@@ -124,6 +124,37 @@ test("snapshot enforces text and aggregate byte budgets even when Core catches r
   } }), /byte_budget/)
 })
 
+test("snapshot passes signal and shouldAbortOnError to ProjectReader for fail-fast abort during hydration", async () => {
+  const count = 20
+  const files = fixture(Array.from({ length: count }, (_, i) => `<misc id="MISC${String(i).padStart(4, "0")}" name="blob_${i}.bin" path="/" />`).join(""))
+  for (let i = 0; i < count; i++) files.set(`assets/Demo/blob_${i}.bin`, new Uint8Array([i + 1]))
+
+  // 1. Fatal budget error aborts ProjectReader immediately instead of reading remaining resources.
+  const budgetReads: string[] = []
+  const memory1 = memorySource(files)
+  await assert.rejects(captureProjectSnapshot({ ...memory1.source, async readFile(file, maxBytes, signal) {
+    if (file.endsWith(".bin")) {
+      budgetReads.push(file)
+      if (budgetReads.length === 2) throw new Error("project_snapshot_byte_budget_exceeded")
+    }
+    return memory1.source.readFile(file, maxBytes, signal)
+  } }), /byte_budget/)
+  assert.equal(budgetReads.length, 2, `Expected ProjectReader to abort on 2nd blob, read ${budgetReads.length}`)
+
+  // 2. Mid-hydration AbortSignal stops ProjectReader immediately.
+  const abort = new AbortController()
+  const abortReads: string[] = []
+  const memory2 = memorySource(files)
+  await assert.rejects(captureProjectSnapshot({ ...memory2.source, async readFile(file, maxBytes, signal) {
+    if (file.endsWith(".bin")) {
+      abortReads.push(file)
+      if (abortReads.length === 2) abort.abort()
+    }
+    return memory2.source.readFile(file, maxBytes, signal)
+  } }, { signal: abort.signal }), { name: "AbortError" })
+  assert.ok(abortReads.length <= 3, `Expected ProjectReader to abort promptly on signal, read ${abortReads.length}`)
+})
+
 test("browser adapter prechecks file size before arrayBuffer and matches the Host/shared digest", async () => {
   const files = fixture(), memory = memorySource(files)
   let oversized = false, buffers = 0

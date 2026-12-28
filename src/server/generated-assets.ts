@@ -2,7 +2,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
+import type { BackendRuntime } from "@openfairygui/backend/node"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { validateSafeSvgSource } from "@openfairygui/core"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { Resvg, type ResvgRenderOptions } from "@resvg/resvg-js"
 import sharp from "sharp"
@@ -360,6 +362,32 @@ function isValidScale9ForDimensions(grid: Scale9Rect, width: number, height: num
   )
 }
 
+function classifyCoreSvgValidationError(error: unknown, source: string): { code: string; message: string } {
+  const detail = error instanceof Error ? error.message : String(error)
+  if (/DTD, entities, and stylesheets|entity reference|character reference/i.test(detail)) {
+    return { code: "svg_unsafe_dtd", message: `SVG 包含不允许的 DTD、实体或样式表声明：${detail}` }
+  }
+  if (/event attribute/i.test(detail)) {
+    return { code: "svg_unsafe_event", message: `SVG 禁止包含内联事件处理器属性（on*）：${detail}` }
+  }
+  if (/style property|style value|unsafe syntax in "style"|malformed declaration in "style"/i.test(detail)) {
+    return { code: "svg_unsafe_style", message: `SVG 内联 style 包含不安全的属性或语法：${detail}` }
+  }
+  if (/external (?:reference|URL|url\(\))/i.test(detail)) {
+    if (/(?:javascript|vbscript)\s*:/i.test(source)) {
+      return { code: "svg_unsafe_protocol", message: `SVG 禁止包含脚本协议：${detail}` }
+    }
+    return { code: "svg_unsafe_external_ref", message: `SVG 仅允许指向内部 #id 引用，禁止外链或本地路径：${detail}` }
+  }
+  if (/element <[^>]+> is not allowed/i.test(detail)) {
+    return { code: "svg_unsafe_element", message: `SVG 包含不允许的嵌入式或脚本标签：${detail}` }
+  }
+  if (/not well-formed XML|single unqualified <svg> root|SVG namespace|default namespace must be SVG|xlink namespace/i.test(detail)) {
+    return { code: "svg_invalid_root", message: `SVG 源码必须是良构且包含单个 <svg> 根节点的文档：${detail}` }
+  }
+  return { code: "svg_unsafe_content", message: `SVG 未通过安全校验：${detail}` }
+}
+
 export function validateAndNormalizeSvg(
   rawSvg: string,
   targetWidth: number,
@@ -379,79 +407,39 @@ export function validateAndNormalizeSvg(
       },
     }
   }
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_dtd", message: "SVG 禁止包含 DOCTYPE 或 ENTITY 声明。" },
+
+  // Normalize missing xmlns/width/height/viewBox on the root <svg> tag before running
+  // @openfairygui/core's authoritative XML/entity/CSS-escape/style-allowlist sanitizer.
+  let candidate = trimmed
+  const openTagMatch = /<svg\b([^>]*?)(\/?)>/i.exec(trimmed)
+  if (openTagMatch) {
+    let attrs = openTagMatch[1] ?? ""
+    const selfClosing = openTagMatch[2] ?? ""
+    const additions: string[] = []
+    if (!/\bxmlns\s*=/i.test(attrs)) {
+      additions.push('xmlns="http://www.w3.org/2000/svg"')
     }
-  }
-  if (/<\s*(script|foreignObject|iframe|object|embed)\b/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_element", message: "SVG 禁止包含 script、foreignObject 或嵌入式外部对象标签。" },
+    const hasWidth = /\bwidth\s*=/i.test(attrs)
+    const hasHeight = /\bheight\s*=/i.test(attrs)
+    const hasViewBox = /\bviewBox\s*=/i.test(attrs)
+    if (!hasWidth && !hasHeight && !hasViewBox) {
+      additions.push(`width="${targetWidth}"`, `height="${targetHeight}"`, `viewBox="0 0 ${targetWidth} ${targetHeight}"`)
+    } else {
+      if (!hasWidth) additions.push(`width="${targetWidth}"`)
+      if (!hasHeight) additions.push(`height="${targetHeight}"`)
     }
-  }
-  if (/\bon[a-z]+\s*=/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_event", message: "SVG 禁止包含内联事件处理器属性（on*）。" },
-    }
-  }
-  if (/\b(?:javascript|vbscript)\s*:/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_protocol", message: "SVG 禁止包含脚本协议。" },
-    }
-  }
-  if (/@import\b/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_external_ref", message: "SVG 样式中禁止使用外部 @import。" },
-    }
-  }
-  // Allow only internal fragment references (#id) for href / xlink:href / url(...).
-  if (/\b(?:xlink:)?href\s*=\s*(?:"\s*(?!#)|'\s*(?!#))/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_external_ref", message: "SVG 中的 href / xlink:href 仅允许指向内部 #id 引用，禁止外链或本地路径。" },
-    }
-  }
-  if (/\burl\s*\(\s*(?:"\s*(?!#)|'\s*(?!#)|(?![#"'\s]))/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_unsafe_external_ref", message: "SVG 中的 url(...) 仅允许指向内部 #id 渐变/滤镜引用，禁止外部资源。" },
+    if (additions.length > 0) {
+      attrs = `${attrs} ${additions.join(" ")}`
+      candidate = `${trimmed.slice(0, openTagMatch.index)}<svg${attrs}${selfClosing}>${trimmed.slice(openTagMatch.index + openTagMatch[0].length)}`
     }
   }
 
-  const openTagMatch = /<svg\b([^>]*)>/i.exec(trimmed)
-  if (!openTagMatch || !/<\/\s*svg\s*>/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: { code: "svg_invalid_root", message: "SVG 源码必须包含完整的 <svg>...</svg> 根节点。" },
-    }
+  try {
+    const sanitized = validateSafeSvgSource(new TextEncoder().encode(candidate))
+    return { ok: true, svg: sanitized }
+  } catch (error) {
+    return { ok: false, error: classifyCoreSvgValidationError(error, candidate) }
   }
-
-  let attrs = openTagMatch[1] ?? ""
-  const additions: string[] = []
-  if (!/\bxmlns\s*=/i.test(attrs)) {
-    additions.push('xmlns="http://www.w3.org/2000/svg"')
-  }
-  const hasWidth = /\bwidth\s*=/i.test(attrs)
-  const hasHeight = /\bheight\s*=/i.test(attrs)
-  const hasViewBox = /\bviewBox\s*=/i.test(attrs)
-  if (!hasWidth && !hasHeight && !hasViewBox) {
-    additions.push(`width="${targetWidth}"`, `height="${targetHeight}"`, `viewBox="0 0 ${targetWidth} ${targetHeight}"`)
-  } else {
-    if (!hasWidth) additions.push(`width="${targetWidth}"`)
-    if (!hasHeight) additions.push(`height="${targetHeight}"`)
-  }
-
-  let normalized = trimmed
-  if (additions.length > 0) {
-    attrs = `${attrs} ${additions.join(" ")}`
-    normalized = `${trimmed.slice(0, openTagMatch.index)}<svg${attrs}>${trimmed.slice(openTagMatch.index + openTagMatch[0].length)}`
-  }
-  return { ok: true, svg: normalized }
 }
 
 const LINUX_FALLBACK_SANS_FAMILIES: ReadonlyArray<{ family: string; files: readonly string[] }> = [
@@ -701,7 +689,7 @@ export class GeneratedAssetStore {
   private readonly rootDir: string
   private readonly records = new Map<string, GeneratedAssetMeta>()
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, private readonly backendRuntime?: BackendRuntime) {
     this.dataDir = path.resolve(dataDir)
     this.rootDir = path.join(this.dataDir, "generated-assets")
   }
@@ -1055,8 +1043,9 @@ export class GeneratedAssetStore {
 
       const policy: GeneratedAssetConflictPolicy = item.conflictPolicy ?? "replace"
       if (policy === "reuse-exact") {
-        const preview = previewSliceImport({
+        const preview = await previewSliceImport({
           runtime,
+          backendRuntime: this.backendRuntime,
           sessionId: input.sessionId,
           expectedRevision: stateResult.data.revision,
           packageId: input.packageId,
@@ -1111,6 +1100,7 @@ export class GeneratedAssetStore {
       const replaceExisting = entries[0]!.replaceExisting
       const applied = await applySliceImport({
         runtime,
+        backendRuntime: this.backendRuntime,
         sessionId: input.sessionId,
         expectedRevision: currentRevision,
         packageId: input.packageId,
@@ -1468,17 +1458,23 @@ export class GeneratedAssetStore {
     if (!batch.ok) return batch
 
     const generated = batch.items[0]!
+    const existingFileName = imageResource.fileName || imageResource.name
+    const targetFileName = /\.(?:jpe?g)$/i.test(existingFileName)
+      ? existingFileName.replace(/\.(?:jpe?g)$/i, ".png")
+      : imageResource.name
     const applied = await applySliceImport({
       runtime,
+      backendRuntime: this.backendRuntime,
       sessionId: input.sessionId,
       expectedRevision: stateResult.data.revision,
       packageId: input.packageId,
       folderPath,
       files: [
         {
-          name: imageResource.name,
+          name: targetFileName,
           bytes: generated.pngBytes,
           scale9Grid: generated.asset.appliedScale9Grid,
+          targetResourceId: input.resourceId,
         },
       ],
       replaceExisting: true,
@@ -1488,10 +1484,11 @@ export class GeneratedAssetStore {
 
     const targetRecord = applied.replaced[0] ?? applied.added[0]
     const finalResourceId = targetRecord?.resourceId ?? input.resourceId
+    const finalName = targetRecord?.name ?? targetFileName
     await this.updateImportedMeta(generated.asset, {
       packageId: input.packageId,
       resourceId: finalResourceId,
-      name: imageResource.name,
+      name: finalName,
       path: folderPath,
       action: applied.replaced.length > 0 ? "replaced" : "added",
       appliedScale9Grid: generated.asset.appliedScale9Grid,

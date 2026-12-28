@@ -222,6 +222,14 @@ test("real Host MCP saves require independent owner approval and preserve backen
     assert.match(client.getInstructions()!, /one-time Host Save Grant/)
     const tools = await client.listTools()
     assert.ok(!tools.tools.some(({ name }) => /approve|restore/.test(name)))
+    for (const toolName of ["openfairygui_backend_save_session", "openfairygui_backend_materialize_session"]) {
+      const tool = tools.tools.find(({ name }) => name === toolName)
+      assert.ok(tool, `Expected ${toolName} in tools/list`)
+      const required = Array.isArray((tool.inputSchema as { required?: unknown }).required)
+        ? (tool.inputSchema as { required: string[] }).required
+        : []
+      assert.ok(required.includes("expectedRevision"), `${toolName} must advertise expectedRevision as required in tools/list`)
+    }
     const opened = await call("open_session", { projectPath: fairyPath })
     assert.ok(opened.ok, JSON.stringify(opened))
     sessionId = opened.data.sessionId
@@ -255,8 +263,16 @@ test("real Host MCP saves require independent owner approval and preserve backen
     await decision(materialized.approvalRequestId, host.approvalToken)
     assert.ok((await call("materialize_session", materializedInput)).ok)
 
-    // Omitted revisions and a changed destination do not borrow an existing grant.
-    assert.equal(errorCode(await call("save_session", { sessionId })), "save_input_invalid")
+    // Omitted revisions are rejected upfront by MCP schema validation (requiredFields), and bounded Host options are still enforced in beforeCall.
+    for (const toolName of ["openfairygui_backend_save_session", "openfairygui_backend_materialize_session"]) {
+      const missingRev = await client.callTool({ name: toolName, arguments: { sessionId } })
+      assert.equal(missingRev.isError, true, `${toolName} without expectedRevision must fail validation`)
+      const text = ((missingRev.content as Array<{ type: string; text?: string }>) ?? [])
+        .map((block) => block.text ?? "")
+        .join("\n")
+      assert.match(text, /expectedRevision/, `${toolName} validation error must mention expectedRevision`)
+    }
+    assert.equal(errorCode(await call("materialize_session", { ...input, reason: "x".repeat(1_001) })), "save_input_invalid")
     const wrongTarget = { ...input, targetPath: path.join(root, "elsewhere.fairy") }
     const target = approval(await call("save_session", wrongTarget))
     await decision(target.approvalRequestId, host.approvalToken)

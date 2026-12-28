@@ -71,23 +71,31 @@ async function connectMcp(origin: string, token: string) {
   }
 }
 
-test("validateAndNormalizeSvg rejects unsafe elements, protocols, and external references while allowing internal #id refs", () => {
+test("validateAndNormalizeSvg delegates to @openfairygui/core validateSafeSvgSource while allowing safe inline styles and internal #id refs", () => {
   const badCases: Array<[string, string]> = [
     ["<svg><script>alert(1)</script></svg>", "svg_unsafe_element"],
     ["<svg><foreignObject><div>x</div></foreignObject></svg>", "svg_unsafe_element"],
+    ['<svg><a href="javascript:alert(1)"><rect width="10" height="10"/></a></svg>', "svg_unsafe_element"],
+    ['<svg><image href="https://evil.example/a.png" width="10" height="10"/></svg>', "svg_unsafe_element"],
+    ['<svg><image xlink:href="file:///etc/passwd" width="10" height="10"/></svg>', "svg_unsafe_element"],
     ['<svg onload="alert(1)"><rect width="10" height="10"/></svg>', "svg_unsafe_event"],
-    ['<svg><a href="javascript:alert(1)"><rect width="10" height="10"/></a></svg>', "svg_unsafe_protocol"],
-    ['<svg><image href="https://evil.example/a.png" width="10" height="10"/></svg>', "svg_unsafe_external_ref"],
-    ['<svg><image xlink:href="file:///etc/passwd" width="10" height="10"/></svg>', "svg_unsafe_external_ref"],
+    ['<svg><use href="javascript:alert(1)"/></svg>', "svg_unsafe_protocol"],
+    ['<svg><use href="&#106;avascript:alert(1)"/></svg>', "svg_unsafe_external_ref"],
+    ['<svg><use href="https://evil.example/a.svg#dot"/></svg>', "svg_unsafe_external_ref"],
+    ['<svg xmlns:xlink="http://www.w3.org/1999/xlink"><use xlink:href="file:///etc/passwd"/></svg>', "svg_unsafe_external_ref"],
     ['<svg><rect fill="url(https://evil.example/g.svg#a)" width="10" height="10"/></svg>', "svg_unsafe_external_ref"],
+    ['<svg><rect fill="\\75rl(https://evil.example/g.svg#a)" width="10" height="10"/></svg>', "svg_unsafe_external_ref"],
+    ['<svg><rect style="background-image:url(https://evil.example/a.png)" width="10" height="10"/></svg>', "svg_unsafe_style"],
+    ['<svg><rect style="fill:red !important" width="10" height="10"/></svg>', "svg_unsafe_style"],
     ['<!DOCTYPE svg [<!ENTITY x "1">]><svg><rect width="10" height="10"/></svg>', "svg_unsafe_dtd"],
+    ['<svg><rect width="10" height="10"/>', "svg_invalid_root"],
     [`<svg>${"a".repeat(130 * 1024)}</svg>`, "svg_too_large"],
   ]
   for (const [svg, expectedCode] of badCases) {
     const result = validateAndNormalizeSvg(svg, 64, 64)
-    assert.equal(result.ok, false, `Expected failure for ${expectedCode}`)
+    assert.equal(result.ok, false, `Expected failure for ${expectedCode} on ${svg.slice(0, 80)}`)
     if (!result.ok) {
-      assert.equal(result.error.code, expectedCode)
+      assert.equal(result.error.code, expectedCode, `Unexpected code for ${svg.slice(0, 80)}: ${result.error.message}`)
     }
   }
 
@@ -103,6 +111,17 @@ test("validateAndNormalizeSvg rejects unsafe elements, protocols, and external r
     64,
   )
   assert.equal(okUse.ok, true)
+  // Benign W3C SVG 1.1 public DOCTYPE, empty <style>, and safe static inline style properties should pass & sanitize cleanly.
+  const okW3cAndStyle = validateAndNormalizeSvg(
+    '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg viewBox="0 0 32 32"><style type="text/css"></style><rect width="32" height="32" style="fill:#38bdf8;opacity:0.9"/></svg>',
+    32,
+    32,
+  )
+  assert.equal(okW3cAndStyle.ok, true, okW3cAndStyle.ok ? "" : okW3cAndStyle.error.message)
+  if (okW3cAndStyle.ok) {
+    assert.doesNotMatch(okW3cAndStyle.svg, /<!DOCTYPE/i)
+    assert.doesNotMatch(okW3cAndStyle.svg, /<style/i)
+  }
 })
 
 test("rasterizeSvgAsset produces exact PNG dimensions, auto-detects 9-slice for panels, trims icons, and rejects empty renders", async () => {

@@ -2,11 +2,13 @@ import type { Document, UamAssetResource, UamComponentResource, UamProject, UamR
 import type { FileSystem } from "@openfairygui/core/project-io"
 import type { BackendSessionStateSnapshot } from "@openfairygui/backend"
 import { collectUamResourceReferences } from "../../asset-analysis"
+import { decodeCompiledPreviewEnvelope } from "../../compiled-preview-wire"
 import { readBoundedResponse, RUNTIME_LIMITS } from "../../runtime/resource-budget"
 import { snapshotFileSystem, type ProjectScanOptions } from "../../project-snapshot"
 import {
   MAKER_SESSION_READ_LIMITS,
   VIEWER_PROTOCOL_VERSION,
+  type ViewerCompiledPreviewSource,
   type ViewerDiagnostic,
   type ViewerProjectCatalog,
   type ViewerRendered,
@@ -15,6 +17,7 @@ import {
 } from "../../viewer-protocol"
 
 const SESSION_STATE_ENVELOPE_HEADROOM_BYTES = 64 * 1024
+const MAX_COMPILED_PREVIEW_RESPONSE_BYTES = 64 * 1024 * 1024
 import { getProject, refreshProject, registerViewerRenderer, RendererRequestError } from "./api"
 import { startRendererDelivery } from "./renderer-delivery"
 import { connectRendererChannel, executeRendererCommand, type RendererFrameSession } from "./renderer-frame"
@@ -42,6 +45,7 @@ export type ViewerProjectBundle = {
   diagnostics: ViewerDiagnostic[]
   backendSession?: Pick<BackendSessionStateSnapshot, "sessionId" | "revision" | "dirty" | "lastSavedRevision">
   readAssetBytes?: (packageId: string, resourceId: string, signal: AbortSignal) => Promise<Uint8Array>
+  readCompiledPreview?: (packageId: string, componentId: string, signal: AbortSignal) => Promise<ViewerCompiledPreviewSource | null>
 }
 
 export type ViewerDeliveryErrorKind =
@@ -124,6 +128,23 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
         if (!bytes.ok) await sessionPreviewJson(bytes, readSignal)
         return readBoundedResponse(bytes, MAKER_SESSION_READ_LIMITS.resourceMaxBytes, readSignal)
       }
+      bundle.readCompiledPreview = async (packageId, componentId, lifetime) => {
+        const readSignal = AbortSignal.any([lifetime, AbortSignal.timeout(RUNTIME_LIMITS.loadMs)])
+        const previewQuery = new URLSearchParams({ sourceRevision: current.sourceRevision, packageId, componentId })
+        const response = await fetch(`${base}/compiled-preview?${previewQuery}`, { signal: readSignal })
+        if (response.status === 409) {
+          await sessionPreviewJson(response, readSignal)
+        }
+        if (response.status === 501 || response.status === 422 || response.status === 404) {
+          return null
+        }
+        if (!response.ok) {
+          await sessionPreviewJson(response, readSignal)
+        }
+        const bytes = await readBoundedResponse(response, MAX_COMPILED_PREVIEW_RESPONSE_BYTES, readSignal)
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+        return decodeCompiledPreviewEnvelope(buffer)
+      }
       return bundle
     }
   }
@@ -134,7 +155,10 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
   let sourceRevision = current.sourceRevision
   let document: Document
   if (project.sourceOwner === "host") {
-    document = await new ProjectReader(await createHostProjectFileSystem(project.projectId, sourceRevision, options.signal)).read(project.fairyPath, { hydrateResourceBytes: true })
+    document = await new ProjectReader(await createHostProjectFileSystem(project.projectId, sourceRevision, options.signal)).read(project.fairyPath, {
+      hydrateResourceBytes: true,
+      ...(options.signal ? { signal: options.signal } : {}),
+    })
   } else {
     const browserSource = await getProjectBinding(project.bindingId)
     if (!browserSource) throw new Error("当前浏览器中找不到该工程的文件夹授权，请从 Dashboard 重新创建绑定。")
@@ -320,6 +344,28 @@ async function connectViewerFrame(frame: HTMLIFrameElement, initialBundle: Viewe
     async render(packageId, componentId, expectedRuntimeEventSeq) {
       const component = activeBundle.catalog.packages.find((pkg) => pkg.packageId === packageId)?.components.find((item) => item.id === componentId)
       if (!component) throw new Error(`Viewer resource not found: ${packageId}/${componentId}`)
+      const compiledDisabled = (globalThis as { __FAIRYGUI_DISABLE_COMPILED_PREVIEW__?: boolean }).__FAIRYGUI_DISABLE_COMPILED_PREVIEW__ === true
+      if (!compiledDisabled && activeBundle.readCompiledPreview) {
+        try {
+          const compiled = await activeBundle.readCompiledPreview(packageId, componentId, signal)
+          if (compiled) {
+            const transfer: Transferable[] = [
+              ...compiled.packages.map((pkg) => pkg.fuiData),
+              ...compiled.files.map((file) => file.data),
+            ]
+            return await runtime.send<ViewerRendered & { runtimeEventSeq: number }>(
+              { kind: "render-compiled-preview", source: compiled, expectedRuntimeEventSeq },
+              transfer,
+            )
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (signal.aborted || /session_preview_stale|state_version_conflict/i.test(message)) {
+            throw error
+          }
+          console.warn("[FairyGUI Viewer] Compiled preview fell back to UAM ViewerScene:", error)
+        }
+      }
       const scene = await compileViewerScene(activeBundle, packageId, componentId, signal)
       return runtime.send<ViewerRendered & { runtimeEventSeq: number }>({ kind: "render", scene, expectedRuntimeEventSeq }, scene.assets.map(({ data }) => data))
     },

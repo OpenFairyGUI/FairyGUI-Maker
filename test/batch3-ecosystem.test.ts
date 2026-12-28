@@ -180,6 +180,8 @@ test("GameExportService generates LayaBox TypeScript and Unity C# binding code w
     const runtime = createNodeBackendRuntime({ allowedProjectRoots: [root] })
     const opened = await runtime.openSession({ projectPath: projectDir })
     if (!opened.ok) assert.fail(opened.error.message)
+    const stateBeforeExport = runtime.readSessionState({ sessionId: opened.data.sessionId })
+    if (!stateBeforeExport.ok) assert.fail(stateBeforeExport.error.message)
 
     const exporter = new GameExportService(runtime, dataDir, runtime)
     await exporter.init()
@@ -233,6 +235,37 @@ test("GameExportService generates LayaBox TypeScript and Unity C# binding code w
     const csPanelCode = await readFile(path.join(outCodeCs, "Main", "UI_MainPanel.cs"), "utf8")
     assert.match(csPanelCode, /namespace MyGame\.UI\.Main/, "Unity C# namespace must apply")
     assert.match(csPanelCode, /public partial class UI_MainPanel/, "Unity C# partial class must be generated")
+
+    // Verify non-destructive PublishCodeGenerationOverrides left session settings & dirty flag completely untouched
+    const sessionAfterExport = runtime.getSession({ sessionId: opened.data.sessionId })
+    assert.equal(sessionAfterExport.ok, true)
+    if (sessionAfterExport.ok) {
+      assert.equal(sessionAfterExport.data.dirty, false)
+      assert.equal(sessionAfterExport.data.revision, opened.data.revision)
+    }
+    const stateAfterExport = runtime.readSessionState({ sessionId: opened.data.sessionId })
+    assert.equal(stateAfterExport.ok, true)
+    if (stateAfterExport.ok) {
+      assert.deepEqual(stateAfterExport.data.project.settings, stateBeforeExport.data.project.settings)
+      assert.deepEqual(stateAfterExport.data.project.packages[0]?.publish, stateBeforeExport.data.project.packages[0]?.publish)
+    }
+
+    // Verify fallback publishNode path (without backendRuntime) also emits code via non-destructive overrides
+    const outCodeFallback = path.join(root, "game-code-fallback")
+    const fallbackExporter = new GameExportService(runtime, dataDir)
+    await fallbackExporter.init()
+    const fallbackResult = await fallbackExporter.exportSession({
+      sessionId: opened.data.sessionId,
+      expectedRevision: opened.data.revision,
+      outputDir: path.join(root, "game-fui-fallback"),
+      targetType: "layabox",
+      generateCode: true,
+      codeOutputDir: outCodeFallback,
+      codeNamespace: "Fallback.UI",
+    })
+    if (!fallbackResult.ok) assert.fail(fallbackResult.error.message)
+    assert.equal(fallbackResult.codeEmitterId, "layabox-typescript")
+    assert.match(await readFile(path.join(outCodeFallback, "Main", "UI_MainPanel.ts"), "utf8"), /class UI_MainPanel/)
 
     // Export profile round-trip persists codegen fields
     const savedProfile = await exporter.saveProfile({

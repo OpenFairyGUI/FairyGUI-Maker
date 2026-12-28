@@ -68,10 +68,17 @@ export function collectUamResourceReferences(
   return references
 }
 
+export type PrecomputedAssetDigest = {
+  byteLength: number | null
+  sha256?: string | null
+}
+
 export async function analyzeProjectAssets(
   project: UamProject,
   source: { projectId: string; sourceRevision: string },
+  options?: { precomputedDigests?: ReadonlyMap<string, PrecomputedAssetDigest> },
 ): Promise<ProjectAssetAnalysis> {
+  const precomputedDigests = options?.precomputedDigests
   const resources: AssetResource[] = []
   const resourceByKey = new Map<string, AssetResource>()
   for (const pkg of project.packages) {
@@ -82,6 +89,7 @@ export async function analyzeProjectAssets(
       const key = assetResourceKey(pkg.id, resource.id)
       if (resourceByKey.has(key)) throw new Error(`Asset Manager 资源 ID 重复：${key}`)
       const bytes = resource.kind === "component" ? null : resource.sourceBytes ?? null
+      const precomputed = resource.kind === "component" ? undefined : precomputedDigests?.get(key)
       const entry: AssetResource = {
         key,
         packageId: pkg.id,
@@ -92,8 +100,8 @@ export async function analyzeProjectAssets(
         path: resource.path,
         branch: resource.branch,
         exported: resource.exported,
-        byteLength: bytes?.byteLength ?? null,
-        sha256: null,
+        byteLength: bytes?.byteLength ?? precomputed?.byteLength ?? null,
+        sha256: precomputed?.sha256 ?? null,
         incomingReferences: 0,
         outgoingReferences: 0,
       }
@@ -146,8 +154,10 @@ export async function analyzeProjectAssets(
   // Web Crypto snapshots its input. Keep only one native hash allocation in flight.
   for (const pkg of project.packages) {
     for (const resource of pkg.resources) {
-      if (resource.kind === "component" || !resource.sourceBytes?.byteLength) continue
-      resourceByKey.get(assetResourceKey(pkg.id, resource.id))!.sha256 = await sha256(resource.sourceBytes)
+      if (resource.kind === "component") continue
+      const entry = resourceByKey.get(assetResourceKey(pkg.id, resource.id))!
+      if (entry.sha256 || !resource.sourceBytes?.byteLength) continue
+      entry.sha256 = await sha256(resource.sourceBytes)
     }
   }
 

@@ -177,9 +177,7 @@ export function wrapServerForClientMetadataArgs(server: McpServer): boolean {
 }
 
 const APPLY_TRANSACTION_TOOL = "openfairygui_backend_apply_transaction"
-const PREFLIGHT_TRANSACTION_TOOL = "openfairygui_backend_preflight_transaction"
 const WRAPPED_CRAFT_LINT = Symbol("fairyguiMakerPostTransactionCraftLint")
-const WRAPPED_PREFLIGHT_NORMALIZE = Symbol("fairyguiMakerPreflightComponentNameNormalize")
 
 export type NormalizedComponentNameEntry = {
   opKind: "addComponent" | "renameResource"
@@ -444,37 +442,21 @@ function attachComponentNameNormalizationNotice<T>(
 }
 
 /**
- * Wraps `openfairygui_backend_apply_transaction` (and `preflight_transaction`) on the MCP server:
+ * Wraps `openfairygui_backend_apply_transaction` on the MCP server:
  * 1. Automatically strips accidental trailing `.xml` extensions from component logical names
  *    (`addComponent` and component-targeted `renameResource`) before execution to prevent `.xml.xml` files.
+ *    (`openfairygui_backend_preflight_transaction` is normalized natively via MCP `beforeValidate`.)
  * 2. Appends lightweight incremental `craftLintNotice` / `componentNameNormalized` text blocks
  *    (`content[1+]`) on success, keeping `content[0]` and `structuredContent` 100% untouched.
  */
 export function wrapApplyTransactionWithCraftLint(server: McpServer, runtime: OpenFairyGuiBackendRuntime): boolean {
   const registry = (server as unknown as { _registeredTools?: Record<string, InternalRegisteredTool> })._registeredTools
   if (!registry || typeof registry !== "object") return false
-  let wrappedAny = false
-
-  const preflightTool = registry[PREFLIGHT_TRANSACTION_TOOL]
-  if (preflightTool && typeof preflightTool.handler === "function") {
-    const originalPreflight = preflightTool.handler as ((...handlerArgs: unknown[]) => Promise<unknown>) & {
-      [WRAPPED_PREFLIGHT_NORMALIZE]?: boolean
-    }
-    if (!originalPreflight[WRAPPED_PREFLIGHT_NORMALIZE]) {
-      const wrappedPreflight = async (...handlerArgs: unknown[]) => {
-        const { args: normalizedArgs } = normalizeTransactionComponentNames(handlerArgs[0], runtime)
-        return await originalPreflight(normalizedArgs, ...handlerArgs.slice(1))
-      }
-      ;(wrappedPreflight as unknown as { [WRAPPED_PREFLIGHT_NORMALIZE]?: boolean })[WRAPPED_PREFLIGHT_NORMALIZE] = true
-      preflightTool.handler = wrappedPreflight
-      wrappedAny = true
-    }
-  }
 
   const tool = registry[APPLY_TRANSACTION_TOOL]
-  if (!tool || typeof tool.handler !== "function") return wrappedAny
+  if (!tool || typeof tool.handler !== "function") return false
   const original = tool.handler as ((...handlerArgs: unknown[]) => Promise<unknown>) & { [WRAPPED_CRAFT_LINT]?: boolean }
-  if (original[WRAPPED_CRAFT_LINT]) return wrappedAny
+  if (original[WRAPPED_CRAFT_LINT]) return false
 
   const wrapped = async (...handlerArgs: unknown[]) => {
     const { args: normalizedArgs, normalized } = normalizeTransactionComponentNames(handlerArgs[0], runtime)

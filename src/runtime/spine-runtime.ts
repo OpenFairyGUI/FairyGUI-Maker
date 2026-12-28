@@ -1,3 +1,5 @@
+import { parseSpineAtlas, parseSpineJson, probeSpineSkelVersion } from "@openfairygui/core"
+
 declare const Laya: any
 declare const fgui: any
 
@@ -68,104 +70,51 @@ export function normalizeSpineVersion(rawVersion: string | null | undefined): Re
 }
 
 /**
- * Parses texture page filenames and optional `pma:` flags from a Spine `.atlas` / `.atlas.txt` file.
+ * Parses texture page filenames and optional `pma:` flags from a Spine `.atlas` / `.atlas.txt` file
+ * via `@openfairygui/core`'s `parseSpineAtlas()` with path-traversal hardening.
  */
 export function parseSpineAtlasPages(atlasText: string): SpineAtlasPageInfo[] {
-  const lines = atlasText.split(/\r?\n/)
+  const parsed = parseSpineAtlas(atlasText)
   const pages: SpineAtlasPageInfo[] = []
   const seen = new Set<string>()
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!.trim()
-    if (!line) continue
-    const prevBlank = i === 0 || lines[i - 1]!.trim() === ""
-    if (!prevBlank || line.includes(":")) continue
-
-    let looksLikePageHeader = IMAGE_PAGE_EXT_RE.test(line)
-    let pma: boolean | null = null
-    for (let look = i + 1; look < Math.min(lines.length, i + 10); look += 1) {
-      const nextLine = lines[look]!.trim()
-      if (!nextLine) break
-      const pmaMatch = /^pma\s*:\s*(true|false)$/i.exec(nextLine)
-      if (pmaMatch) {
-        looksLikePageHeader = true
-        pma = pmaMatch[1]!.toLowerCase() === "true"
-        continue
-      }
-      if (/^(?:size|format|filter|repeat|scale)\s*:/i.test(nextLine)) {
-        looksLikePageHeader = true
-        continue
-      }
-      // First region line terminates page header metadata.
-      break
-    }
-    if (!looksLikePageHeader) continue
-    const normalized = line.replaceAll("\\", "/")
+  for (const page of parsed.pages) {
+    const rawName = page.name.trim()
+    if (!rawName || rawName.includes(":")) continue
+    const hasPageMeta = Boolean(
+      page.size || page.format || page.filter || page.repeat || page.pma !== undefined || page.scale !== undefined,
+    )
+    if (!IMAGE_PAGE_EXT_RE.test(rawName) && !hasPageMeta) continue
+    const normalized = rawName.replaceAll("\\", "/")
     if (normalized.includes("..") || normalized.startsWith("/") || normalized.includes(":")) {
-      throw new Error(`Spine .atlas 引用了不安全的纹理路径：${line}`)
+      throw new Error(`Spine .atlas 引用了不安全的纹理路径：${rawName}`)
     }
     const base = normalized.slice(normalized.lastIndexOf("/") + 1).trim()
     if (base && !seen.has(base.toLowerCase())) {
       seen.add(base.toLowerCase())
-      pages.push({ name: base, pma })
+      pages.push({ name: base, pma: page.pma ?? null })
     }
   }
   return pages
 }
 
-function readVarint(bytes: Uint8Array, state: { offset: number }): number | null {
-  let result = 0
-  let shift = 0
-  for (let i = 0; i < 5; i += 1) {
-    if (state.offset >= bytes.byteLength) return null
-    const b = bytes[state.offset++]!
-    result |= (b & 0x7f) << shift
-    if ((b & 0x80) === 0) return result
-    shift += 7
-  }
-  return null
-}
-
-function readSpineString(bytes: Uint8Array, state: { offset: number }): string | null {
-  const charCount = readVarint(bytes, state)
-  if (charCount === null || charCount === 0) return ""
-  const byteLen = charCount - 1
-  if (byteLen === 0) return ""
-  if (byteLen > 512 || state.offset + byteLen > bytes.byteLength) return null
-  const slice = bytes.subarray(state.offset, state.offset + byteLen)
-  state.offset += byteLen
-  return new TextDecoder("utf-8", { fatal: false }).decode(slice)
-}
-
 /**
- * Best-effort Spine version detector for both `.json` and binary `.skel` buffers.
+ * Best-effort Spine version detector for both `.json` and binary `.skel` buffers via `@openfairygui/core`.
  */
 export function detectSpineVersionFromBytes(fileName: string, bytes: Uint8Array): string | null {
   const lower = fileName.toLowerCase()
   const looksJson = lower.endsWith(".json") || (!/\.skel(?:\.bytes)?$|\.bin$/i.test(lower) && bytes[0] === 0x7b)
   if (looksJson) {
     try {
-      const parsed = JSON.parse(new TextDecoder("utf-8").decode(bytes)) as { skeleton?: { spine?: unknown } }
-      if (typeof parsed?.skeleton?.spine === "string" && parsed.skeleton.spine.trim()) {
-        return parsed.skeleton.spine.trim()
-      }
+      const meta = parseSpineJson(new TextDecoder("utf-8").decode(bytes))
+      return meta.version?.trim() || null
     } catch {
       return null
     }
-    return null
   }
   if (bytes.byteLength < 8) return null
-  const versionPattern = /^\d+\.\d+(?:\.\d+)*(?:-[\w.]+)?$/
-  // Spine 4.x: 8-byte int64 hash followed by varint-prefixed version string.
-  const v4State = { offset: 8 }
-  const v4 = readSpineString(bytes, v4State)
-  if (v4 && versionPattern.test(v4)) return v4
-  // Spine 3.x: varint-prefixed hash string followed by version string.
-  const v3State = { offset: 0 }
-  if (readSpineString(bytes, v3State) !== null) {
-    const v3 = readSpineString(bytes, v3State)
-    if (v3 && versionPattern.test(v3)) return v3
-  }
+  const probed = probeSpineSkelVersion(bytes)
+  if (probed.version) return probed.version
   const headerSlice = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
   const match = /\b([34]\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)\b/.exec(headerSlice)
   return match ? match[1]! : null

@@ -3,7 +3,10 @@ import path from "node:path"
 import {
   createDefaultUamImageResourceProperties,
   generateId,
+  parseSpineAtlas,
+  parseSpineJson,
   probeRasterImage,
+  probeSpineSkelVersion,
   type UamGenericAssetResource,
   type UamImageResource,
   type UamSpineResource,
@@ -36,35 +39,24 @@ export type ParsedSpineMetadata = {
 const IMAGE_PAGE_EXT_RE = /\.(?:png|webp|jpe?g|ktx2?|pvr)$/i
 
 /**
- * Parses texture page filenames declared in a Spine `.atlas` / `.atlas.txt` file.
+ * Parses texture page filenames declared in a Spine `.atlas` / `.atlas.txt` file
+ * via `@openfairygui/core`'s `parseSpineAtlas()` with path-traversal hardening.
  */
 export function parseSpineAtlasTextures(atlasText: string): string[] {
-  const lines = atlasText.split(/\r?\n/)
+  const parsed = parseSpineAtlas(atlasText)
   const textures: string[] = []
   const seen = new Set<string>()
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!.trim()
-    if (!line) continue
-    // A Spine atlas page starts after start-of-file or a blank line and is followed by `size:` / `format:` / `filter:` metadata.
-    const prevBlank = i === 0 || lines[i - 1]!.trim() === ""
-    if (!prevBlank) continue
-    if (line.includes(":")) continue
-    let looksLikePageHeader = IMAGE_PAGE_EXT_RE.test(line)
-    if (!looksLikePageHeader) {
-      for (let look = i + 1; look < Math.min(lines.length, i + 6); look += 1) {
-        const nextLine = lines[look]!.trim()
-        if (!nextLine) break
-        if (/^(?:size|format|filter|repeat|pma|scale)\s*:/i.test(nextLine)) {
-          looksLikePageHeader = true
-          break
-        }
-      }
-    }
-    if (!looksLikePageHeader) continue
-    const clean = line.replaceAll("\\", "/")
+  for (const page of parsed.pages) {
+    const rawName = page.name.trim()
+    if (!rawName || rawName.includes(":")) continue
+    const hasPageMeta = Boolean(
+      page.size || page.format || page.filter || page.repeat || page.pma !== undefined || page.scale !== undefined,
+    )
+    if (!IMAGE_PAGE_EXT_RE.test(rawName) && !hasPageMeta) continue
+    const clean = rawName.replaceAll("\\", "/")
     if (clean.includes("..") || path.posix.isAbsolute(clean) || clean.includes(":")) {
-      throw new Error(`Spine .atlas 引用了不安全的纹理路径：${line}`)
+      throw new Error(`Spine .atlas 引用了不安全的纹理路径：${rawName}`)
     }
     const base = path.posix.basename(clean)
     if (base && !seen.has(base.toLowerCase())) {
@@ -75,66 +67,30 @@ export function parseSpineAtlasTextures(atlasText: string): string[] {
   return textures
 }
 
-function readVarint(bytes: Uint8Array, state: { offset: number }, optimizePositive = true): number | null {
-  let result = 0
-  let shift = 0
-  for (let i = 0; i < 5; i += 1) {
-    if (state.offset >= bytes.byteLength) return null
-    const b = bytes[state.offset++]!
-    result |= (b & 0x7f) << shift
-    if ((b & 0x80) === 0) {
-      return optimizePositive ? result : ((result >>> 1) ^ -(result & 1))
-    }
-    shift += 7
-  }
-  return null
-}
-
-function readSpineString(bytes: Uint8Array, state: { offset: number }): string | null {
-  const charCount = readVarint(bytes, state, true)
-  if (charCount === null || charCount === 0) return ""
-  const byteLen = charCount - 1
-  if (byteLen === 0) return ""
-  if (byteLen > 512 || state.offset + byteLen > bytes.byteLength) return null
-  const slice = bytes.subarray(state.offset, state.offset + byteLen)
-  state.offset += byteLen
-  return new TextDecoder("utf-8", { fatal: false }).decode(slice)
-}
-
-function readFloat32BE(bytes: Uint8Array, state: { offset: number }): number | null {
-  if (state.offset + 4 > bytes.byteLength) return null
-  const view = new DataView(bytes.buffer, bytes.byteOffset + state.offset, 4)
-  state.offset += 4
-  const value = view.getFloat32(0, false)
-  return Number.isFinite(value) ? value : null
-}
-
 /**
- * Best-effort header parser for binary Spine `.skel` files (compatible with Spine 3.x and 4.x).
- * Extracts version string and skeleton bounds when present; never throws on unknown minor layouts.
+ * Parses Spine skeleton metadata from `.json` or `.skel` bytes via `@openfairygui/core`.
  */
-function parseSpineSkelHeader(bytes: Uint8Array): ParsedSpineMetadata {
-  const versionPattern = /^\d+\.\d+(?:\.\d+)*(?:-[\w.]+)?$/
-  const tryLayout = (skipFixedHashBytes: number): ParsedSpineMetadata | null => {
-    const state = { offset: skipFixedHashBytes }
-    if (skipFixedHashBytes === 0) {
-      // Spine 3.x: hash string first, then version string
-      const hash = readSpineString(bytes, state)
-      if (hash === null) return null
+export function parseSpineSkeletonMetadata(fileName: string, bytes: Uint8Array): ParsedSpineMetadata {
+  const isSkel = /\.skel(?:\.bytes)?$/i.test(fileName)
+  if (isSkel) {
+    if (bytes.byteLength < 8) {
+      throw new Error(`Spine 二进制文件过短或已损坏：${fileName}`)
     }
-    const version = readSpineString(bytes, state)
-    if (!version || !versionPattern.test(version)) return null
-    const x = readFloat32BE(bytes, state)
-    const y = readFloat32BE(bytes, state)
-    const w = readFloat32BE(bytes, state)
-    const h = readFloat32BE(bytes, state)
-    const width = w !== null && w > 0 && w <= 16384 ? Math.round(w) : 0
-    const height = h !== null && h > 0 && h <= 16384 ? Math.round(h) : 0
-    const anchorX = x !== null && width > 0 ? Math.round(-x) : Math.round(width / 2)
-    const anchorY = y !== null && height > 0 ? Math.round(y + height) : height
+    const probed = probeSpineSkelVersion(bytes)
+    let spineVersion = probed.version
+    if (!spineVersion) {
+      const headerSlice = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
+      const match = /\b([34]\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)\b/.exec(headerSlice)
+      spineVersion = match ? match[1]! : null
+    }
+    const bounds = probed.bounds
+    const width = bounds && bounds.width > 0 && bounds.width <= 16384 ? Math.round(bounds.width) : 0
+    const height = bounds && bounds.height > 0 && bounds.height <= 16384 ? Math.round(bounds.height) : 0
+    const anchorX = bounds && width > 0 ? Math.round(-bounds.x) : Math.round(width / 2)
+    const anchorY = bounds && height > 0 ? Math.round(bounds.y + height) : height
     return {
       format: "skel",
-      spineVersion: version,
+      spineVersion,
       width,
       height,
       anchorX,
@@ -144,88 +100,36 @@ function parseSpineSkelHeader(bytes: Uint8Array): ParsedSpineMetadata {
     }
   }
 
-  // Spine 4.x uses an 8-byte int64 hash before the version string; Spine 3.x uses a varint-prefixed hash string.
-  const v4 = tryLayout(8)
-  if (v4) return v4
-  const v3 = tryLayout(0)
-  if (v3) return v3
-
-  // Fallback ASCII scan near header for Spine version string (e.g. "3.8.99" / "4.2.33").
-  const headerSlice = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 128)))
-  const match = /\b([34]\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)\b/.exec(headerSlice)
-  return {
-    format: "skel",
-    spineVersion: match ? match[1]! : null,
-    width: 0,
-    height: 0,
-    anchorX: 0,
-    anchorY: 0,
-    animations: [],
-    skins: [],
-  }
-}
-
-/**
- * Parses Spine skeleton metadata from `.json` or `.skel` bytes.
- */
-export function parseSpineSkeletonMetadata(fileName: string, bytes: Uint8Array): ParsedSpineMetadata {
-  const isSkel = /\.skel(?:\.bytes)?$/i.test(fileName)
-  if (isSkel) {
-    if (bytes.byteLength < 8) {
-      throw new Error(`Spine 二进制文件过短或已损坏：${fileName}`)
-    }
-    return parseSpineSkelHeader(bytes)
-  }
-
-  let parsed: unknown
+  let parsedRaw: unknown
   try {
-    parsed = JSON.parse(new TextDecoder("utf-8").decode(bytes))
+    parsedRaw = JSON.parse(new TextDecoder("utf-8").decode(bytes))
   } catch (error) {
     throw new Error(`Spine JSON 解析失败 (${fileName})：${error instanceof Error ? error.message : String(error)}`)
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!parsedRaw || typeof parsedRaw !== "object" || Array.isArray(parsedRaw)) {
     throw new Error(`Spine JSON 根节点必须为对象：${fileName}`)
   }
-  const root = parsed as Record<string, unknown>
-  const skeleton = (root.skeleton && typeof root.skeleton === "object" && !Array.isArray(root.skeleton))
-    ? root.skeleton as Record<string, unknown>
-    : null
-  if (!skeleton && !Array.isArray(root.bones) && !root.animations) {
+  const root = parsedRaw as Record<string, unknown>
+  const hasSkeleton = root.skeleton && typeof root.skeleton === "object" && !Array.isArray(root.skeleton)
+  if (!hasSkeleton && !Array.isArray(root.bones) && !root.animations) {
     throw new Error(`文件不包含有效 Spine 骨架字段（skeleton / bones / animations）：${fileName}`)
   }
 
-  const spineVersion = typeof skeleton?.spine === "string" && skeleton.spine.trim() ? skeleton.spine.trim() : null
-  const rawW = typeof skeleton?.width === "number" && Number.isFinite(skeleton.width) ? skeleton.width : 0
-  const rawH = typeof skeleton?.height === "number" && Number.isFinite(skeleton.height) ? skeleton.height : 0
-  const rawX = typeof skeleton?.x === "number" && Number.isFinite(skeleton.x) ? skeleton.x : null
-  const rawY = typeof skeleton?.y === "number" && Number.isFinite(skeleton.y) ? skeleton.y : null
-  const width = rawW > 0 ? Math.round(rawW) : 0
-  const height = rawH > 0 ? Math.round(rawH) : 0
-  const anchorX = rawX !== null ? Math.round(-rawX) : Math.round(width / 2)
-  const anchorY = rawY !== null && height > 0 ? Math.round(rawY + height) : height
-
-  const animations = root.animations && typeof root.animations === "object" && !Array.isArray(root.animations)
-    ? Object.keys(root.animations as Record<string, unknown>).filter(Boolean)
-    : []
-
-  let skins: string[] = []
-  if (Array.isArray(root.skins)) {
-    skins = root.skins
-      .map((entry) => (entry && typeof entry === "object" && typeof (entry as { name?: unknown }).name === "string" ? (entry as { name: string }).name : ""))
-      .filter(Boolean)
-  } else if (root.skins && typeof root.skins === "object") {
-    skins = Object.keys(root.skins as Record<string, unknown>).filter(Boolean)
-  }
+  const meta = parseSpineJson(root)
+  const width = meta.width !== null && meta.width > 0 ? Math.round(meta.width) : 0
+  const height = meta.height !== null && meta.height > 0 ? Math.round(meta.height) : 0
+  const anchorX = meta.x !== null ? Math.round(-meta.x) : Math.round(width / 2)
+  const anchorY = meta.y !== null && height > 0 ? Math.round(meta.y + height) : height
 
   return {
     format: "json",
-    spineVersion,
+    spineVersion: meta.version,
     width,
     height,
     anchorX,
     anchorY,
-    animations,
-    skins,
+    animations: meta.animations,
+    skins: meta.skins,
   }
 }
 

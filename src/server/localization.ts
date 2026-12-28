@@ -1,7 +1,14 @@
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { UamProject } from "@openfairygui/core"
+import {
+  extractTranslationStrings,
+  parseStringsXml as coreParseStringsXml,
+  serializeStringsXml as coreSerializeStringsXml,
+  type TranslationStringField,
+  type UamDisplayNode,
+  type UamProject,
+} from "@openfairygui/core"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
@@ -126,66 +133,63 @@ export function defaultLocaleMeta(code: string): { label: string; rtl: boolean }
   return { label: code, rtl }
 }
 
-export function escapeXmlText(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;")
-}
-
-export function decodeXmlText(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-}
+const FORBIDDEN_STRING_KEYS = new Set(["__proto__", "constructor", "prototype"])
 
 /**
- * Parses standard FairyGUI `strings.xml` into a flat `{ [key]: translatedText }` map.
- * Compatible with `fgui.TranslationHelper.loadFromXML`.
+ * Parses standard FairyGUI `strings.xml` into a flat `{ [key]: translatedText }` map
+ * using `@openfairygui/core`'s official `TranslationHelper`-aligned parser.
  */
 export function parseStringsXml(xml: string): Record<string, string> {
   const map: Record<string, string> = {}
   const trimmed = xml.trim()
   if (!trimmed) return map
-  const re = /<string\b[^>]*\bname\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/string>/gi
-  let match: RegExpExecArray | null
-  while ((match = re.exec(trimmed)) !== null) {
-    const key = decodeXmlText(match[1] ?? match[2] ?? "").trim()
-    if (!key) continue
-    map[key] = decodeXmlText(match[3] ?? "")
+  const parsed = coreParseStringsXml(trimmed)
+  for (const entry of parsed.entries) {
+    const key = entry.key.trim()
+    if (!key || FORBIDDEN_STRING_KEYS.has(key)) continue
+    map[key] = entry.value
   }
   return map
 }
 
+export type SerializableStringsXmlEntry = {
+  key: string
+  value: string
+  packageName?: string
+  componentName?: string
+  nodeName?: string
+  comment?: string
+}
+
 /**
- * Serializes a `{ [key]: text }` map into standard FairyGUI `strings.xml`.
+ * Serializes a `{ [key]: text }` map or structured entry list into standard FairyGUI `strings.xml`
+ * using `@openfairygui/core`'s official `TranslationHelper`-aligned serializer.
  */
 export function serializeStringsXml(
-  entries: Record<string, string> | ReadonlyArray<{ key: string; value: string; comment?: string }>,
+  entries: Record<string, string> | ReadonlyArray<SerializableStringsXmlEntry>,
 ): string {
-  const lines = ['<?xml version="1.0" encoding="utf-8"?>', "<resources>"]
-  const list = Array.isArray(entries)
-    ? entries
+  const list: Array<{
+    key: string
+    value: string
+    packageName?: string
+    componentName?: string
+    nodeName?: string
+  }> = Array.isArray(entries)
+    ? entries.map((item) => ({
+      key: item.key,
+      value: item.value,
+      ...(item.packageName ? { packageName: item.packageName } : {}),
+      ...(item.componentName ? { componentName: item.componentName } : {}),
+      ...(item.nodeName ? { nodeName: item.nodeName } : {}),
+    }))
     : Object.entries(entries)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, value]) => ({ key, value, comment: undefined as string | undefined }))
-  for (const item of list) {
-    if (item.comment) {
-      const safeComment = item.comment.replace(/--/g, "—")
-      lines.push(`  <!-- ${safeComment} -->`)
-    }
-    lines.push(`  <string name="${escapeXmlText(item.key)}">${escapeXmlText(item.value)}</string>`)
-  }
-  lines.push("</resources>", "")
-  return lines.join("\n")
+      .map(([key, value]) => ({ key, value }))
+  const hasMetadata = list.some((item) => Boolean(item.packageName || item.componentName || item.nodeName))
+  return coreSerializeStringsXml(list, {
+    includeComments: hasMetadata,
+    includeNodeNameAttr: hasMetadata,
+  })
 }
 
 function isPurelyNonTranslatable(text: string): boolean {
@@ -204,208 +208,167 @@ function recommendedCharBudget(boxWidth: number, boxHeight: number, fontSize?: n
   return charsPerLine * lines
 }
 
+function mapCoreFieldToMakerField(
+  coreField: TranslationStringField | undefined,
+  node: UamDisplayNode | undefined,
+): TranslatableEntryField {
+  switch (coreField) {
+    case "text":
+      return "text"
+    case "title":
+      return "title"
+    case "selectedTitle":
+      return "selectedTitle"
+    case "prompt":
+      return "prompt"
+    case "tips":
+      return "tips"
+    case "gearText":
+    case "gearTextDefault":
+      return "gearText"
+    case "componentPropertyOverride":
+    case "itemPropertyOverride":
+      return "propertyOverride"
+    case "itemTitle":
+      if (node?.kind === "comboBox" || (node?.kind === "component" && node.instanceProperties?.extensionType === "ComboBox")) {
+        return "comboItem"
+      }
+      return "listItem"
+    case "itemSelectedTitle":
+      return "listItem"
+    default:
+      return "text"
+  }
+}
+
+function resolveNodeTypographyHints(
+  node: UamDisplayNode | undefined,
+  field: TranslatableEntryField,
+  boxWidth: number,
+  boxHeight: number,
+): { fontSize?: number; singleLine?: boolean; autoSize?: number; maxRecommendedChars?: number } {
+  if (!node) return {}
+  if (node.kind === "text" || node.kind === "richText" || node.kind === "textInput") {
+    return {
+      fontSize: node.fontSize,
+      singleLine: node.singleLine,
+      autoSize: node.autoSize,
+      maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, node.fontSize, node.singleLine),
+    }
+  }
+  if (node.kind === "button" || node.kind === "label" || node.kind === "comboBox") {
+    if (field === "comboItem") {
+      return {
+        singleLine: true,
+        maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 18, true),
+      }
+    }
+    const fontSize = node.titleFontSize || undefined
+    return {
+      fontSize,
+      singleLine: true,
+      maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, fontSize ?? 20, true),
+    }
+  }
+  if (node.kind === "component") {
+    const props = node.instanceProperties
+    if (field === "comboItem") {
+      return {
+        singleLine: true,
+        maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 18, true),
+      }
+    }
+    if (field === "propertyOverride") {
+      return {
+        maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 20, false),
+      }
+    }
+    if (field === "title" || field === "selectedTitle") {
+      const titleFontSize = props && "titleFontSize" in props && typeof props.titleFontSize === "number" && props.titleFontSize > 0
+        ? props.titleFontSize
+        : undefined
+      return {
+        fontSize: titleFontSize,
+        singleLine: true,
+        maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, titleFontSize ?? 20, true),
+      }
+    }
+  }
+  if (field === "gearText") {
+    return {
+      maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 20, true),
+    }
+  }
+  return {}
+}
+
 export function extractProjectStringsFromUam(
   project: UamProject,
   options: { packageId?: string; componentId?: string; includeNumeric?: boolean } = {},
 ): { entries: TranslatableStringEntry[]; branches: string[]; stringsXml: string } {
-  const entries: TranslatableStringEntry[] = []
-  const seenKeys = new Set<string>()
   const includeNumeric = Boolean(options.includeNumeric)
 
-  const addEntry = (entry: TranslatableStringEntry) => {
-    if (!entry.sourceText.trim()) return
-    if (!includeNumeric && isPurelyNonTranslatable(entry.sourceText)) return
-    if (seenKeys.has(entry.key)) return
-    seenKeys.add(entry.key)
-    entries.push(entry)
-  }
-
+  // Build quick lookup from (packageId, componentId, nodeId) -> display node for layout & char-budget enrichment.
+  const nodeIndex = new Map<string, UamDisplayNode>()
   for (const pkg of project.packages) {
     if (options.packageId && pkg.id !== options.packageId) continue
     for (const res of pkg.resources) {
       if (res.kind !== "component") continue
       if (options.componentId && res.id !== options.componentId) continue
-      const compPrefix = `${pkg.id}${res.id}`
-
       for (const node of res.component.displayList) {
-        const nodeName = node.name || node.id
-        const boxWidth = Math.round(node.size.width || 0)
-        const boxHeight = Math.round(node.size.height || 0)
-        const base = {
-          packageId: pkg.id,
-          packageName: pkg.name,
-          componentId: res.id,
-          componentName: res.name,
-          nodeId: node.id,
-          nodeName,
-          nodeKind: node.kind,
-          boxWidth,
-          boxHeight,
-        }
-
-        // Text / RichText / TextInput
-        if (node.kind === "text" || node.kind === "richText" || node.kind === "textInput") {
-          addEntry({
-            ...base,
-            key: `${compPrefix}-${node.id}`,
-            field: "text",
-            sourceText: node.text,
-            fontSize: node.fontSize,
-            singleLine: node.singleLine,
-            autoSize: node.autoSize,
-            maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, node.fontSize, node.singleLine),
-          })
-          if (node.kind === "textInput" && node.promptText) {
-            addEntry({
-              ...base,
-              key: `${compPrefix}-${node.id}-prompt`,
-              field: "prompt",
-              sourceText: node.promptText,
-              fontSize: node.fontSize,
-              singleLine: node.singleLine,
-              autoSize: node.autoSize,
-              maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, node.fontSize, node.singleLine),
-            })
-          }
-        }
-
-        // Derived controls: button / label / comboBox
-        if (node.kind === "button" || node.kind === "label" || node.kind === "comboBox") {
-          if (node.title) {
-            addEntry({
-              ...base,
-              key: `${compPrefix}-${node.id}`,
-              field: "title",
-              sourceText: node.title,
-              fontSize: node.titleFontSize || undefined,
-              singleLine: true,
-              maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, node.titleFontSize || 20, true),
-            })
-          }
-          if (node.kind === "button" && node.selectedTitle) {
-            addEntry({
-              ...base,
-              key: `${compPrefix}-${node.id}-selectedTitle`,
-              field: "selectedTitle",
-              sourceText: node.selectedTitle,
-              fontSize: node.titleFontSize || undefined,
-              singleLine: true,
-              maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, node.titleFontSize || 20, true),
-            })
-          }
-          if (node.kind === "comboBox" && Array.isArray(node.items)) {
-            node.items.forEach((item, idx) => {
-              if (item) {
-                addEntry({
-                  ...base,
-                  key: `${compPrefix}-${node.id}-item_${idx}`,
-                  field: "comboItem",
-                  sourceText: item,
-                  singleLine: true,
-                  maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 18, true),
-                })
-              }
-            })
-          }
-        }
-
-        // Component ref instanceProperties + propertyOverrides
-        if (node.kind === "component") {
-          const props = node.instanceProperties
-          if (props && "title" in props && typeof props.title === "string" && props.title) {
-            const titleFontSize = "titleFontSize" in props && typeof props.titleFontSize === "number" && props.titleFontSize > 0
-              ? props.titleFontSize
-              : undefined
-            addEntry({
-              ...base,
-              key: `${compPrefix}-${node.id}`,
-              field: "title",
-              sourceText: props.title,
-              fontSize: titleFontSize,
-              singleLine: true,
-              maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, titleFontSize ?? 20, true),
-            })
-          }
-          if (props && props.extensionType === "Button" && props.selectedTitle) {
-            addEntry({
-              ...base,
-              key: `${compPrefix}-${node.id}-selectedTitle`,
-              field: "selectedTitle",
-              sourceText: props.selectedTitle,
-              singleLine: true,
-              maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, props.titleFontSize || 20, true),
-            })
-          }
-          for (const override of node.propertyOverrides ?? []) {
-            if (override.propertyId === 0 && typeof override.value === "string" && override.value) {
-              addEntry({
-                ...base,
-                key: `${compPrefix}-${node.id}-cp-${override.target}`,
-                field: "propertyOverride",
-                sourceText: override.value,
-                maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 20, false),
-              })
-            }
-          }
-        }
-
-        // List static item titles
-        if ((node.kind === "list" || node.kind === "tree") && Array.isArray(node.listItems)) {
-          node.listItems.forEach((item, idx) => {
-            if (item.title) {
-              addEntry({
-                ...base,
-                key: `${compPrefix}-${node.id}-item_${idx}`,
-                field: "listItem",
-                sourceText: item.title,
-              })
-            }
-          })
-        }
-
-        // Tooltips
-        if (node.tooltips) {
-          addEntry({
-            ...base,
-            key: `${compPrefix}-${node.id}-tips`,
-            field: "tips",
-            sourceText: node.tooltips,
-          })
-        }
-
-        // GearText
-        for (const gear of node.gears) {
-          if (gear.kind !== "text") continue
-          gear.states.forEach((state, idx) => {
-            if (state.value?.text) {
-              addEntry({
-                ...base,
-                key: `${compPrefix}-${node.id}-texts_${idx}`,
-                field: "gearText",
-                sourceText: state.value.text,
-                maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 20, true),
-              })
-            }
-          })
-          if (gear.defaultValue?.text) {
-            addEntry({
-              ...base,
-              key: `${compPrefix}-${node.id}-texts_def`,
-              field: "gearText",
-              sourceText: gear.defaultValue.text,
-              maxRecommendedChars: recommendedCharBudget(boxWidth, boxHeight, 20, true),
-            })
-          }
-        }
+        nodeIndex.set(`${pkg.id}\0${res.id}\0${node.id}`, node)
       }
     }
+  }
+
+  const coreEntries = extractTranslationStrings(project, {
+    ...(options.packageId ? { packageIds: [options.packageId] } : {}),
+    includeEmpty: false,
+    includeUnexported: true,
+  })
+
+  const entries: TranslatableStringEntry[] = []
+  const seenKeys = new Set<string>()
+  for (const item of coreEntries) {
+    if (options.componentId && item.componentId !== options.componentId) continue
+    if (!item.value.trim()) continue
+    if (!includeNumeric && isPurelyNonTranslatable(item.value)) continue
+    if (seenKeys.has(item.key)) continue
+    seenKeys.add(item.key)
+
+    const packageId = item.packageId ?? ""
+    const componentId = item.componentId ?? ""
+    const nodeId = item.nodeId ?? ""
+    const node = nodeIndex.get(`${packageId}\0${componentId}\0${nodeId}`)
+    const boxWidth = Math.round(node?.size.width || 0)
+    const boxHeight = Math.round(node?.size.height || 0)
+    const field = mapCoreFieldToMakerField(item.field, node)
+    const hints = resolveNodeTypographyHints(node, field, boxWidth, boxHeight)
+
+    entries.push({
+      key: item.key,
+      packageId,
+      packageName: item.packageName ?? "",
+      componentId,
+      componentName: item.componentName ?? "",
+      nodeId,
+      nodeName: item.nodeName || node?.name || nodeId,
+      nodeKind: node?.kind ?? "unknown",
+      field,
+      sourceText: item.value,
+      boxWidth,
+      boxHeight,
+      ...hints,
+    })
   }
 
   const stringsXml = serializeStringsXml(
     entries.map((entry) => ({
       key: entry.key,
       value: entry.sourceText,
-      comment: `${entry.packageName}/${entry.componentName} · ${entry.nodeName} (${entry.field}, ${entry.boxWidth}×${entry.boxHeight})`,
+      packageName: entry.packageName,
+      componentName: entry.componentName,
+      nodeName: entry.nodeName,
     })),
   )
 
@@ -610,16 +573,24 @@ export class LocalizationService {
       else merged[trimmedKey] = value
     }
 
-    const commentByKey = new Map(
+    const metaByKey = new Map(
       (input.projectEntries ?? []).map((entry) => [
         entry.key,
-        `${entry.packageName}/${entry.componentName} · ${entry.nodeName} (${entry.field})`,
+        {
+          packageName: entry.packageName,
+          componentName: entry.componentName,
+          nodeName: entry.nodeName,
+        },
       ]),
     )
     const serialized = serializeStringsXml(
       Object.entries(merged)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, value]) => ({ key, value, comment: commentByKey.get(key) })),
+        .map(([key, value]) => ({
+          key,
+          value,
+          ...(metaByKey.get(key) ?? {}),
+        })),
     )
     const filePath = this.localeFile(input.projectPath, safeLocale)
     await this.writeAtomic(filePath, serialized)

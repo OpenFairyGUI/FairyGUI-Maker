@@ -6,9 +6,9 @@ import { serveStatic } from "@hono/node-server/serve-static"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import {
   BackendRuntime,
-  createBackendSessionCheckpoint,
+  createNodeBackendHostController,
   createNodeBackendRuntime,
-  disposeBackendRuntime,
+  type BackendMethodCallEvent,
   type BackendSessionEvent,
 } from "@openfairygui/backend/node"
 import { createOpenFairyGuiMcpServer, type OpenFairyGuiMcpToolPolicy } from "@openfairygui/mcp"
@@ -27,8 +27,9 @@ import { DesktopAgentService } from "./agent-runner"
 import { ArtifactStore } from "./artifacts"
 import { createPublicAssetMatcher, hostGuard, tokensMatch } from "./auth"
 import { createHostBackendFileSystem, assertNotPrivateMakerPath } from "./backend-files"
-import { createTrackedRuntime, trackBackendResult } from "./backend-tracking"
+import { createTrackedRuntime, recordBackendActivity, trackBackendResult } from "./backend-tracking"
 import { BoardCaptureService } from "./board-capture"
+import { SessionCompiledPreviewService } from "./compiled-preview"
 import { DesignHandoffStore, registerDesignHandoffTools } from "./design-handoff"
 import { DesktopCheckpointService, MAX_CHECKPOINTS_PER_PROJECT } from "./desktop-checkpoints"
 import { DesktopProjectService } from "./desktop-projects"
@@ -48,7 +49,11 @@ import { HOST_INSTRUCTIONS, PACKAGE_VERSION, VIEW_ONLY_INSTRUCTIONS, WEB_DIST, l
 import type { BackendActivity, BackendSession, McpSession, RegisteredProject, StartMakerHostOptions } from "./host-types"
 import { testImageProviderConnection, type ImageGenRuntimeConfig } from "./image-providers"
 import { createMcpEndpoint } from "./mcp-endpoint"
-import { wrapApplyTransactionWithCraftLint, wrapServerForClientMetadataArgs } from "./mcp-text-mirror"
+import {
+  normalizeTransactionComponentNames,
+  wrapApplyTransactionWithCraftLint,
+  wrapServerForClientMetadataArgs,
+} from "./mcp-text-mirror"
 import { auditSessionFootprint, lintSessionCraft } from "./ui-craft-linter"
 import { createHostProjectSnapshot, type HostProjectSnapshot } from "./project-snapshot"
 import { formatProjectUiSpecForPrompt, ProjectSpecService } from "./project-spec"
@@ -159,6 +164,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     if (!exists) allowedProjectRoots.push(canonicalDir)
   }
   let handleSessionEvent: ((event: BackendSessionEvent) => void) | null = null
+  let handleMethodCall: ((event: BackendMethodCallEvent) => void) | null = null
   const ownedBackend = options.runtime
     ? null
     : createNodeBackendRuntime({
@@ -170,9 +176,11 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       // never expire clean sessions on an idle timer while the Studio window is open.
       ...(desktopMode ? { idleSessionTimeoutMs: 0 } : {}),
       onSessionEvent: (event) => handleSessionEvent?.(event),
+      onMethodCall: (event) => handleMethodCall?.(event),
     })
   const backend = options.runtime ?? ownedBackend!
   const nativeBackend = backend instanceof BackendRuntime ? backend : undefined
+  const hostController = nativeBackend ? createNodeBackendHostController(nativeBackend) : undefined
   if (options.allowSave?.length && projectSource) throw new Error("--allow-save needs the full Host; view mode never writes projects")
   const preauthorizedProjects = await Promise.all((options.allowSave ?? []).map(async (input) => {
     const target = await realpath(resolve(input)).catch(() => { throw new Error(`--allow-save project not found: ${input}`) })
@@ -182,6 +190,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   const saveGrants = new HostSaveGrants(backend, preauthorizedProjects)
   const ownerSessions = new Set<string>()
   const savePolicy = (operation: "saveSession" | "materializeSession"): OpenFairyGuiMcpToolPolicy => ({
+    requiredFields: ["expectedRevision"],
     failureSchema: saveGrantFailureSchema,
     beforeCall(input) {
       const failure = saveGrants.authorize(operation, input)
@@ -212,11 +221,13 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     return localization.getLocaleStringsXml(projectPath, source.locale)
   }
   let invalidateBoardForProject: ((projectId: string) => void) | null = null
+  let invalidateCompiledPreviewForSession: ((sessionId: string) => void) | null = null
   handleSessionEvent = (event) => {
     if (event.kind === "idleExpired" || event.kind === "closed") {
       backendSessions.delete(event.sessionId)
       saveGrants.invalidateSession(event.sessionId)
       checkpoints.clearSession(event.sessionId)
+      invalidateCompiledPreviewForSession?.(event.sessionId)
       for (const project of projects.values()) {
         if (project.backendSession?.sessionId !== event.sessionId) continue
         projects.delete(project.projectId)
@@ -227,6 +238,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       return
     }
     if (event.kind === "reverted" || event.kind === "checkpointRestored") {
+      invalidateCompiledPreviewForSession?.(event.sessionId)
       const now = new Date().toISOString()
       const current = backendSessions.get(event.sessionId) ?? {
         id: event.sessionId,
@@ -258,10 +270,24 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       }
     }
   }
+  handleMethodCall = (event) => {
+    if (event.method === "closeSession" && event.sessionId) {
+      if (event.phase === "before") saveGrants.beginClose(event.sessionId)
+      else saveGrants.endClose(event.sessionId)
+    }
+    if (event.phase === "after") {
+      recordBackendActivity(backendActivity, {
+        method: event.method,
+        sessionId: event.sessionId ?? null,
+        errorCode: event.ok === false ? (event.errorCode ?? "backend_error") : null,
+      })
+    }
+  }
   const runtime = createTrackedRuntime(backend, backendSessions, backendActivity, saveGrants, (method, input, result) => {
     if (!result?.ok || !["openSession", "openProjectSession", "applyTransaction", "saveSession", "materializeSession", "closeSession"].includes(method)) return
     const sessionId = result.data?.sessionId ?? input?.sessionId
     if (sessionId) {
+      invalidateCompiledPreviewForSession?.(sessionId)
       if (method === "applyTransaction" && Array.isArray(input?.operations)) {
         checkpoints.recordTransaction(sessionId, {
           fromRevision: typeof input.expectedRevision === "number" ? input.expectedRevision : Math.max(0, (result.data?.revision ?? 1) - 1),
@@ -282,8 +308,10 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       renderBroker.invalidateProject(project.projectId)
       invalidateBoardForProject?.(project.projectId)
     }
-  })
+  }, { observeViaNativeHook: Boolean(ownedBackend) })
   const viewOnly = projectSource !== null
+  const compiledPreview = new SessionCompiledPreviewService({ runtime, backendRuntime: nativeBackend })
+  invalidateCompiledPreviewForSession = (sessionId) => compiledPreview.invalidateSession(sessionId)
   const publisher = createSessionPublisher({ runtime, backendRuntime: nativeBackend, artifactStore, workRoot: resolve(dataDir, "publishes") })
   await publisher.init()
   const gameExport = new GameExportService(runtime, dataDir, nativeBackend)
@@ -296,9 +324,9 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
   })
   await designPluginRegistry.init()
   const designPluginHost = new DesignPluginHost(designPluginRegistry, options.resolveDesignPluginSecrets)
-  const designHandoffs = new DesignHandoffStore(dataDir, designPluginRegistry, designPluginHost)
+  const designHandoffs = new DesignHandoffStore(dataDir, designPluginRegistry, designPluginHost, nativeBackend)
   await designHandoffs.init()
-  const generatedAssets = new GeneratedAssetStore(dataDir)
+  const generatedAssets = new GeneratedAssetStore(dataDir, nativeBackend)
   await generatedAssets.init()
   let hostImageGenConfig: ImageGenRuntimeConfig | null = options.imageGenConfig ?? null
   const app = new Hono()
@@ -461,6 +489,15 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
         instructions: HOST_INSTRUCTIONS,
         textContentMode: "json",
         stripClientMetadataKeys: ["toolSummary"],
+        beforeValidate(toolName, input) {
+          if (toolName === "openfairygui_backend_preflight_transaction") {
+            const { args } = normalizeTransactionComponentNames(input, runtime)
+            return args && typeof args === "object" && !Array.isArray(args)
+              ? (args as Record<string, unknown>)
+              : input
+          }
+          return input
+        },
         toolPolicies: {
           openfairygui_backend_save_session: savePolicy("saveSession"),
           openfairygui_backend_materialize_session: savePolicy("materializeSession"),
@@ -487,7 +524,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       generateImage: options.generateImage,
     })
     registerExternalMediaTools(server, runtime, viewOnly, { dataDir })
-    registerCraftAndI18nTools(server, runtime, localization, viewOnly, projectSpecs)
+    registerCraftAndI18nTools(server, runtime, localization, viewOnly, projectSpecs, nativeBackend)
     if (!viewOnly) server.registerTool("open_session_preview", {
       title: "Open an unsaved Backend session in Viewer",
       description: "Create a read-only Viewer source for an explicit Backend session revision. Uses public session-model and resource-byte reads; does not save files or request a Save Grant. Call list_viewer_components or render_component_preview next: with headless rendering enabled the Host connects automatically; otherwise open viewerUrl in a browser. Edits and saves invalidate the previous renderer.",
@@ -557,8 +594,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     const snap = runtime.getSession({ sessionId: ckptInput.sessionId })
     if (!snap.ok) return null
     let backendCheckpointId: string | undefined
-    if (nativeBackend) {
-      const captured = await createBackendSessionCheckpoint(nativeBackend, {
+    if (hostController) {
+      const captured = await hostController.createCheckpoint({
         sessionId: ckptInput.sessionId,
         expectedRevision: snap.data.revision,
         label: ckptInput.label.trim().slice(0, 80) || "AI 修改前检查点",
@@ -682,6 +719,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     ownerSessions,
     saveApprovalsEnabled: !viewOnly,
     runtime,
+    compiledPreview,
     ensureSessionPreview,
     ensureDraftPreview,
     removeDraftPreview,
@@ -983,8 +1021,8 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
       await Promise.all([artifactStore.close(), importDraftStore.close()])
       renderBroker.close()
       await Promise.allSettled([...mcpSessions.values()].map((record) => record.server.close()))
-      if (ownedBackend) {
-        await disposeBackendRuntime(ownedBackend).catch(() => undefined)
+      if (ownedBackend && hostController) {
+        await hostController.dispose().catch(() => undefined)
         backendSessions.clear()
       }
       const closePromise = new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()))

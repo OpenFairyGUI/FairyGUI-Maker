@@ -9,7 +9,7 @@ export const MAX_SAVE_APPROVALS = 128
 type SaveOperation = "saveSession" | "materializeSession"
 const commonInput = {
   sessionId: z.string().min(1).max(128),
-  // The upstream schema makes this optional; the Host requires it, including for force-save.
+  // Enforced in both advertised MCP schema (toolPolicies.requiredFields) and HostSaveGrants defense-in-depth, including for force-save.
   expectedRevision: z.number().int().nonnegative(),
 }
 const saveInputs = {
