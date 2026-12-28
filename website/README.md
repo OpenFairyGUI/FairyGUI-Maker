@@ -27,8 +27,9 @@ pnpm preview  # 本地预览生产静态构建
 
 ## 官方示例工程与原生 Player 实拍图
 
-- `website/src/assets/showcase/player_*.png`：由 `examples/jelly-match-demo/` 经原生 LayaAir `3.4.4` Player 采集的 9 张高清实拍图（大厅中/英 + `en` Branch、七日签到、任务成就、商店礼包、排行榜、系统设置叠加大厅底图，以及局内战斗 HUD 对局态/胜利态叠加海岛暗海背景），在首页与 `/showcase/` 专题页展示。
-- `website/public/demos/jelly-match-demo.zip`：标准 POSIX 路径离线示例包，已配合 `website/public/_headers` 为 `/demos/*` 开放 `Access-Control-Allow-Origin: *`，支持 `https://editor.fairygui.dev/?asset=...&format=zip&name=JellyMatchDemo&projectKey=fairygui-maker-jelly-match-demo-v02&pkg=...&com=...` 远程深链一键导入及官网宽屏 `<dialog>` 懒加载在线交互预览。
+- `website/src/assets/showcase/player_*.png`：由 `examples/jelly-match-demo/` 经原生 LayaAir `3.4.4` Player 采集的 9 张横版实拍图（大厅中/英 + `en` Branch、七日签到、任务成就、商店礼包、排行榜、系统设置叠加大厅底图，以及局内战斗 HUD 对局态/胜利态叠加海岛暗海背景）。
+- `website/src/assets/showcase/slacker_*.png`：由 `examples/slacker-squad-demo/`（8 包 · 59 组件 · `App/GameShell` 五页签交互总装壳 + 9 屏）经原生 LayaAir `3.4.4` Player 采集的 16 张竖版实拍图（覆盖 `App/GameShell` 5 页签切换态/英文/`750×1624` 全面屏、主战场大招/胜利+Spine、装备强化、10 连奖励、深夜爬塔、战令、排行榜/茶水间俱乐部与系统设置+Spine）。
+- `website/public/demos/jelly-match-demo.zip` 与 `website/public/demos/slacker-squad-demo.zip`：标准 POSIX 路径离线示例包，已配合 `website/public/_headers` 为 `/demos/*` 开放 `Access-Control-Allow-Origin: *`，支持远程深链一键导入 `FairyGUI Editor Online` 及官网宽屏 `<dialog>` 懒加载在线交互预览。
   - `FairyGUI-Editor-Online` 生产部署流水线已默认注入 `VITE_TRUSTED_ASSET_ORIGINS=https://maker.fairygui.dev`，可跳过首次跨源导入确认弹窗。
 
 ## Cloudflare Pages 自动部署（`maker.fairygui.dev`）
@@ -42,7 +43,7 @@ pnpm preview  # 本地预览生产静态构建
 - **可选 Variables**：
   - `CF_PAGES_PROJECT_NAME`：默认 `fairygui-maker`
   - `CF_PAGES_PRODUCTION_BRANCH`：留空时自动查询 Cloudflare Pages API 获取项目当前 `production_branch`，确保 Direct Upload 始终命中生产环境而非 Preview
-- **构建产物**：`website/dist/`（包含 `public/_headers` 与 `public/demos/jelly-match-demo.zip`）
+- **构建产物**：`website/dist/`（包含 `public/_headers`、`public/demos/jelly-match-demo.zip` 与 `public/demos/slacker-squad-demo.zip`）
 - **Custom domain**：`maker.fairygui.dev`（在 `fairygui.dev` DNS 绑定至该 Cloudflare Pages 项目）
 
 上线后建议同步：

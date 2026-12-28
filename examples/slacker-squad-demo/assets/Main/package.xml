@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="ssman001">
+  <resources>
+    <component id="ssmn0001" name="HomePanel.xml" path="/" exported="true"/>
+    <image id="puybhmh9" name="bg_rooftop_stage.png" path="/ai_generated/" exported="true" width="750" height="1000"/>
+  </resources>
+  <publish name="Main">
+  </publish>
+</packageDescription>

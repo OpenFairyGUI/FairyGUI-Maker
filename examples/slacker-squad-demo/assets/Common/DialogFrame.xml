@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="680,940" idnum="20" opaque="false" extention="Label">
+  <displayList>
+    <image id="bg" name="bg" src="g26nlehy" xy="0,26" size="680,914" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="ribbon" name="ribbon" src="j2kkkzuz" xy="130,0" size="420,72" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </image>
+    <text id="title" name="title" text="五人摸鱼布阵" fontSize="32" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="4" shadowColor="#631405" shadowOffset="0,2" xy="156,6" size="368,54" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <component id="closeBtn" name="closeBtn" src="sscb0004" xy="616,12" size="68,68">
+      <relation target="" sidePair="right-right,top-top"/>
+      <Button/>
+    </component>
+  </displayList>
+  <Label/>
+</component>

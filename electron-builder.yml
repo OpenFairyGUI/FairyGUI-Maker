@@ -36,6 +36,8 @@ files:
 extraResources:
   - from: examples/jelly-match-demo
     to: examples/jelly-match-demo
+  - from: examples/slacker-squad-demo
+    to: examples/slacker-squad-demo
 win:
   icon: build/icon.ico
   target:

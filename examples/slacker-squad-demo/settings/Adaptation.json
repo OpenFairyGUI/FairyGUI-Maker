@@ -1,0 +1,28 @@
+{
+	"scaleMode": "scaleWithScreenSize",
+	"screenMathMode": "matchWidthOrHeight",
+	"designResolutionX": 750,
+	"designResolutionY": 1334,
+	"devices": [
+		{
+			"name": "WeChat Portrait 750x1334",
+			"width": 750,
+			"height": 1334
+		},
+		{
+			"name": "Fullscreen Tall 750x1624",
+			"width": 750,
+			"height": 1624
+		},
+		{
+			"name": "Android 1080x1920",
+			"width": 1080,
+			"height": 1920
+		},
+		{
+			"name": "Compact Portrait 750x1206",
+			"width": 750,
+			"height": 1206
+		}
+	]
+}

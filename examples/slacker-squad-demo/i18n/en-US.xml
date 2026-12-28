@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Activity/WelfarePanel -->
+  <string name="ssact001ssac0001-bannerHeadline" mz="bannerHeadline">7-Day Paid Check-In</string>
+  <string name="ssact001ssac0001-bannerHeadline-texts_0" mz="bannerHeadline">Slacker Season Pass</string>
+  <string name="ssact001ssac0001-bannerHeadline-texts_def" mz="bannerHeadline">7-Day Paid Check-In</string>
+  <string name="ssact001ssac0001-bannerSub" mz="bannerSub">Day 7 Free Mythic · Salted Fish King!</string>
+  <string name="ssact001ssac0001-bannerSub-texts_0" mz="bannerSub">Unlock Deluxe Pass · 50 Gold Chests!</string>
+  <string name="ssact001ssac0001-bannerSub-texts_def" mz="bannerSub">Day 7 Free Mythic · Salted Fish King!</string>
+  <string name="ssact001ssac0001-bannerTag" mz="bannerTag">Launch Worker Perks</string>
+  <string name="ssact001ssac0001-bannerTimer" mz="bannerTimer">Ends in: 11d 08h</string>
+  <string name="ssact001ssac0001-buyPassBtn" mz="buyPassBtn">Unlock Deluxe</string>
+  <string name="ssact001ssac0001-claimDay3Btn" mz="claimDay3Btn">Claim Day 3</string>
+  <string name="ssact001ssac0001-day1Card" mz="day1Card">Coins x200K</string>
+  <string name="ssact001ssac0001-day1Card-cp-dayTitle" mz="day1Card">Day 1 · Done</string>
+  <string name="ssact001ssac0001-day2Card" mz="day2Card">Gold Chest x5</string>
+  <string name="ssact001ssac0001-day2Card-cp-dayTitle" mz="day2Card">Day 2 · Done</string>
+  <string name="ssact001ssac0001-day3Card" mz="day3Card">Cat Shards x30</string>
+  <string name="ssact001ssac0001-day3Card-cp-dayTitle" mz="day3Card">Day 3 · Ready!</string>
+  <string name="ssact001ssac0001-day4Card" mz="day4Card">Shards x300</string>
+  <string name="ssact001ssac0001-day4Card-cp-dayTitle" mz="day4Card">Day 4</string>
+  <string name="ssact001ssac0001-day5Card" mz="day5Card">Mech Keyboard</string>
+  <string name="ssact001ssac0001-day5Card-cp-dayTitle" mz="day5Card">Day 5</string>
+  <string name="ssact001ssac0001-day6Card" mz="day6Card">Mythic x3</string>
+  <string name="ssact001ssac0001-day6Card-cp-dayTitle" mz="day6Card">Day 6</string>
+  <string name="ssact001ssac0001-day7Badge" mz="day7Badge">Day 7 Grand Prize · Mythic Hero</string>
+  <string name="ssact001ssac0001-day7Name" mz="day7Name">Salted Fish King (5★ Mythic)</string>
+  <string name="ssact001ssac0001-day7Sub" mz="day7Sub">Check in 7 days to recruit the ultimate Fish King + Plunger!</string>
+  <string name="ssact001ssac0001-passLevelTitle" mz="passLevelTitle">Pass Lv.18 · Master Slacker</string>
+  <string name="ssact001ssac0001-passList-0" mz="passList">Lv.17</string>
+  <string name="ssact001ssac0001-passList-0-freeCount" mz="passList">x150K</string>
+  <string name="ssact001ssac0001-passList-0-rowDesc" mz="passList">Deluxe: Gold Chest x5</string>
+  <string name="ssact001ssac0001-passList-1" mz="passList">Lv.18</string>
+  <string name="ssact001ssac0001-passList-1-rowDesc" mz="passList">Deluxe: Cat Shards x20</string>
+  <string name="ssact001ssac0001-passList-2" mz="passList">Lv.19</string>
+  <string name="ssact001ssac0001-passList-2-rowDesc" mz="passList">Deluxe: Mythic Chest x2</string>
+  <string name="ssact001ssac0001-passList-3" mz="passList">Lv.20</string>
+  <string name="ssact001ssac0001-passList-3-rowDesc" mz="passList">Max Tier: Fish King Shards x40</string>
+  <string name="ssact001ssac0001-passValueTip" mz="passValueTip">1200% value Gems &amp; Mythic Hero on Deluxe Pass!</string>
+  <string name="ssact001ssac0001-tabCheckin" mz="tabCheckin">7-Day Paid Check-In</string>
+  <string name="ssact001ssac0001-tabPass" mz="tabPass">Slacker Pass</string>
+  <!-- App/GameShell -->
+  <string name="ssapp001ssap0001-navChest" mz="navChest">Chests</string>
+  <string name="ssapp001ssap0001-navHero" mz="navHero">Heroes</string>
+  <string name="ssapp001ssap0001-navHome" mz="navHome">Battle</string>
+  <string name="ssapp001ssap0001-navSquad" mz="navSquad">Squad</string>
+  <string name="ssapp001ssap0001-navWelfare" mz="navWelfare">Perks</string>
+  <!-- Campaign/TowerPanel -->
+  <string name="sscmp001sscm0001-challengeTowerBtn" mz="challengeTowerBtn">Fight 108F</string>
+  <string name="sscmp001sscm0001-clearDialog" mz="clearDialog">108F Cleared!</string>
+  <string name="sscmp001sscm0001-clearSubLoot" mz="clearSubLoot">Sent: Gold Chest x3 · 400 Gems · 200 Shards</string>
+  <string name="sscmp001sscm0001-clearTime" mz="clearTime">Time 00:36 · New Personal Best!</string>
+  <string name="sscmp001sscm0001-floor107Desc" mz="floor107Desc">Sweep daily for free Shards &amp; Coins</string>
+  <string name="sscmp001sscm0001-floor107Title" mz="floor107Title">107F · Pantry Supply Floor (Cleared)</string>
+  <string name="sscmp001sscm0001-floor108Desc" mz="floor108Desc">Clear: Gold Chest x3 · 400 Gems · 200 Shards</string>
+  <string name="sscmp001sscm0001-floor108TagLbl" mz="floor108TagLbl">Current Floor</string>
+  <string name="sscmp001sscm0001-floor108Title" mz="floor108Title">108F · Monday Standup Gate</string>
+  <string name="sscmp001sscm0001-floor109Desc" mz="floor109Desc">Rec. 1.42M · Reward: 240 Shards</string>
+  <string name="sscmp001sscm0001-floor109Title" mz="floor109Title">109F · Spec Review Floor</string>
+  <string name="sscmp001sscm0001-floor110Desc" mz="floor110Desc">Rec. 1.60M · First Clear: Mythic Chest x2</string>
+  <string name="sscmp001sscm0001-floor110Lock" mz="floor110Lock">Clear 109F to Unlock</string>
+  <string name="sscmp001sscm0001-floor110Title" mz="floor110Title">110F · CEO Suite (Final Boss)</string>
+  <string name="sscmp001sscm0001-lootTx1" mz="lootTx1">Gold x3</string>
+  <string name="sscmp001sscm0001-lootTx2" mz="lootTx2">Gems x400</string>
+  <string name="sscmp001sscm0001-lootTx3" mz="lootTx3">Shards x200</string>
+  <string name="sscmp001sscm0001-nextFloorBtn" mz="nextFloorBtn">Climb to 109F</string>
+  <string name="sscmp001sscm0001-speedrunText" mz="speedrunText">Server First: PaidSlacker (1.28M) · 0m42s</string>
+  <string name="sscmp001sscm0001-sweepTowerBtn" mz="sweepTowerBtn">Quick Sweep</string>
+  <string name="sscmp001sscm0001-towerRewardLbl" mz="towerRewardLbl">108F Guaranteed Clear Loot</string>
+  <string name="sscmp001sscm0001-towerSub" mz="towerSub">Mythic Chest every 10F · Power Advantage +18%</string>
+  <string name="sscmp001sscm0001-towerTicketLbl" mz="towerTicketLbl">Free Sweeps Today: 2 / 2</string>
+  <string name="sscmp001sscm0001-towerTitle" mz="towerTitle">KPI Tower · Floor 108</string>
+  <!-- Common/BtnPrimary -->
+  <string name="sscom001sscb0001-title" mz="title">OK</string>
+  <!-- Common/BtnGreen -->
+  <string name="sscom001sscb0002-title" mz="title">Upgrade</string>
+  <!-- Common/BtnBlue -->
+  <string name="sscom001sscb0003-title" mz="title">Claim Free</string>
+  <!-- Common/BtnTab -->
+  <string name="sscom001sscb0005-title" mz="title">All</string>
+  <!-- Common/BtnNavTab -->
+  <string name="sscom001sscb0006-title" mz="title">Home</string>
+  <!-- Common/BtnRed -->
+  <string name="sscom001sscb0007-title" mz="title">Challenge</string>
+  <!-- Common/BtnSideEvent -->
+  <string name="sscom001sscb0008-title" mz="title">7-Day</string>
+  <!-- Common/CurrencyPill -->
+  <string name="sscom001sscc0003-title" mz="title">568K</string>
+  <!-- Common/HeroCardSlot -->
+  <string name="sscom001sscc0004-deployedLabel" mz="deployedLabel">Active</string>
+  <string name="sscom001sscc0004-levelText" mz="levelText">Lv.220</string>
+  <string name="sscom001sscc0004-starsText" mz="starsText">★★★★★</string>
+  <string name="sscom001sscc0004-title" mz="title">Slacker Cat</string>
+  <!-- Common/DialogFrame -->
+  <string name="sscom001sscc0006-title" mz="title">5-Hero Squad</string>
+  <!-- Common/SquadSlot -->
+  <string name="sscom001sscc0007-levelText" mz="levelText">Lv.220</string>
+  <string name="sscom001sscc0007-nameText" mz="nameText">Slacker Cat</string>
+  <!-- Common/ChestRewardItem -->
+  <string name="sscom001sscc0008-nameText" mz="nameText">Cat Shards</string>
+  <!-- Common/ComboItem -->
+  <string name="sscom001sscc0013-title" mz="title">English</string>
+  <!-- Common/ComboBoxComic -->
+  <string name="sscom001sscc0015-title" mz="title">English</string>
+  <!-- Common/SlackerMascot -->
+  <string name="sscom001sscc0016-caption" mz="caption">Slacker Cat</string>
+  <!-- Common/SignInDayCard -->
+  <string name="sscom001sscc0017-dayTitle" mz="dayTitle">Day 1</string>
+  <string name="sscom001sscc0017-title" mz="title">300 Gems</string>
+  <!-- Common/PassRowItem -->
+  <string name="sscom001sscc0018-freeCount" mz="freeCount">x150K</string>
+  <string name="sscom001sscc0018-rowDesc" mz="rowDesc">Gold Chests via Pass</string>
+  <string name="sscom001sscc0018-statusText" mz="statusText">Locked</string>
+  <string name="sscom001sscc0018-statusText-texts_0" mz="statusText">Free Claimed ✓</string>
+  <string name="sscom001sscc0018-statusText-texts_1" mz="statusText">Claim Now!</string>
+  <string name="sscom001sscc0018-statusText-texts_def" mz="statusText">Level Up Pass</string>
+  <string name="sscom001sscc0018-title" mz="title">Lv.18</string>
+  <!-- Common/RankRowItem -->
+  <string name="sscom001sscc0019-powerText" mz="powerText">1.98M</string>
+  <string name="sscom001sscc0019-subText" mz="subText">Club: Paid Slackers HQ</string>
+  <string name="sscom001sscc0019-title" mz="title">Early-Exit Turtle</string>
+  <!-- Growth/HeroPanel -->
+  <string name="ssgrw001ssgw0001-collectSummary" mz="collectSummary">Collected 6 / 6 · Full Roster</string>
+  <string name="ssgrw001ssgw0001-detailName" mz="detailName">Slacker Cat · Carry</string>
+  <string name="ssgrw001ssgw0001-detailPowerLbl" mz="detailPowerLbl">Hero Power</string>
+  <string name="ssgrw001ssgw0001-detailPowerVal" mz="detailPowerVal">642K</string>
+  <string name="ssgrw001ssgw0001-detailStars" mz="detailStars">★★★★★</string>
+  <string name="ssgrw001ssgw0001-heroCoinPill" mz="heroCoinPill">568K</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0" mz="heroGrid">Slacker Cat</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0-levelText" mz="heroGrid">Lv.220</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0-starsText" mz="heroGrid">★★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1" mz="heroGrid">Grinder Shiba</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1-levelText" mz="heroGrid">Lv.200</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1-starsText" mz="heroGrid">★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2" mz="heroGrid">PPT Pigeon</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2-levelText" mz="heroGrid">Lv.185</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2-starsText" mz="heroGrid">★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3" mz="heroGrid">Thermos Turtle</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3-levelText" mz="heroGrid">Lv.180</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3-starsText" mz="heroGrid">★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4" mz="heroGrid">Express Rabbit</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4-levelText" mz="heroGrid">Lv.160</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4-starsText" mz="heroGrid">★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5" mz="heroGrid">Salted Fish King</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5-levelText" mz="heroGrid">Lv.150</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5-starsText" mz="heroGrid">★★★★★</string>
+  <string name="ssgrw001ssgw0001-levelUpBtn" mz="levelUpBtn">Level Up x10</string>
+  <string name="ssgrw001ssgw0001-pageTitle" mz="pageTitle">Hero Roster</string>
+  <string name="ssgrw001ssgw0001-skillDesc" mz="skillDesc">Team SPD +35% &amp; 260% CRIT DMG to KPI Boss</string>
+  <string name="ssgrw001ssgw0001-skillTitle" mz="skillTitle">Ult · Paid Break (Lv.5)</string>
+  <string name="ssgrw001ssgw0001-starUpBtn" mz="starUpBtn">Promote</string>
+  <string name="ssgrw001ssgw0001-statAtkLbl" mz="statAtkLbl">ATK</string>
+  <string name="ssgrw001ssgw0001-statHpLbl" mz="statHpLbl">HP</string>
+  <string name="ssgrw001ssgw0001-statSpdLbl" mz="statSpdLbl">SPD</string>
+  <string name="ssgrw001ssgw0001-tabAll" mz="tabAll">All</string>
+  <string name="ssgrw001ssgw0001-tabGrinder" mz="tabGrinder">Grinders</string>
+  <string name="ssgrw001ssgw0001-tabLegend" mz="tabLegend">Mythic</string>
+  <string name="ssgrw001ssgw0001-tabSlacker" mz="tabSlacker">Slackers</string>
+  <string name="ssgrw001ssgw0001-upgradeHint" mz="upgradeHint">Cost: 12.5K Coins · 10/10 Shards Ready!</string>
+  <string name="ssgrw001ssgw0001-upgradeHint-texts_0" mz="upgradeHint">Max Rank · Team Aura +25%!</string>
+  <string name="ssgrw001ssgw0001-upgradeHint-texts_def" mz="upgradeHint">Cost: 12.5K Coins · 10/10 Shards Ready!</string>
+  <!-- Growth/ChestPanel -->
+  <string name="ssgrw001ssgw0002-chestDropDesc" mz="chestDropDesc">Guaranteed Orange Shards · +20 Pts</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_0" mz="chestDropDesc">Coins &amp; Rare/Epic Shards · +1 Pt</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_1" mz="chestDropDesc">Epic/Orange Heroes &amp; Gear · +10 Pts</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_2" mz="chestDropDesc">Guaranteed Orange Shards · +20 Pts</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_3" mz="chestDropDesc">High Mythic Hero &amp; Gear Rate · +50 Pts</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_def" mz="chestDropDesc">Guaranteed Orange Shards · +20 Pts</string>
+  <string name="ssgrw001ssgw0002-chestFootHint" mz="chestFootHint">Tip: x10 opens trigger Crit Bonus automatically!</string>
+  <string name="ssgrw001ssgw0002-chestNameText" mz="chestNameText">Gold Bonus Chest (15)</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_0" mz="chestNameText">Wood Crate (48)</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_1" mz="chestNameText">Bronze Chest (22)</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_2" mz="chestNameText">Gold Bonus Chest (15)</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_3" mz="chestNameText">Mythic Chest (6)</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_def" mz="chestNameText">Gold Bonus Chest (15)</string>
+  <string name="ssgrw001ssgw0002-chestPageTitle" mz="chestPageTitle">Bonus Chest Gala</string>
+  <string name="ssgrw001ssgw0002-claimAllBtn" mz="claimAllBtn">Claim All</string>
+  <string name="ssgrw001ssgw0002-milestoneTitle" mz="milestoneTitle">Round Points</string>
+  <string name="ssgrw001ssgw0002-msLbl1" mz="msLbl1">250pt</string>
+  <string name="ssgrw001ssgw0002-msLbl2" mz="msLbl2">500pt</string>
+  <string name="ssgrw001ssgw0002-msLbl3" mz="msLbl3">750pt</string>
+  <string name="ssgrw001ssgw0002-msLbl4" mz="msLbl4">1000pt</string>
+  <string name="ssgrw001ssgw0002-openOneBtn" mz="openOneBtn">Open x1</string>
+  <string name="ssgrw001ssgw0002-openTenBtn" mz="openTenBtn">Open x10</string>
+  <string name="ssgrw001ssgw0002-rewardDialog" mz="rewardDialog">x10 Mega Jackpot!</string>
+  <string name="ssgrw001ssgw0002-roundLabel" mz="roundLabel">Round 3 · 1000 Pts for Mythic Shards</string>
+  <string name="ssgrw001ssgw0002-rwItem1-cp-nameText" mz="rwItem1">Cat Shards</string>
+  <string name="ssgrw001ssgw0002-rwItem2-cp-nameText" mz="rwItem2">Shiba Shards</string>
+  <string name="ssgrw001ssgw0002-rwItem3-cp-nameText" mz="rwItem3">Mech Keyboard</string>
+  <string name="ssgrw001ssgw0002-rwItem4-cp-nameText" mz="rwItem4">Pigeon Shards</string>
+  <string name="ssgrw001ssgw0002-rwItem5-cp-nameText" mz="rwItem5">Slacker Gems</string>
+  <string name="ssgrw001ssgw0002-rwItem6-cp-countText" mz="rwItem6">x500K</string>
+  <string name="ssgrw001ssgw0002-rwItem6-cp-nameText" mz="rwItem6">Slacker Coins</string>
+  <string name="ssgrw001ssgw0002-tierBronze" mz="tierBronze">Bronze x22</string>
+  <string name="ssgrw001ssgw0002-tierGold" mz="tierGold">Gold x15</string>
+  <string name="ssgrw001ssgw0002-tierMythic" mz="tierMythic">Mythic x6</string>
+  <string name="ssgrw001ssgw0002-tierWood" mz="tierWood">Wood x48</string>
+  <!-- Growth/SquadPopup -->
+  <string name="ssgrw001ssgw0003-autoSquadBtn" mz="autoSquadBtn">Auto Best</string>
+  <string name="ssgrw001ssgw0003-backRowTitle" mz="backRowTitle">Backline Carries · 3</string>
+  <string name="ssgrw001ssgw0003-dialogFrame" mz="dialogFrame">5-Hero Squad</string>
+  <string name="ssgrw001ssgw0003-equipRowTitle" mz="equipRowTitle">Carry Slacker Cat · 4 Gear Slots</string>
+  <string name="ssgrw001ssgw0003-frontRowTitle" mz="frontRowTitle">Frontline Tanks · 2</string>
+  <string name="ssgrw001ssgw0003-saveSquadBtn" mz="saveSquadBtn">Save Squad</string>
+  <string name="ssgrw001ssgw0003-slotBack1-cp-levelText" mz="slotBack1">Lv.220</string>
+  <string name="ssgrw001ssgw0003-slotBack1-cp-nameText" mz="slotBack1">Slacker Cat</string>
+  <string name="ssgrw001ssgw0003-slotBack2-cp-levelText" mz="slotBack2">Lv.185</string>
+  <string name="ssgrw001ssgw0003-slotBack2-cp-nameText" mz="slotBack2">PPT Pigeon</string>
+  <string name="ssgrw001ssgw0003-slotBack3Empty-cp-nameText" mz="slotBack3Empty">Tap to Deploy</string>
+  <string name="ssgrw001ssgw0003-slotBack3Filled-cp-levelText" mz="slotBack3Filled">Lv.160</string>
+  <string name="ssgrw001ssgw0003-slotBack3Filled-cp-nameText" mz="slotBack3Filled">Express Rabbit</string>
+  <string name="ssgrw001ssgw0003-slotFront1-cp-levelText" mz="slotFront1">Lv.180</string>
+  <string name="ssgrw001ssgw0003-slotFront1-cp-nameText" mz="slotFront1">Thermos Turtle</string>
+  <string name="ssgrw001ssgw0003-slotFront2-cp-levelText" mz="slotFront2">Lv.200</string>
+  <string name="ssgrw001ssgw0003-slotFront2-cp-nameText" mz="slotFront2">Grinder Shiba</string>
+  <string name="ssgrw001ssgw0003-squadPowerLbl" mz="squadPowerLbl">Squad Power</string>
+  <string name="ssgrw001ssgw0003-squadPowerVal" mz="squadPowerVal">1.28M</string>
+  <string name="ssgrw001ssgw0003-synergyText" mz="synergyText">Synergy: 3 Slackers · ATK +15% · CRIT +8%</string>
+  <string name="ssgrw001ssgw0003-synergyText-texts_0" mz="synergyText">Add 1 more hero for full 5-Hero bonus!</string>
+  <string name="ssgrw001ssgw0003-synergyText-texts_def" mz="synergyText">Synergy: 3 Slackers · ATK +15% · CRIT +8%</string>
+  <!-- Growth/EquipForgePopup -->
+  <string name="ssgrw001ssgw0004-costTitle" mz="costTitle">Materials</string>
+  <string name="ssgrw001ssgw0004-deltaHeader" mz="deltaHeader">Upgrade Preview (Lv.30 → Lv.31)</string>
+  <string name="ssgrw001ssgw0004-dialogFrame" mz="dialogFrame">Artifact Forge</string>
+  <string name="ssgrw001ssgw0004-equipFullName" mz="equipFullName">Silent Mech Keyboard · +30</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_0" mz="equipFullName">Silent Mech Keyboard · +30</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_1" mz="equipFullName">Goji Health Thermos · +25</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_2" mz="equipFullName">Boss-Mute Headset · +20</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_3" mz="equipFullName">Nap Rocket Chair · +28</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_def" mz="equipFullName">Silent Mech Keyboard · +30</string>
+  <string name="ssgrw001ssgw0004-forgeOnceBtn" mz="forgeOnceBtn">Forge x1</string>
+  <string name="ssgrw001ssgw0004-forgeTenBtn" mz="forgeTenBtn">Forge x10</string>
+  <string name="ssgrw001ssgw0004-matVal1" mz="matVal1">Shards 480/120</string>
+  <string name="ssgrw001ssgw0004-matVal2" mz="matVal2">25.0K</string>
+  <string name="ssgrw001ssgw0004-stat1Arr" mz="stat1Arr">→</string>
+  <string name="ssgrw001ssgw0004-stat1Lbl" mz="stat1Lbl">Core ATK</string>
+  <string name="ssgrw001ssgw0004-stat2Arr" mz="stat2Arr">→</string>
+  <string name="ssgrw001ssgw0004-stat2Lbl" mz="stat2Lbl">Slacker CRIT</string>
+  <string name="ssgrw001ssgw0004-stat3Lbl" mz="stat3Lbl">Artifact Power</string>
+  <string name="ssgrw001ssgw0004-stat3Val" mz="stat3Val">+186K</string>
+  <string name="ssgrw001ssgw0004-tabChair" mz="tabChair">Chair</string>
+  <string name="ssgrw001ssgw0004-tabHeadset" mz="tabHeadset">Headset</string>
+  <string name="ssgrw001ssgw0004-tabKeyboard" mz="tabKeyboard">Keyboard</string>
+  <string name="ssgrw001ssgw0004-tabMug" mz="tabMug">Thermos</string>
+  <!-- Main/HomePanel -->
+  <string name="ssman001ssmn0001-bossTagLabel" mz="bossTagLabel">KPI Boss</string>
+  <string name="ssman001ssmn0001-challengeBossBtn" mz="challengeBossBtn">Fight Boss</string>
+  <string name="ssman001ssmn0001-coinPill" mz="coinPill">568K</string>
+  <string name="ssman001ssmn0001-dmgPop" mz="dmgPop">-884K</string>
+  <string name="ssman001ssmn0001-dmgPop-texts_0" mz="dmgPop">-2.45M</string>
+  <string name="ssman001ssmn0001-dmgPop-texts_def" mz="dmgPop">-884K</string>
+  <string name="ssman001ssmn0001-fastIdleBtn" mz="fastIdleBtn">Quick Idle 2H</string>
+  <string name="ssman001ssmn0001-heroSpeechText" mz="heroSpeechText">Boss coming! Alt+Tab!</string>
+  <string name="ssman001ssmn0001-idleChestLabel" mz="idleChestLabel">Loot Full</string>
+  <string name="ssman001ssmn0001-nextStageBtn" mz="nextStageBtn">Next: Stage 109</string>
+  <string name="ssman001ssmn0001-powerTitle" mz="powerTitle">Power</string>
+  <string name="ssman001ssmn0001-powerValue" mz="powerValue">1.28M</string>
+  <string name="ssman001ssmn0001-questGoBtn" mz="questGoBtn">Go</string>
+  <string name="ssman001ssmn0001-questSub" mz="questSub">Reward: 500 Gems · 200K Coins</string>
+  <string name="ssman001ssmn0001-questTitle" mz="questTitle">Quest · Open 10 Bonus Chests (7/10)</string>
+  <string name="ssman001ssmn0001-quickHeroName" mz="quickHeroName">Carry · Slacker Cat Lv.220</string>
+  <string name="ssman001ssmn0001-quickHeroStat" mz="quickHeroStat">ATK 48.6K · Cost 12.5K Coins</string>
+  <string name="ssman001ssmn0001-quickUpBtn" mz="quickUpBtn">Lv +10</string>
+  <string name="ssman001ssmn0001-sideForgeBtn" mz="sideForgeBtn">Forge</string>
+  <string name="ssman001ssmn0001-sideGiftBtn" mz="sideGiftBtn">7-Day</string>
+  <string name="ssman001ssmn0001-sideRankBtn" mz="sideRankBtn">Rank</string>
+  <string name="ssman001ssmn0001-sideSettingsBtn" mz="sideSettingsBtn">Setup</string>
+  <string name="ssman001ssmn0001-sideTowerBtn" mz="sideTowerBtn">Tower</string>
+  <string name="ssman001ssmn0001-stageLabel" mz="stageLabel">Stage 108 · Monday KPI Boss</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_0" mz="stageLabel">BOSS RAGE · Overtime Attack!</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_1" mz="stageLabel">Stage 108 Cleared · Victory!</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_def" mz="stageLabel">Stage 108 · Monday KPI Boss</string>
+  <string name="ssman001ssmn0001-vicDrop1-cp-nameText" mz="vicDrop1">Gold Chest</string>
+  <string name="ssman001ssmn0001-vicDrop2-cp-nameText" mz="vicDrop2">Slacker Gems</string>
+  <string name="ssman001ssmn0001-vicDrop3-cp-countText" mz="vicDrop3">x500K</string>
+  <string name="ssman001ssmn0001-vicDrop3-cp-nameText" mz="vicDrop3">Slacker Coins</string>
+  <string name="ssman001ssmn0001-victoryDesc" mz="victoryDesc">Dodged Monday KPI Crunch · Loot Claimed!</string>
+  <string name="ssman001ssmn0001-victoryDialog" mz="victoryDialog">Stage Victory!</string>
+  <string name="ssman001ssmn0001-vipTag" mz="vipTag">Lv.88 · VIP Slacker</string>
+  <!-- Social/RankAndClubPopup -->
+  <string name="sssoc001ssso0001-clubActHint" mz="clubActHint">Reach 2000 for Gold Chest x2 &amp; 500 Shards</string>
+  <string name="sssoc001ssso0001-clubActTitle" mz="clubActTitle">Daily Club Coffee Check-In</string>
+  <string name="sssoc001ssso0001-clubBossChances" mz="clubBossChances">Free Raid Attempts: 2 / 3</string>
+  <string name="sssoc001ssso0001-clubBossLoot" mz="clubBossLoot">Clear Pool: 600 Gems + Mythic Chest x1</string>
+  <string name="sssoc001ssso0001-clubBossTitle" mz="clubBossTitle">Club Raid · Weekly Report Boss Lv.50</string>
+  <string name="sssoc001ssso0001-clubBuff" mz="clubBuff">Club Buff: Idle Coins +15% · Chest Pts +10%</string>
+  <string name="sssoc001ssso0001-clubCheckInBtn" mz="clubCheckInBtn">Buy Coffee</string>
+  <string name="sssoc001ssso0001-clubContribTitle" mz="clubContribTitle">Today's Raid Damage Board</string>
+  <string name="sssoc001ssso0001-clubMemberList-0" mz="clubMemberList">Leader · PaidSlacker</string>
+  <string name="sssoc001ssso0001-clubMemberList-0-powerText" mz="clubMemberList">8.42M</string>
+  <string name="sssoc001ssso0001-clubMemberList-0-subText" mz="clubMemberList">Raid Hits Today: 3/3</string>
+  <string name="sssoc001ssso0001-clubMemberList-1" mz="clubMemberList">Co-Lead · Grinder Shiba</string>
+  <string name="sssoc001ssso0001-clubMemberList-1-powerText" mz="clubMemberList">6.98M</string>
+  <string name="sssoc001ssso0001-clubMemberList-1-subText" mz="clubMemberList">Raid Hits Today: 3/3</string>
+  <string name="sssoc001ssso0001-clubMeta" mz="clubMeta">Members 28/30 · Weekly Activity #1</string>
+  <string name="sssoc001ssso0001-clubName" mz="clubName">Paid Slackers HQ · Lv.12</string>
+  <string name="sssoc001ssso0001-clubRaidBtn" mz="clubRaidBtn">Start Club Raid</string>
+  <string name="sssoc001ssso0001-dialogFrame" mz="dialogFrame">Ranks &amp; Tea Club</string>
+  <string name="sssoc001ssso0001-rankList-0" mz="rankList">Thermos Sage</string>
+  <string name="sssoc001ssso0001-rankList-0-powerText" mz="rankList">2.15M</string>
+  <string name="sssoc001ssso0001-rankList-0-subText" mz="rankList">Club: Paid Slackers HQ</string>
+  <string name="sssoc001ssso0001-rankList-1" mz="rankList">Delivery Flash</string>
+  <string name="sssoc001ssso0001-rankList-1-powerText" mz="rankList">1.92M</string>
+  <string name="sssoc001ssso0001-rankList-1-subText" mz="rankList">Club: Power Nap Squad</string>
+  <string name="sssoc001ssso0001-rankList-2" mz="rankList">Salted Boss</string>
+  <string name="sssoc001ssso0001-rankList-2-powerText" mz="rankList">1.76M</string>
+  <string name="sssoc001ssso0001-rankList-2-subText" mz="rankList">Club: Pantry Alliance</string>
+  <string name="sssoc001ssso0001-rankList-3" mz="rankList">Desk Ninja</string>
+  <string name="sssoc001ssso0001-rankList-3-powerText" mz="rankList">1.54M</string>
+  <string name="sssoc001ssso0001-rankList-3-subText" mz="rankList">Club: Friday 5PM Exit</string>
+  <string name="sssoc001ssso0001-selfRankHint" mz="selfRankHint">Only 42K behind next rank!</string>
+  <string name="sssoc001ssso0001-selfRankName" mz="selfRankName">My Power (Top 5% Server)</string>
+  <string name="sssoc001ssso0001-selfRankVal" mz="selfRankVal">1.28M</string>
+  <string name="sssoc001ssso0001-tabClub" mz="tabClub">Tea-Room Club</string>
+  <string name="sssoc001ssso0001-tabRank" mz="tabRank">Server Leaderboard</string>
+  <string name="sssoc001ssso0001-top1Club" mz="top1Club">Club: Paid Slackers HQ · 110F 1st</string>
+  <string name="sssoc001ssso0001-top1Name" mz="top1Name">#1 PaidSlacker</string>
+  <string name="sssoc001ssso0001-top1Power" mz="top1Power">3.26M</string>
+  <string name="sssoc001ssso0001-top2Club" mz="top2Club">Club: Pantry Alliance</string>
+  <string name="sssoc001ssso0001-top2Name" mz="top2Name">Caffeine Grinder</string>
+  <string name="sssoc001ssso0001-top2Power" mz="top2Power">2.94M</string>
+  <string name="sssoc001ssso0001-top3Club" mz="top3Club">Club: Friday 5PM Exit</string>
+  <string name="sssoc001ssso0001-top3Name" mz="top3Name">PPT Mastermind</string>
+  <string name="sssoc001ssso0001-top3Power" mz="top3Power">2.68M</string>
+  <!-- System/SettingsPopup -->
+  <string name="sssys001sssy0001-accountUid" mz="accountUid">UID: SSQ-8866-2026 · Server 108</string>
+  <string name="sssys001sssy0001-audioSectionTitle" mz="audioSectionTitle">Audio &amp; SFX</string>
+  <string name="sssys001sssy0001-bgmLbl" mz="bgmLbl">BGM Volume</string>
+  <string name="sssys001sssy0001-codeLbl" mz="codeLbl">Gift Code</string>
+  <string name="sssys001sssy0001-codeValue" mz="codeValue">SLACKER888</string>
+  <string name="sssys001sssy0001-dialogFrame" mz="dialogFrame">System Settings</string>
+  <string name="sssys001sssy0001-langCombo" mz="langCombo">English</string>
+  <string name="sssys001sssy0001-langCombo-0" mz="langCombo">English</string>
+  <string name="sssys001sssy0001-langCombo-1" mz="langCombo">English</string>
+  <string name="sssys001sssy0001-langCombo-2" mz="langCombo">日本語</string>
+  <string name="sssys001sssy0001-langLbl" mz="langLbl">Language</string>
+  <string name="sssys001sssy0001-optAutoChestLbl" mz="optAutoChestLbl">Auto-Open Wood Crates</string>
+  <string name="sssys001sssy0001-optCritShakeLbl" mz="optCritShakeLbl">Crit Screen Shake &amp; Floating Numbers</string>
+  <string name="sssys001sssy0001-optPowerSaveLbl" mz="optPowerSaveLbl">Boss-Mode Dimmed Power Saver</string>
+  <string name="sssys001sssy0001-redeemBtn" mz="redeemBtn">Redeem</string>
+  <string name="sssys001sssy0001-saveSettingsBtn" mz="saveSettingsBtn">Save &amp; Close</string>
+  <string name="sssys001sssy0001-sfxLbl" mz="sfxLbl">SFX Volume</string>
+  <string name="sssys001sssy0001-toggleSectionTitle" mz="toggleSectionTitle">Idle &amp; Display Preferences</string>
+  <string name="sssys001sssy0001-versionHint" mz="versionHint">SlackerSquadDemo v2.0 · LayaAir 3.4.4</string>
+</resources>

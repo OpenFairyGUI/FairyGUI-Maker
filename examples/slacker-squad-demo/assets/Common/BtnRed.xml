@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="240,76" pivot="0.5,0.5" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver,4,disabled" selected="0"/>
+  <displayList>
+    <image id="bg" name="bg" src="cob8r8ef" xy="0,0" size="240,76" touchable="false">
+      <gearLook controller="button" pages="4" values="0.65,0,1,0" default="1,0,0,1" ease="Linear" duration="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="title" name="title" text="立即挑战" fontSize="28" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#63080e" strokeSize="4" shadowColor="#241811" shadowOffset="0,2" xy="16,6" size="208,58" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <Button sound="ui://sscom001x5nfu0xa" downEffect="scale" downEffectValue="0.95"/>
+</component>

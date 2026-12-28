@@ -1,0 +1,24 @@
+info face="comic_num" size=48 colored=false resizable=true spacing=3,3
+common lineHeight=56 base=56 scaleW=173 scaleH=176 pages=1
+page id=0 file="comic_num_atlas.png"
+char id=37 x=0 y=48 width=37 height=44 xoffset=0 yoffset=12 xadvance=38 chnl=15
+char id=43 x=28 y=142 width=29 height=32 xoffset=0 yoffset=18 xadvance=30 chnl=15
+char id=44 x=79 y=142 width=15 height=21 xoffset=0 yoffset=35 xadvance=16 chnl=15
+char id=45 x=97 y=142 width=23 height=17 xoffset=0 yoffset=24 xadvance=24 chnl=15
+char id=46 x=123 y=142 width=15 height=17 xoffset=-1 yoffset=39 xadvance=13 chnl=15
+char id=47 x=28 y=95 width=25 height=44 xoffset=0 yoffset=12 xadvance=26 chnl=15
+char id=48 x=0 y=0 width=31 height=45 xoffset=0 yoffset=11 xadvance=32 chnl=15
+char id=49 x=141 y=95 width=25 height=42 xoffset=0 yoffset=14 xadvance=26 chnl=15
+char id=50 x=40 y=48 width=31 height=44 xoffset=0 yoffset=12 xadvance=32 chnl=15
+char id=51 x=34 y=0 width=31 height=45 xoffset=0 yoffset=11 xadvance=32 chnl=15
+char id=52 x=74 y=48 width=31 height=44 xoffset=0 yoffset=12 xadvance=32 chnl=15
+char id=53 x=68 y=0 width=31 height=45 xoffset=0 yoffset=11 xadvance=32 chnl=15
+char id=54 x=102 y=0 width=31 height=45 xoffset=0 yoffset=11 xadvance=32 chnl=15
+char id=55 x=0 y=95 width=25 height=44 xoffset=0 yoffset=12 xadvance=26 chnl=15
+char id=56 x=108 y=48 width=31 height=44 xoffset=0 yoffset=12 xadvance=32 chnl=15
+char id=57 x=136 y=0 width=31 height=45 xoffset=0 yoffset=11 xadvance=32 chnl=15
+char id=58 x=60 y=142 width=16 height=31 xoffset=0 yoffset=25 xadvance=17 chnl=15
+char id=75 x=142 y=48 width=31 height=44 xoffset=0 yoffset=12 xadvance=32 chnl=15
+char id=77 x=101 y=95 width=37 height=43 xoffset=0 yoffset=13 xadvance=38 chnl=15
+char id=87 x=56 y=95 width=42 height=43 xoffset=0 yoffset=13 xadvance=43 chnl=15
+char id=120 x=0 y=142 width=25 height=34 xoffset=0 yoffset=22 xadvance=26 chnl=15

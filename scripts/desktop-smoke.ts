@@ -69,6 +69,7 @@ try {
     resvgBytes: number
     desktopEnabled: boolean
     jellySampleAvailable?: boolean
+    slackerSampleAvailable?: boolean
     psdPluginHealthy?: boolean
     figmaPluginHealthy?: boolean
     openedProjectName: string | null
@@ -82,6 +83,7 @@ try {
   assert.equal(report.windowStateCheck, true, "Custom frameless window state IPC must return structured boolean state")
   assert.equal(report.desktopEnabled, true)
   assert.equal(report.jellySampleAvailable, true, "Bundled jelly-match-demo sample project must be discoverable")
+  assert.equal(report.slackerSampleAvailable, true, "Bundled slacker-squad-demo sample project must be discoverable")
   assert.equal(report.psdPluginHealthy, true, "Builtin PSD design plugin worker must pass health check")
   assert.equal(report.figmaPluginHealthy, true, "Builtin Figma design plugin worker must pass health check")
   assert.equal(report.openedProjectName, "SmokeProject")

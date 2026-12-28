@@ -1,0 +1,103 @@
+---
+import DemoShowcase from './DemoShowcase.astro';
+
+interface Props {
+  lang?: 'zh' | 'en';
+}
+
+const { lang = 'zh' } = Astro.props;
+const isEn = lang === 'en';
+const switcherId = `dual-demo-${lang}`;
+---
+
+<div class="fgm-dual-showcase not-content" data-fgm-dual-showcase={switcherId}>
+  <div
+    class="fgm-dual-switcher"
+    role="group"
+    aria-label={isEn ? 'Choose official demo project' : '选择官方示例工程'}
+  >
+    <button
+      type="button"
+      class="fgm-dual-option"
+      aria-pressed="true"
+      data-dual-target="jelly"
+    >
+      <span class="fgm-dual-option-head">
+        <strong>{isEn ? 'Jelly Match UI' : '《果冻消消乐》'}</strong>
+        <span class="fgm-pill">{isEn ? 'Landscape · 1920×1080' : '横版 · 1920×1080'}</span>
+      </span>
+      <span class="fgm-dual-option-sub">
+        {isEn
+          ? '7-screen casual game · 7 pkgs / 56 components · 3 locales + en Branch + Spine + PSD'
+          : '7 屏糖果休闲风 · 7 包 56 组件 · 三语 + en 分支 + Spine + 同画风 PSD'}
+      </span>
+    </button>
+
+    <button
+      type="button"
+      class="fgm-dual-option"
+      aria-pressed="false"
+      data-dual-target="slacker"
+    >
+      <span class="fgm-dual-option-head">
+        <strong>{isEn ? 'Slacker Squad RPG' : '《摸鱼大魔王》'}</strong>
+        <span class="fgm-pill fgm-pill--accent">{isEn ? 'Portrait · 750×1334' : '竖版 · 750×1334'}</span>
+      </span>
+      <span class="fgm-dual-option-sub">
+        {isEn
+          ? '9-screen comic idle RPG · 8 pkgs / 59 components · Interactive 5-tab App/GameShell + Spine'
+          : '9 屏粗墨线放置 RPG · 8 包 59 组件 · 五页签可点切屏总装壳 + 三语 + Spine 4.1'}
+      </span>
+    </button>
+  </div>
+
+  <div class="fgm-dual-panels">
+    <div class="fgm-dual-panel" data-dual-panel="jelly">
+      <DemoShowcase lang={lang} mode="compact" project="jelly" />
+    </div>
+    <div
+      class="fgm-dual-panel"
+      data-dual-panel="slacker"
+      hidden={'until-found' as unknown as boolean}
+    >
+      <DemoShowcase lang={lang} mode="compact" project="slacker" />
+    </div>
+  </div>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-fgm-dual-showcase]')) {
+    if (root.dataset.fgmDualBound === '1') continue;
+    root.dataset.fgmDualBound = '1';
+
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-dual-target]'));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-dual-panel]'));
+
+    const activate = (targetKey: string) => {
+      for (const btn of buttons) {
+        btn.setAttribute('aria-pressed', btn.dataset.dualTarget === targetKey ? 'true' : 'false');
+      }
+      for (const panel of panels) {
+        if (panel.dataset.dualPanel === targetKey) {
+          panel.removeAttribute('hidden');
+        } else {
+          panel.setAttribute('hidden', 'until-found');
+        }
+      }
+    };
+
+    for (const btn of buttons) {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.dualTarget;
+        if (key) activate(key);
+      });
+    }
+
+    for (const panel of panels) {
+      panel.addEventListener('beforematch', () => {
+        const key = panel.dataset.dualPanel;
+        if (key) activate(key);
+      });
+    }
+  }
+</script>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="292,184" idnum="20" opaque="false">
+  <displayList>
+    <image id="bg" name="bg" src="22h4audn" xy="0,0" size="292,184" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <list id="list" name="list" lineGap="2" colGap="12" autoItemSize="false" defaultItem="ui://sscom001sscc0013" overflow="scroll" margin="4,4,6,6" scrollItemToViewOnClick="false" xy="0,0" size="292,184">
+      <relation target="" sidePair="width-width,height-height"/>
+    </list>
+  </displayList>
+</component>

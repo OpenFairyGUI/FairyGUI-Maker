@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1206" idnum="42">
+  <controller name="filter" pages="0,all,1,slacker,2,grinder,3,legend" selected="0"/>
+  <controller name="heroTier" pages="0,upgradable,1,maxed" selected="0"/>
+  <displayList>
+    <graph id="pageBg" name="pageBg" type="rect" lineSize="0" lineColor="#241811" fillColor="#fff4e2bc" xy="0,0" size="750,1206">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <graph id="headerBand" name="headerBand" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff232c42" xy="0,0" size="750,126" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </graph>
+    <text id="pageTitle" name="pageTitle" text="摸鱼武将营" fontSize="34" color="#ffdc5e" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="4" xy="26,40" size="240,44" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="collectSummary" name="collectSummary" text="图鉴已收集 6 / 6 · 全员到齐" fontSize="19" color="#d2ddf5" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="28,86" size="280,28" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="heroCoinPill" name="heroCoinPill" src="sscc0003" pkg="sscom001" xy="346,54" size="186,48">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Label title="56.8W" icon="ui://sscom001fh4313fd"/>
+    </component>
+    <component id="tabAll" name="tabAll" src="sscb0005" pkg="sscom001" xy="26,136" size="164,52">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="全部" controller="filter" page="0" checked="true"/>
+    </component>
+    <component id="tabSlacker" name="tabSlacker" src="sscb0005" pkg="sscom001" xy="204,136" size="164,52">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="摸鱼组" controller="filter" page="1"/>
+    </component>
+    <component id="tabGrinder" name="tabGrinder" src="sscb0005" pkg="sscom001" xy="382,136" size="164,52">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="卷王组" controller="filter" page="2"/>
+    </component>
+    <component id="tabLegend" name="tabLegend" src="sscb0005" pkg="sscom001" xy="560,136" size="164,52">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="红将" controller="filter" page="3"/>
+    </component>
+    <list id="heroGrid" name="heroGrid" layout="flow_hz" lineGap="12" colGap="16" lineItemCount="3" defaultItem="ui://sscom001sscc0004" overflow="scroll" margin="6,6,16,16" scrollItemToViewOnClick="false" xy="22,194" size="706,540">
+      <item title="摸鱼橘猫" icon="ui://sscom0010epwbh16" name="h_cat" controllers="rarity,4,deployed,1,notice,1">
+        <property target="levelText" propertyId="0" value="Lv.220"/>
+        <property target="starsText" propertyId="0" value="★★★★★"/>
+      </item>
+      <item title="卷王柴犬" icon="ui://sscom001njpvzqbg" name="h_shiba" controllers="rarity,3,deployed,1,notice,1">
+        <property target="levelText" propertyId="0" value="Lv.200"/>
+        <property target="starsText" propertyId="0" value="★★★★"/>
+      </item>
+      <item title="PPT 鸽王" icon="ui://sscom001ww7224e4" name="h_pigeon" controllers="rarity,2,deployed,1,notice,0">
+        <property target="levelText" propertyId="0" value="Lv.185"/>
+        <property target="starsText" propertyId="0" value="★★★★"/>
+      </item>
+      <item title="保温杯龟仙" icon="ui://sscom001hkel3pjv" name="h_turtle" controllers="rarity,2,deployed,1,notice,0">
+        <property target="levelText" propertyId="0" value="Lv.180"/>
+        <property target="starsText" propertyId="0" value="★★★"/>
+      </item>
+      <item title="外卖闪电兔" icon="ui://sscom001k3b5jvbx" name="h_rabbit" controllers="rarity,1,deployed,1,notice,0">
+        <property target="levelText" propertyId="0" value="Lv.160"/>
+        <property target="starsText" propertyId="0" value="★★★"/>
+      </item>
+      <item title="咸鱼大魔王" icon="ui://sscom001b50uunqd" name="h_boss" controllers="rarity,4,deployed,0,notice,1">
+        <property target="levelText" propertyId="0" value="Lv.150"/>
+        <property target="starsText" propertyId="0" value="★★★★★"/>
+      </item>
+      <relation target="" sidePair="width-width,height-height"/>
+    </list>
+    <component id="detailCardBg" name="detailCardBg" src="sscp0001" pkg="sscom001" xy="18,744" size="714,448" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <component id="detailFrame" name="detailFrame" src="sscp0009" pkg="sscom001" xy="40,762" size="186,196" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <component id="detailLevelUpFx" name="detailLevelUpFx" src="sscp0022" pkg="sscom001" xy="43,758" size="180,180" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <loader id="detailPortrait" name="detailPortrait" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="61,774" size="144,144" pivot="0.5,0.5" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <text id="detailStars" name="detailStars" text="★★★★★" fontSize="21" color="#ff9900" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="2" xy="48,922" size="170,30" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <text id="detailName" name="detailName" text="摸鱼橘猫 · 摸鱼主C" fontSize="29" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="246,762" size="380,38" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="detailPowerLbl" name="detailPowerLbl" text="单体战力" fontSize="20" color="#7a532d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="246,804" size="124,32" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <text id="detailPowerVal" name="detailPowerVal" text="64.2W" font="ui://sscom001r2cj0hdd" fontSize="36" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="376,798" size="220,44" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <component id="statBoxBg" name="statBoxBg" src="sscp0002" pkg="sscom001" xy="244,852" size="466,104" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <text id="statAtkLbl" name="statAtkLbl" text="攻击力" fontSize="19" color="#7a532d" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="256,864" size="140,26" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <text id="statAtkVal" name="statAtkVal" text="48,620" fontSize="24" color="#d93025" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="256,898" size="140,34" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <text id="statHpLbl" name="statHpLbl" text="生命值" fontSize="19" color="#7a532d" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="406,864" size="144,26" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+    <text id="statHpVal" name="statHpVal" text="312,400" fontSize="24" color="#1d7a2b" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="406,898" size="144,34" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+    <text id="statSpdLbl" name="statSpdLbl" text="摸鱼速度" fontSize="19" color="#7a532d" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="560,864" size="136,26" touchable="false">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </text>
+    <text id="statSpdVal" name="statSpdVal" text="1,280" fontSize="24" color="#1967b8" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="560,898" size="136,34" touchable="false">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </text>
+    <component id="skillCardBg" name="skillCardBg" src="sscp0002" pkg="sscom001" xy="42,970" size="666,84" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <loader id="skillIcon" name="skillIcon" url="ui://sscom0013h5hby2d" align="center" vAlign="middle" fill="scale" xy="58,982" size="60,60" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <text id="skillTitle" name="skillTitle" text="必杀技 · 带薪如厕（Lv.5）" fontSize="22" color="#c44500" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="132,978" size="552,30" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="skillDesc" name="skillDesc" text="全队摸鱼攻速 +35%，对周一 KPI Boss 造成 260% 摸鱼暴击伤害" fontSize="19" color="#5e3d1e" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="132,1012" size="556,30" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="upgradeHint" name="upgradeHint" text="升级消耗：摸鱼金币 12,500 · 碎片 10/10 可升职加薪!" fontSize="19" color="#6b4724" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="40,1064" size="670,28" touchable="false">
+      <gearText controller="heroTier" pages="1" values="已达当前最高职级 · 全队摸鱼光环 +25%!" default="升级消耗：摸鱼金币 12,500 · 碎片 10/10 可升职加薪!" ease="Linear" duration="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="starUpBtn" name="starUpBtn" src="sscb0001" pkg="sscom001" xy="42,1100" size="320,76">
+      <gearLook controller="heroTier" pages="1" values="0.65,0,1,0" default="1,0,0" ease="Linear" duration="0"/>
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+      <Button title="升职加薪"/>
+    </component>
+    <component id="levelUpBtn" name="levelUpBtn" src="sscb0002" pkg="sscom001" xy="388,1100" size="320,76">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="一键连升10级"/>
+    </component>
+  </displayList>
+  <transition name="level_up">
+    <item time="0" type="Scale" target="detailPortrait" duration="4" tween="true" ease="Linear" startValue="1,1" endValue="1.14,1.14"/>
+    <item time="4" type="Scale" target="detailPortrait" duration="5" tween="true" ease="Linear" startValue="1.14,1.14" endValue="1,1"/>
+  </transition>
+</component>

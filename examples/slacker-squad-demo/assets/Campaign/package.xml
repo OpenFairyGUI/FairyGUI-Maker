@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="sscmp001">
+  <resources>
+    <component id="sscm0001" name="TowerPanel.xml" path="/" exported="true"/>
+    <image id="22icqqe6" name="bg_tower_skyscraper.png" path="/ai_generated/" exported="true" width="750" height="1000"/>
+  </resources>
+  <publish name="Campaign">
+  </publish>
+</packageDescription>

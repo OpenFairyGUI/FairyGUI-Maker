@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1334" idnum="41" showSound="ui://sscom001txqzeonu" opaque="false">
+  <controller name="selectedEquip" pages="0,keyboard,1,mug,2,headset,3,chair" selected="0"/>
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" lineColor="#241811" fillColor="#c20c1224" xy="0,0" size="750,1334">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="dialogFrame" name="dialogFrame" src="sscc0006" pkg="sscom001" xy="35,148" size="680,1038">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="摸鱼神器工坊"/>
+    </component>
+    <component id="tabKeyboard" name="tabKeyboard" src="sscb0005" pkg="sscom001" xy="64,242" size="148,56">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="机械键盘" controller="selectedEquip" page="0" checked="true"/>
+    </component>
+    <component id="tabMug" name="tabMug" src="sscb0005" pkg="sscom001" xy="222,242" size="148,56">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="保温杯" controller="selectedEquip" page="1"/>
+    </component>
+    <component id="tabHeadset" name="tabHeadset" src="sscb0005" pkg="sscom001" xy="380,242" size="148,56">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="降噪耳机" controller="selectedEquip" page="2"/>
+    </component>
+    <component id="tabChair" name="tabChair" src="sscb0005" pkg="sscom001" xy="538,242" size="148,56">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="火箭转椅" controller="selectedEquip" page="3"/>
+    </component>
+    <component id="pedestalCard" name="pedestalCard" src="sscp0003" pkg="sscom001" xy="64,316" size="622,310" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="forgeFx" name="forgeFx" src="sscp0022" pkg="sscom001" xy="255,326" size="240,240" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="pedestalShadow" name="pedestalShadow" src="sscp0010" pkg="sscom001" xy="285,526" size="180,46" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="focalEquipIcon" name="focalEquipIcon" url="ui://sscom001ushiv34v" align="center" vAlign="middle" fill="scale" xy="295,356" size="160,160" pivot="0.5,0.5" touchable="false">
+      <gearIcon controller="selectedEquip" pages="0,1,2,3" values="ui://sscom001ushiv34v|ui://sscom0013h5hby2d|ui://sscom001il0xnh46|ui://sscom00179saudjc" default="ui://sscom001ushiv34v" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="equipFullName" name="equipFullName" text="红轴静音机械键盘 · 精炼 +30" fontSize="28" color="#ffe47a" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="90,564" size="570,42" touchable="false">
+      <gearText controller="selectedEquip" pages="0,1,2,3" values="红轴静音机械键盘 · 精炼 +30|枸杞养生保温杯 · 精炼 +25|老板屏蔽降噪耳机 · 精炼 +20|午休弹射火箭转椅 · 精炼 +28" default="红轴静音机械键盘 · 精炼 +30" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="deltaCard" name="deltaCard" src="sscp0002" pkg="sscom001" xy="64,644" size="622,222" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="deltaHeader" name="deltaHeader" text="强化属性预览（Lv.30 → Lv.31）" fontSize="22" color="#b84400" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="90,660" size="460,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat1Lbl" name="stat1Lbl" text="核心攻击力" fontSize="21" color="#6b4724" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,706" size="168,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat1Old" name="stat1Old" text="+14,200" fontSize="23" color="#241811" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="274,706" size="140,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat1Arr" name="stat1Arr" text="→" fontSize="24" color="#27ad24" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="432,706" size="44,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat1New" name="stat1New" text="+16,850" fontSize="25" color="#1d7a2b" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="480,706" size="180,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat2Lbl" name="stat2Lbl" text="摸鱼暴击率" fontSize="21" color="#6b4724" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,754" size="168,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat2Old" name="stat2Old" text="+28.0%" fontSize="23" color="#241811" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="274,754" size="140,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat2Arr" name="stat2Arr" text="→" fontSize="24" color="#27ad24" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="432,754" size="44,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat2New" name="stat2New" text="+32.5%" fontSize="25" color="#1d7a2b" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="480,754" size="180,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat3Lbl" name="stat3Lbl" text="神器战力加成" fontSize="21" color="#6b4724" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,804" size="168,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="stat3Val" name="stat3Val" text="+18.6W" font="ui://sscom001r2cj0hdd" fontSize="34" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="424,798" size="236,44" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="costStrip" name="costStrip" src="sscp0002" pkg="sscom001" xy="64,882" size="622,112" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="costTitle" name="costTitle" text="强化材料" fontSize="21" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,920" size="112,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="matIcon1" name="matIcon1" url="ui://sscom0017qcff3yb" align="center" vAlign="middle" fill="scale" xy="212,904" size="64,64" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="matVal1" name="matVal1" text="精炼晶石 480/120" fontSize="20" color="#1d7a2b" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="282,920" size="190,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="matIcon2" name="matIcon2" url="ui://sscom001fh4313fd" align="center" vAlign="middle" fill="scale" xy="476,906" size="58,58" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="matVal2" name="matVal2" text="25.0K" fontSize="21" color="#b85d00" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="540,920" size="120,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="forgeOnceBtn" name="forgeOnceBtn" src="sscb0003" pkg="sscom001" xy="74,1020" size="286,86">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="强化 1 次"/>
+    </component>
+    <component id="forgeTenBtn" name="forgeTenBtn" src="sscb0001" pkg="sscom001" xy="390,1020" size="286,86">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="一键连升 10 级"/>
+    </component>
+  </displayList>
+  <transition name="forge_burst">
+    <item time="0" type="Scale" target="focalEquipIcon" duration="3" tween="true" ease="Linear" startValue="1,1" endValue="1.22,1.22"/>
+    <item time="3" type="Scale" target="focalEquipIcon" duration="5" tween="true" ease="Linear" startValue="1.22,1.22" endValue="1,1"/>
+    <item time="0" type="Rotation" target="focalEquipIcon" duration="3" tween="true" ease="Linear" startValue="0" endValue="-8"/>
+    <item time="3" type="Rotation" target="focalEquipIcon" duration="3" tween="true" ease="Linear" startValue="-8" endValue="6"/>
+    <item time="6" type="Rotation" target="focalEquipIcon" duration="3" tween="true" ease="Linear" startValue="6" endValue="0"/>
+  </transition>
+</component>

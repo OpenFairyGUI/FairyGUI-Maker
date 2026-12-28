@@ -4,7 +4,7 @@ description: 获取 FairyGUI Maker 桌面端安装包（Windows / macOS）或通
 ---
 
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
-import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
+import { DEMO_DEFAULT_EDITOR_URL, SLACKER_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 
 <Aside type="caution" title="早期实验版本">
   当前版本仅供本地实验评估、原型验证与参与开发，暂不建议用于正式商业项目生产环境；试用前请先备份 `.fairy` 工程副本。
@@ -12,7 +12,7 @@ import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 
 ## 桌面端 Studio（推荐 · 当前版本 `v0.2.0`）
 
-桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge，并**内置官方 7 屏示例工程《果冻消消乐》**（启动页一键打开即可试用）。每个版本均附带 `SHA256SUMS.txt` 校验清单，安装前可自行核验文件哈希。
+桌面端通过 Electron 45 内嵌 Maker Host 与离屏 Chromium 渲染器，无需单独安装 Node.js 或配置外部 Chrome/Edge，并**内置两套官方开源示例工程**（横版 7 屏《果冻消消乐》与竖版 9 屏《摸鱼大魔王》，启动页一键打开即可试用）。每个版本均附带 `SHA256SUMS.txt` 校验清单，安装前可自行核验文件哈希。
 
 <CardGrid>
   <Card title="Windows (x64)" icon="laptop">
@@ -80,9 +80,12 @@ npm uninstall --global @openfairygui/fairygui-maker
 
 > 卸载不会删除你的私有数据目录（`--data-dir`、`.fairygui-maker` 或桌面端 `userData/maker-data`），如需彻底清理请在确认不再需要 Artifact 与视觉基线后手动删除。
 
-## 官方开源示例工程包（离线 ZIP）
+## 官方开源双示例工程包（离线 ZIP）
 
-如果想先在浏览器中体验，或离线查阅完整示例工程结构，可直接点击 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">在 FairyGUI Editor Online 一键在线打开 ↗</a>（自动远程加载 5 MB 示例包），也可下载离线包 **[`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip)**，或前往 [官方示例工程专题](/showcase/) 体验宽屏在线交互编辑器与全部 9 张原生 Player 实拍图。
+如果想先在浏览器中体验，或离线查阅完整示例工程结构，可直接在线打开或下载离线 ZIP，也可前往 [官方双示例专题](/showcase/) 体验宽屏在线交互编辑器与全部 25 张原生 Player 实拍图：
+
+- **横版休闲 · 《果冻消消乐》（`1920×1080`）**：<a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">在 FairyGUI Editor Online 一键打开 ↗</a> ｜ **[`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip)**
+- **竖版放置 RPG · 《摸鱼大魔王》（`750×1334`）**：<a href={SLACKER_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">在 FairyGUI Editor Online 一键打开 ↗</a> ｜ **[`slacker-squad-demo.zip`（5 MB）](/demos/slacker-squad-demo.zip)**
 
 ## 系统与兼容基线
 

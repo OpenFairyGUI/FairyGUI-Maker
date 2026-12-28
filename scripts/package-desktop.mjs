@@ -106,6 +106,10 @@ await assertPathExists(
   path.join(root, "examples", "jelly-match-demo", "JellyMatchDemo.fairy"),
   "Official JellyMatchDemo sample project must exist for desktop extraResources",
 )
+await assertPathExists(
+  path.join(root, "examples", "slacker-squad-demo", "SlackerSquadDemo.fairy"),
+  "Official SlackerSquadDemo sample project must exist for desktop extraResources",
+)
 if (isMacTarget) {
   await assertPathExists(path.join(root, "build", "icon.icns"), "Run `pnpm icons:desktop` to generate icons")
   await assertPathExists(path.join(root, "build", "entitlements.mac.plist"), "Required for macOS packaging")
@@ -200,6 +204,7 @@ for (const item of [
   "dist/design-plugins",
   "dist-desktop",
   "examples/jelly-match-demo",
+  "examples/slacker-squad-demo",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "vendor-runtime.lock.json",

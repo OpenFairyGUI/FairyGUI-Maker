@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="96,112" pivot="0.5,0.5" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="notice" pages="0,off,1,on" selected="0"/>
+  <displayList>
+    <image id="bg" name="bg" src="iedemljk" xy="4,0" size="88,88" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom001bxqmhqts" align="center" vAlign="middle" fill="scale" xy="18,12" size="60,60" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </loader>
+    <graph id="labelPill" name="labelPill" type="rect" lineSize="2" lineColor="#241811" fillColor="#e6171d2e" corner="10,10,10,10" xy="2,78" size="92,30" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </graph>
+    <text id="title" name="title" text="七日礼" fontSize="18" color="#fff5cc" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="4,79" size="88,28" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <image id="redDot" name="redDot" src="qq5k4tqa" xy="68,0" size="24,24" touchable="false">
+      <gearDisplay controller="notice" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+  </displayList>
+  <Button sound="ui://sscom001x5nfu0xa" downEffect="scale" downEffectValue="0.93"/>
+</component>

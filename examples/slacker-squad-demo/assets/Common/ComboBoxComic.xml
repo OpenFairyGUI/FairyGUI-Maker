@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="292,60" idnum="20" opaque="false" extention="ComboBox">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <image id="bg" name="bg" src="22h4audn" xy="0,0" size="292,60" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="title" name="title" text="简体中文" fontSize="23" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="20,10" size="214,40" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+    <image id="arrow" name="arrow" src="ss4p6zmr" xy="240,12" size="36,36" touchable="false">
+      <relation target="" sidePair="right-right,middle-middle"/>
+    </image>
+  </displayList>
+  <ComboBox dropdown="ui://sscom001sscc0014"/>
+</component>

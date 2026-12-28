@@ -21,7 +21,7 @@
     <strong>English</strong> ·
     <a href="https://maker.fairygui.dev/en/">Website &amp; Docs</a> ·
     <a href="https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0">Download Desktop v0.2.0</a> ·
-    <a href="https://maker.fairygui.dev/en/showcase/">7-Screen Demo</a> ·
+    <a href="https://maker.fairygui.dev/en/showcase/">Dual Official Demos</a> ·
     <a href="https://fairygui.dev/en/">OpenFairyGUI Ecosystem</a>
   </p>
 
@@ -120,13 +120,15 @@ Humans and Agents share the same stable IDs, revisions, and render sessions. Whe
 
 ---
 
-## Official 7-Screen Open-Source Demo: Jelly Match UI
+## Official Open-Source Dual Demos (Landscape + Portrait)
+
+### 1. Landscape Casual Match-3: Jelly Match UI (`1920×1080` · 7 Screens)
 
 100% bootstrapped and verified with FairyGUI Maker itself ([`examples/jelly-match-demo/`](./examples/jelly-match-demo/)): **7 packages · 56 components · 373 nodes**, shared `Common` kit, 100% `zh-CN` / `en-US` / `ja-JP` `strings.xml` + `en` UI Branch, BitmapFonts, MovieClips, 4 WAV SFX, Spine rigging, and a companion layered `design_sources/DailySignInPopup.psd`.
 
 - **[Launch Live in FairyGUI Editor Online ↗](https://editor.fairygui.dev/?asset=https%3A%2F%2Fmaker.fairygui.dev%2Fdemos%2Fjelly-match-demo.zip&format=zip&name=JellyMatchDemo&projectKey=fairygui-maker-jelly-match-demo-v02&pkg=Main&com=045rt18j)** (inspect all 7 packages in your browser with zero install)
-- **[Explore All 9 Screens on the Website →](https://maker.fairygui.dev/en/showcase/)**
-- **One-Click in Desktop Studio**: Click the bundled demo button on the Desktop launcher to open a writable local copy with `DailySignInPopup.psd`
+- **[Explore Both Demos on the Website →](https://maker.fairygui.dev/en/showcase/)**
+- **One-Click in Desktop Studio**: Click the **JellyMatchDemo** card on the Desktop launcher to open a writable local copy with `DailySignInPopup.psd`
 
 <table>
   <tr>
@@ -180,6 +182,78 @@ Humans and Agents share the same stable IDs, revisions, and render sessions. Whe
 </table>
 </details>
 
+### 2. Portrait Comic Idle RPG: Slacker Squad RPG (`750×1334` · Live 5-Tab Shell + 9 Screens)
+
+An original office-animal bold-ink comic idle RPG ([`examples/slacker-squad-demo/`](./examples/slacker-squad-demo/)) using a clean **3-tier package architecture (`Common` → 6 decoupled feature packages → `App/GameShell`)**: **8 packages · 59 components** (`5 MB` ZIP, 0 Craft Lint warnings, 0 footprint findings), live clickable 5-tab navigation in `App/GameShell`, 100% `zh-CN`/`en-US`/`ja-JP` localization (314 keys), **live Spine `4.1.24` (`slacker_mascot`)**, 3 MovieClip VFX, 5 WAV SFX, native `GSlider` / `ToggleSwitch` / `GComboBox`, and zero-collision `750×1624` fullscreen Relations.
+
+- **[Launch Live in FairyGUI Editor Online ↗](https://editor.fairygui.dev/?asset=https%3A%2F%2Fmaker.fairygui.dev%2Fdemos%2Fslacker-squad-demo.zip&format=zip&name=SlackerSquadDemo&projectKey=fairygui-maker-slacker-squad-demo-v03&pkg=App&com=ssap0001)** (opens `App/GameShell` directly in your browser)
+- **[Explore All 16 Portrait Captures on the Website →](https://maker.fairygui.dev/en/showcase/#slacker-squad-demo)**
+- **One-Click in Desktop Studio**: Click the **SlackerSquadDemo** card on the Desktop launcher to clone a writable copy
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_01_HomePanel_zh.png" alt="Native Player capture of Slacker Squad HomePanel rooftop idle stage" width="100%" />
+      <sub><strong>Rooftop Idle Stage</strong><br />5 Side Buttons · 3 Battle States</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_02_HeroPanel_zh.png" alt="Native Player capture of Slacker Squad HeroPanel roster" width="100%" />
+      <sub><strong>Hero Roster &amp; Deck</strong><br />6 Unique Heroes · GList</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_03_ChestPanel_ready.png" alt="Native Player capture of Slacker Squad ChestPanel gacha" width="100%" />
+      <sub><strong>Crazy Chest Gacha</strong><br />MovieClip Glow · 10× Loot</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_04_SquadPopup_zh.png" alt="Native Player capture of Slacker Squad 5-hero SquadPopup" width="100%" />
+      <sub><strong>5-Hero Squad Popup</strong><br />2+3 Aura · DialogFrame</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_06_TowerPanel_zh.png" alt="Native Player capture of Slacker Squad TowerPanel skyscraper climb" width="100%" />
+      <sub><strong>Midnight Tower Climb</strong><br />107F–110F · Boss Bounty</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_07_WelfarePanel_checkin.png" alt="Native Player capture of Slacker Squad WelfarePanel 7-day check-in" width="100%" />
+      <sub><strong>Welfare &amp; Season Pass</strong><br />5th Nav Tab · Event Banner</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_05_EquipForgePopup_zh.png" alt="Native Player capture of Slacker Squad EquipForgePopup" width="100%" />
+      <sub><strong>Equipment Forge</strong><br />Stat Diff · Level-Up VFX</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_09_SettingsPopup_zh.png" alt="Native Player capture of Slacker Squad SettingsPopup with live Spine mascot" width="100%" />
+      <sub><strong>Settings + Spine 4.1</strong><br />GSlider · Toggle · 3-Locale Combo</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>Expand more portrait Player states (Leaderboard / Club Raid / Stage Victory + Spine / 750×1624 Fullscreen)</summary>
+<br />
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_08_RankPopup_rank.png" alt="Native Player capture of Slacker Squad global leaderboard" width="100%" />
+      <sub><strong>Global Leaderboard</strong><br />Top-3 Podium · Zero Extra Atlas</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_08b_RankPopup_club.png" alt="Native Player capture of Slacker Squad Tea-Room Club boss raid" width="100%" />
+      <sub><strong>Tea-Room Club Raid</strong><br />Guild Boss HP · Contributions</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_01e_HomePanel_victory.png" alt="Native Player capture of Slacker Squad HomePanel victory overlay with live Spine mascot" width="100%" />
+      <sub><strong>Stage Clear + Spine</strong><br />Live GLoader3D Celebration</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_01c_HomePanel_750x1624.png" alt="Native Player capture of Slacker Squad HomePanel in 750×1624 fullscreen aspect ratio" width="100%" />
+      <sub><strong>Fullscreen 750×1624</strong><br />Zero-Collision Relations</sub>
+    </td>
+  </tr>
+</table>
+</details>
+
 ---
 
 ## Quick Start
@@ -201,7 +275,7 @@ Prebuilt installers are published on [GitHub Releases (`v0.2.0`)](https://github
 > ```
 
 **Three steps after launch**:
-1. Open a writable copy of the bundled **Jelly Match UI** demo from the launcher, or open/create any local `.fairy` project folder.
+1. Open a writable copy of either bundled official demo (**Jelly Match UI** or **Slacker Squad RPG**) from the launcher, or open/create any local `.fairy` project folder.
 2. Configure a cloud BYOK provider, local LLM server (Ollama / LM Studio / vLLM), or local CLI agent (Claude Code / Codex / Antigravity / OpenCode / Cursor Agent) in Settings.
 3. Iterate in the three-pane Studio, then click **Save & Publish Verify** or export `.fui` directly to your game client directory.
 

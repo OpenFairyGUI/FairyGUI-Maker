@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="ssact001">
+  <resources>
+    <component id="ssac0001" name="WelfarePanel.xml" path="/" exported="true"/>
+    <image id="yrkwblsn" name="banner_welfare_7day.png" path="/ai_generated/" exported="true" width="710" height="236"/>
+  </resources>
+  <publish name="Activity">
+  </publish>
+</packageDescription>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="240,240" idnum="20" opaque="false">
+  <displayList>
+    <movieclip id="lvlMc" name="lvlMc" src="2u4mp3ts" fileName="ai_generated/fx/fx_levelup_burst.jta" xy="0,0" size="240,240" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </movieclip>
+  </displayList>
+</component>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="214,212" idnum="20" opaque="false" extention="Label">
+  <controller name="state" pages="0,claimed,1,claimable,2,locked" selected="2"/>
+  <displayList>
+    <image id="bgLocked" name="bgLocked" src="97wy4iap" xy="0,0" size="214,212" touchable="false">
+      <gearDisplay controller="state" pages="0,2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgActive" name="bgActive" src="6quekze7" xy="0,0" size="214,212" touchable="false">
+      <gearDisplay controller="state" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <graph id="dayHeader" name="dayHeader" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff2c3654" corner="12,12,0,0" xy="8,8" size="198,36" touchable="false">
+      <gearColor controller="state" pages="1" values="#e53b22" default="#2c3654" ease="Linear" duration="0"/>
+      <relation target="" sidePair="width-width,top-top"/>
+    </graph>
+    <text id="dayTitle" name="dayTitle" text="第 1 天" fontSize="20" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="12,10" size="190,32" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <loader id="icon" name="icon" url="ui://sscom001a53105ja" align="center" vAlign="middle" fill="scale" xy="55,52" size="104,96" touchable="false">
+      <gearLook controller="state" pages="0" values="0.55,0,1,1" default="1.00,0,0,1" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="title" name="title" text="摸鱼钻 x300" fontSize="20" color="#241811" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="14,160" size="186,36" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <image id="claimedMark" name="claimedMark" src="j8nywibm" xy="152,48" size="48,48" touchable="false">
+      <gearDisplay controller="state" pages="0"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+    <image id="redDot" name="redDot" src="qq5k4tqa" xy="184,-4" size="28,28" touchable="false">
+      <gearDisplay controller="state" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+  </displayList>
+  <Label/>
+</component>

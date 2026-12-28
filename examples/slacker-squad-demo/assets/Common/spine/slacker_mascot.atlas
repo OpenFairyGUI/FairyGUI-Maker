@@ -1,0 +1,47 @@
+slacker_mascot.png
+size: 256, 256
+format: RGBA8888
+filter: Linear, Linear
+repeat: none
+body
+  rotate: false
+  xy: 4, 4
+  size: 140, 140
+  orig: 140, 140
+  offset: 0, 0
+  index: -1
+shades_cool
+  rotate: false
+  xy: 152, 8
+  size: 92, 44
+  orig: 92, 44
+  offset: 0, 0
+  index: -1
+shades_happy
+  rotate: false
+  xy: 152, 60
+  size: 92, 44
+  orig: 92, 44
+  offset: 0, 0
+  index: -1
+crown
+  rotate: false
+  xy: 152, 114
+  size: 88, 64
+  orig: 88, 64
+  offset: 0, 0
+  index: -1
+coffee_cup
+  rotate: false
+  xy: 12, 156
+  size: 84, 88
+  orig: 84, 88
+  offset: 0, 0
+  index: -1
+cap
+  rotate: false
+  xy: 108, 184
+  size: 96, 64
+  orig: 96, 64
+  offset: 0, 0
+  index: -1

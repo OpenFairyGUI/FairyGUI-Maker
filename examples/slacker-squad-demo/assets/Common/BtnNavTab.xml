@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="136,102" pivot="0.5,0.5" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <controller name="notice" pages="0,off,1,on" selected="0"/>
+  <displayList>
+    <image id="bgIdle" name="bgIdle" src="ig0h5q7x" xy="0,10" size="136,92" touchable="false">
+      <gearDisplay controller="button" pages="0,2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgActive" name="bgActive" src="z8c814fz" xy="0,0" size="136,102" touchable="false">
+      <gearDisplay controller="button" pages="1,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom001fe6beiyq" align="center" vAlign="middle" fill="scale" xy="41,15" size="54,54" touchable="false">
+      <gearXY controller="button" pages="1,3" values="41,6|41,6" default="41,15" tween="true" ease="Linear" duration="0.16"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </loader>
+    <text id="title" name="title" text="首页" fontSize="20" color="#e8d6b9" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="8,63" size="120,30" touchable="false">
+      <gearColor controller="button" pages="1,3" values="#ffffff,#241811|#ffffff,#241811" default="#e8d6b9,#241811" ease="Linear" duration="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <image id="redDot" name="redDot" src="qq5k4tqa" xy="102,8" size="24,24" touchable="false">
+      <gearDisplay controller="notice" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+  </displayList>
+  <Button mode="Radio" sound="ui://sscom0018udmjis8" downEffect="scale" downEffectValue="0.95"/>
+</component>

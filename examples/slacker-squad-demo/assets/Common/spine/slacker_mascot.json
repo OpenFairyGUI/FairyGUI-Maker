@@ -1,0 +1,326 @@
+{
+  "skeleton": {
+    "hash": "slackermascot41",
+    "spine": "4.1.24",
+    "x": -95,
+    "y": 0,
+    "width": 190,
+    "height": 204,
+    "images": "./",
+    "audio": ""
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "body",
+      "parent": "root",
+      "y": 74
+    },
+    {
+      "name": "face",
+      "parent": "body",
+      "y": 6
+    },
+    {
+      "name": "hat",
+      "parent": "body",
+      "y": 66
+    },
+    {
+      "name": "cup",
+      "parent": "body",
+      "x": 52,
+      "y": -12
+    }
+  ],
+  "slots": [
+    {
+      "name": "body",
+      "bone": "body",
+      "attachment": "body"
+    },
+    {
+      "name": "face",
+      "bone": "face",
+      "attachment": "shades_cool"
+    },
+    {
+      "name": "hat",
+      "bone": "hat",
+      "attachment": "hat_item"
+    },
+    {
+      "name": "cup",
+      "bone": "cup",
+      "attachment": "coffee_cup"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "body": {
+          "body": {
+            "width": 140,
+            "height": 140
+          }
+        },
+        "face": {
+          "shades_cool": {
+            "width": 92,
+            "height": 44
+          },
+          "shades_happy": {
+            "width": 92,
+            "height": 44
+          }
+        },
+        "hat": {
+          "hat_item": {
+            "name": "cap",
+            "x": 4,
+            "y": 8,
+            "width": 96,
+            "height": 64
+          }
+        },
+        "cup": {
+          "coffee_cup": {
+            "width": 64,
+            "height": 68
+          }
+        }
+      }
+    },
+    {
+      "name": "overtime",
+      "attachments": {
+        "body": {
+          "body": {
+            "width": 140,
+            "height": 140
+          }
+        },
+        "face": {
+          "shades_cool": {
+            "width": 92,
+            "height": 44
+          },
+          "shades_happy": {
+            "width": 92,
+            "height": 44
+          }
+        },
+        "hat": {
+          "hat_item": {
+            "name": "crown",
+            "y": 12,
+            "width": 88,
+            "height": 64
+          }
+        },
+        "cup": {
+          "coffee_cup": {
+            "width": 64,
+            "height": 68
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "idle": {
+      "bones": {
+        "body": {
+          "scale": [
+            {
+              "time": 0,
+              "x": 1,
+              "y": 1
+            },
+            {
+              "time": 0.5,
+              "x": 1.05,
+              "y": 0.95
+            },
+            {
+              "time": 1,
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "hat": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -4
+            },
+            {
+              "time": 0.5,
+              "value": 4
+            },
+            {
+              "time": 1,
+              "value": -4
+            }
+          ]
+        },
+        "cup": {
+          "translate": [
+            {
+              "time": 0,
+              "y": 0
+            },
+            {
+              "time": 0.5,
+              "y": 6
+            },
+            {
+              "time": 1,
+              "y": 0
+            }
+          ],
+          "rotate": [
+            {
+              "time": 0,
+              "value": -6
+            },
+            {
+              "time": 0.5,
+              "value": 8
+            },
+            {
+              "time": 1,
+              "value": -6
+            }
+          ]
+        }
+      }
+    },
+    "happy": {
+      "slots": {
+        "face": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "shades_happy"
+            },
+            {
+              "time": 0.85,
+              "name": "shades_cool"
+            }
+          ]
+        }
+      },
+      "bones": {
+        "body": {
+          "translate": [
+            {
+              "time": 0,
+              "y": 0
+            },
+            {
+              "time": 0.25,
+              "y": 20
+            },
+            {
+              "time": 0.55,
+              "y": 0
+            }
+          ],
+          "scale": [
+            {
+              "time": 0,
+              "x": 1,
+              "y": 1
+            },
+            {
+              "time": 0.25,
+              "x": 0.92,
+              "y": 1.1
+            },
+            {
+              "time": 0.55,
+              "x": 1.08,
+              "y": 0.92
+            },
+            {
+              "time": 0.85,
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "cup": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.25,
+              "value": 24
+            },
+            {
+              "time": 0.55,
+              "value": -8
+            },
+            {
+              "time": 0.85,
+              "value": 0
+            }
+          ]
+        }
+      }
+    },
+    "dodge": {
+      "bones": {
+        "body": {
+          "translate": [
+            {
+              "time": 0,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "time": 0.18,
+              "x": -16,
+              "y": 10
+            },
+            {
+              "time": 0.45,
+              "x": 14,
+              "y": 26
+            },
+            {
+              "time": 0.72,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.18,
+              "value": 10
+            },
+            {
+              "time": 0.45,
+              "value": -10
+            },
+            {
+              "time": 0.72,
+              "value": 0
+            }
+          ]
+        }
+      }
+    }
+  }
+}

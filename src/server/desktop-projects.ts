@@ -274,6 +274,38 @@ const BUILTIN_SAMPLE_PROJECTS: readonly BuiltinSampleProjectCatalogItem[] = [
         "官方示例工程《果冻消消乐》；支持 i18n/ 目录下的 zh-CN / en-US / ja-JP 多语言预览与 en UI Branch 切换，design_sources/DailySignInPopup.psd 可直接用于体验 Design Hand-off。",
     },
   },
+  {
+    id: "slacker-squad-demo",
+    name: "摸鱼大魔王（竖版放置 RPG）",
+    folderName: "SlackerSquadDemo",
+    fairyFile: "SlackerSquadDemo.fairy",
+    tagline: "9 屏旗舰竖版幽默放置 RPG · 8 包 59 组件 · 五页签可交互总装壳",
+    description:
+      "由 FairyGUI Maker 100% 自举打造的 750×1334 竖版商业级挂机 RPG 工程：采用「Common → 6 大解耦业务包 → App/GameShell 交互总装壳」三层架构，打开 App/GameShell 即可直接点击底部 5 页签切换天台挂机、武将营、疯狂开宝箱、五人布阵与福利签到，并完整覆盖神器工坊、KPI 摩天楼爬塔、战力榜与茶水间团本、以及含原生 GSlider/Toggle/GComboBox 的系统设置，内置中/英/日三语、Spine 4.1 骨骼、3 套序列帧与 5 种 WAV 音效。",
+    designSize: "750×1334",
+    packageCount: 8,
+    componentCount: 59,
+    highlights: [
+      "8 包 · 59 组件 · 5 页签可点切屏",
+      "中/英/日三语 · 314 条词条",
+      "Spine 4.1 / 3 序列帧 / 5 音效",
+      "业务分包解耦 · 0 Craft 告警",
+    ],
+    psdRelativePath: null,
+    uiSpec: {
+      commonPackages: ["Common"],
+      componentTemplates:
+        "按钮（BtnPrimary/BtnGreen/BtnBlue/BtnRed/BtnClose/BtnTab/BtnNavTab/BtnSideEvent）、三色进度条（ProgressBarHp/Gold/Blue）、原生滑块与开关（SliderVolume/ToggleSwitch/ComboBoxComic）、Spine 吉祥物（SlackerMascot）、卡片与列表模板（HeroCardSlot/EquipSlot/DialogFrame/SquadSlot/ChestRewardItem/SignInDayCard/PassRowItem/RankRowItem）均统一沉淀在 Common 包复用。",
+      paletteAndTypography:
+        "粗黑墨线漫画风（#241811 粗描边）：暖羊皮纸底板 #fff6df、卡片暖白 #fffbf0、顶栏深板岩 #192033、摩天楼夜空 #131b2e、主行动明黄 #ffbc1f、升级翠绿 #38c936、蓝按钮 #29a8ff、血条与魔王红 #e62535；暴击伤害、战力与积分统一使用 Common/comic_num 位图字体。",
+      layoutRules:
+        "设计基准 750×1334（9:16 竖屏）；主战场与摩天楼爬塔已验证 750×1624 全面屏零碰撞自适应，顶部右上角预留微信小程序胶囊安全区（x:555..738, y:0..148），底部主导航预留 Home Indicator 安全区。",
+      forbiddenPatterns:
+        "禁止在业务包直接跨包引用 Common 图片或 MovieClip，应通过 Common 导出封装组件引用；新切图统一归入 /ai_generated/，禁止重复导图。",
+      extraNotes:
+        "官方竖版旗舰示例工程《摸鱼大魔王》；采用 Common → 6 大独立业务包 → App/GameShell 总装壳三层架构，打开 App/GameShell 即可点击底部 5 个页签实时切屏并在状态矩阵中一次横铺 5 屏，支持 i18n/ 下的 zh-CN / en-US / ja-JP 三语实时切换。",
+    },
+  },
 ] as const
 
 function mapCreateTargetToProjectType(target: CreateProjectEngineTarget): ProjectType {

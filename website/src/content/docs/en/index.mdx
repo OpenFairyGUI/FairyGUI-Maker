@@ -8,7 +8,7 @@ hero:
     - text: Download Desktop
       link: /en/download/
       icon: right-arrow
-    - text: 7-Screen Demo Project
+    - text: 2 Official Demo Projects
       link: /en/showcase/
       icon: rocket
       variant: secondary
@@ -23,9 +23,9 @@ hero:
 ---
 
 import StudioPreview from '../../../components/StudioPreview.astro';
-import DemoShowcase from '../../../components/DemoShowcase.astro';
+import DualDemoShowcase from '../../../components/DualDemoShowcase.astro';
 import WorkflowTabs from '../../../components/WorkflowTabs.astro';
-import { DEMO_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
+import { DEMO_DEFAULT_EDITOR_URL, SLACKER_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
 import shotHandoff from '../../../assets/screenshots/studio-handoff.png';
 import shotMultiboard from '../../../assets/screenshots/studio-multiboard.png';
 import shotResources from '../../../assets/screenshots/studio-resources.png';
@@ -112,11 +112,11 @@ Both the built-in Desktop Studio Agent and external MCP clients share the exact 
   ]}
 />
 
-## Official Open-Source Demo: Jelly Match UI
+## Official Open-Source Dual Demos (Landscape + Portrait)
 
-100% bootstrapped and verified with FairyGUI Maker itself—7 complete game UI screens, shared `Common` kit, `zh-CN`/`en-US`/`ja-JP` localization + `en` UI Branch, Spine placeholder, BitmapFont, WAV SFX, and a matching `DailySignInPopup.psd`. Launch it live inside <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online</a> in one click, or open a writable copy from Desktop Studio.
+Two complete game UI sample projects 100% bootstrapped and verified with FairyGUI Maker and the native LayaAir `3.4.4` Player: **Jelly Match UI** (landscape `1920×1080` casual match-3 with 7 screens, 3 locales, Spine & matching PSD) and **Slacker Squad RPG** (portrait `750×1334` flagship comic idle RPG with 8 packages / 59 components, live 5-tab `App/GameShell` + 9 decoupled screens, 3 locales, live Spine 4.1 & `750×1624` fullscreen Relations). Launch either live in <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online (Jelly Match)</a> or <a href={SLACKER_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online (Slacker Squad)</a>, or open writable copies directly from Desktop Studio.
 
-<DemoShowcase lang="en" mode="compact" />
+<DualDemoShowcase lang="en" />
 
 ## Ecosystem Overview
 

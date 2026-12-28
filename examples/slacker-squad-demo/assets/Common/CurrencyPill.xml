@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="174,48" idnum="20" opaque="false" extention="Label">
+  <displayList>
+    <image id="bg" name="bg" src="5v9vxbqh" xy="10,4" size="164,40" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom001fh4313fd" align="center" vAlign="middle" fill="scale" xy="0,2" size="44,44" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="title" name="title" text="56.8W" fontSize="20" color="#ffe47a" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="42,4" size="124,38" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <Label/>
+</component>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="ssapp001">
+  <resources>
+    <component id="ssap0001" name="GameShell.xml" path="/" exported="true"/>
+  </resources>
+  <publish name="App">
+  </publish>
+</packageDescription>

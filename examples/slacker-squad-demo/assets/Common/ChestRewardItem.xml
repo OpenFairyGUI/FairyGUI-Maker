@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="176,196" idnum="20" opaque="false">
+  <controller name="rarity" pages="0,green,1,blue,2,purple,3,orange,4,red" selected="3"/>
+  <displayList>
+    <image id="bgGreen" name="bgGreen" src="fp7wila1" xy="0,0" size="176,196" touchable="false">
+      <gearDisplay controller="rarity" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgBlue" name="bgBlue" src="6qqbeanz" xy="0,0" size="176,196" touchable="false">
+      <gearDisplay controller="rarity" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgPurple" name="bgPurple" src="ol5g83wb" xy="0,0" size="176,196" touchable="false">
+      <gearDisplay controller="rarity" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgOrange" name="bgOrange" src="6quekze7" xy="0,0" size="176,196" touchable="false">
+      <gearDisplay controller="rarity" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgRed" name="bgRed" src="dms7avkn" xy="0,0" size="176,196" touchable="false">
+      <gearDisplay controller="rarity" pages="4"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="28,16" size="120,112" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </loader>
+    <text id="countText" name="countText" text="x20" font="ui://sscom001r2cj0hdd" fontSize="26" color="#ffffff" align="right" vAlign="bottom" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="18,106" size="142,34" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <graph id="labelBg" name="labelBg" type="rect" lineSize="0" lineColor="#241811" fillColor="#eb241811" corner="6,6,8,8" xy="12,150" size="152,34" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </graph>
+    <text id="nameText" name="nameText" text="摸鱼橘猫碎片" fontSize="17" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="10,152" size="156,30" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+  </displayList>
+</component>

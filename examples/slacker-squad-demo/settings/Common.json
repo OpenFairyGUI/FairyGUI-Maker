@@ -1,0 +1,25 @@
+{
+	"font": "Microsoft YaHei",
+	"fontSize": 24,
+	"textColor": "#241811",
+	"fontAdjustment": true,
+	"fontScheme": [
+		"default Microsoft YaHei"
+	],
+	"colorScheme": [
+		"Comic Ink #241811",
+		"Parchment #fff6df",
+		"Boss Amber #ffbc1f",
+		"Upgrade Green #38c936",
+		"Crit Red #ff3b30",
+		"Sky Blue #29a8ff"
+	],
+	"scrollBars": {
+		"horizontal": "",
+		"vertical": "",
+		"defaultDisplay": "auto"
+	},
+	"tipsRes": "",
+	"buttonClickSound": "",
+	"pivot": "default"
+}

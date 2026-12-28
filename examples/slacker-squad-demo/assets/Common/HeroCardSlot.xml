@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="214,256" idnum="23" opaque="false" extention="Label">
+  <controller name="rarity" pages="0,green,1,blue,2,purple,3,orange,4,red" selected="3"/>
+  <controller name="deployed" pages="0,no,1,yes" selected="0"/>
+  <controller name="notice" pages="0,off,1,on" selected="0"/>
+  <displayList>
+    <image id="bgGreen" name="bgGreen" src="fp7wila1" xy="0,0" size="214,256" touchable="false">
+      <gearDisplay controller="rarity" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgBlue" name="bgBlue" src="6qqbeanz" xy="0,0" size="214,256" touchable="false">
+      <gearDisplay controller="rarity" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgPurple" name="bgPurple" src="ol5g83wb" xy="0,0" size="214,256" touchable="false">
+      <gearDisplay controller="rarity" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgOrange" name="bgOrange" src="6quekze7" xy="0,0" size="214,256" touchable="false">
+      <gearDisplay controller="rarity" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgRed" name="bgRed" src="dms7avkn" xy="0,0" size="214,256" touchable="false">
+      <gearDisplay controller="rarity" pages="4"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="25,24" size="164,152" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </loader>
+    <graph id="nameBand" name="nameBand" type="rect" lineSize="0" lineColor="#241811" fillColor="#eb241811" corner="8,8,10,10" xy="12,184" size="190,60" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </graph>
+    <text id="title" name="title" text="摸鱼橘猫" fontSize="22" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="18,186" size="178,30" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="starsText" name="starsText" text="★★★★★" fontSize="18" color="#ffd43b" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="18,214" size="178,26" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="levelText" name="levelText" text="Lv.220" fontSize="19" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="18,16" size="100,26" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <image id="deployedBg" name="deployedBg" src="8a0ore4x" xy="132,12" size="68,28" touchable="false">
+      <gearDisplay controller="deployed" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+    <text id="deployedLabel" name="deployedLabel" text="上阵" fontSize="17" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#145716" strokeSize="2" xy="134,12" size="64,28" touchable="false">
+      <gearDisplay controller="deployed" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </text>
+    <image id="redDot" name="redDot" src="qq5k4tqa" xy="184,-4" size="28,28" touchable="false">
+      <gearDisplay controller="notice" pages="1"/>
+      <relation target="" sidePair="right-right,top-top"/>
+    </image>
+  </displayList>
+  <Label/>
+</component>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1334" idnum="37" showSound="ui://sscom001txqzeonu" opaque="false">
+  <displayList>
+    <graph id="dimmer" name="dimmer" type="rect" lineSize="0" lineColor="#241811" fillColor="#c20c1224" xy="0,0" size="750,1334">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="dialogFrame" name="dialogFrame" src="sscc0006" pkg="sscom001" xy="35,126" size="680,1082">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="摸鱼系统设置"/>
+    </component>
+    <component id="audioCard" name="audioCard" src="sscp0002" pkg="sscom001" xy="66,228" size="618,188" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="audioSectionTitle" name="audioSectionTitle" text="音频与音效设置" fontSize="22" color="#b84400" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="90,242" size="300,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="bgmLbl" name="bgmLbl" text="背景音乐" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,292" size="140,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="bgmSlider" name="bgmSlider" src="sscc0012" pkg="sscom001" xy="244,284" size="414,52">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Slider value="78" max="100"/>
+    </component>
+    <text id="sfxLbl" name="sfxLbl" text="交互音效" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,354" size="140,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="sfxSlider" name="sfxSlider" src="sscc0012" pkg="sscom001" xy="244,346" size="414,52">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Slider value="92" max="100"/>
+    </component>
+    <component id="toggleCard" name="toggleCard" src="sscp0002" pkg="sscom001" xy="66,434" size="618,256" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="toggleSectionTitle" name="toggleSectionTitle" text="挂机体验与画面偏好" fontSize="22" color="#b84400" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="90,448" size="360,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="optAutoChestLbl" name="optAutoChestLbl" text="自动连开低阶木箱（省手模式）" fontSize="21" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,498" size="420,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="toggleAutoChest" name="toggleAutoChest" src="sscc0010" pkg="sscom001" xy="540,488" size="118,58">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button checked="true"/>
+    </component>
+    <text id="optPowerSaveLbl" name="optPowerSaveLbl" text="老板巡逻一键省电黑屏挂机" fontSize="21" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,564" size="420,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="togglePowerSave" name="togglePowerSave" src="sscc0010" pkg="sscom001" xy="540,554" size="118,58">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button/>
+    </component>
+    <text id="optCritShakeLbl" name="optCritShakeLbl" text="摸鱼暴击震屏与伤害飘字特效" fontSize="21" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,630" size="420,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="toggleCritShake" name="toggleCritShake" src="sscc0010" pkg="sscom001" xy="540,620" size="118,58">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button checked="true"/>
+    </component>
+    <component id="langCard" name="langCard" src="sscp0002" pkg="sscom001" xy="66,708" size="618,210" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="langLbl" name="langLbl" text="界面语言" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,740" size="160,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="langCombo" name="langCombo" src="sscc0015" pkg="sscom001" xy="366,728" size="292,60">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <ComboBox title="简体中文" visibleItemCount="5">
+        <item title="简体中文" value="zh-CN" icon=""/>
+        <item title="English" value="en-US" icon=""/>
+        <item title="日本語" value="ja-JP" icon=""/>
+      </ComboBox>
+    </component>
+    <text id="codeLbl" name="codeLbl" text="摸鱼礼包码" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="92,840" size="150,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="codeInputBg" name="codeInputBg" src="sscp0018" pkg="sscom001" xy="244,826" size="256,64" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="codeValue" name="codeValue" text="SLACKER888" fontSize="23" color="#6b4724" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="262,838" size="220,40" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="redeemBtn" name="redeemBtn" src="sscb0002" pkg="sscom001" xy="512,826" size="146,64">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="兑换"/>
+    </component>
+    <component id="settingsMascot" name="settingsMascot" src="sscc0016" controller="mood,1" pkg="sscom001" xy="76,940" size="186,214" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="accountUid" name="accountUid" text="工号 UID：SSQ-8866-2026 · 官服 108 区" fontSize="20" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="278,966" size="394,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="versionHint" name="versionHint" text="SlackerSquadDemo v2.0 · LayaAir 3.4.4 原生验收" fontSize="18" color="#7a532d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="278,1004" size="394,30" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="saveSettingsBtn" name="saveSettingsBtn" src="sscb0001" pkg="sscom001" xy="278,1054" size="374,82">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="保存并关闭"/>
+    </component>
+  </displayList>
+</component>

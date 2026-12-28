@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Activity/WelfarePanel -->
+  <string name="ssact001ssac0001-bannerHeadline" mz="bannerHeadline">七日带薪打卡</string>
+  <string name="ssact001ssac0001-bannerHeadline-texts_0" mz="bannerHeadline">摸鱼季战令</string>
+  <string name="ssact001ssac0001-bannerHeadline-texts_def" mz="bannerHeadline">七日带薪打卡</string>
+  <string name="ssact001ssac0001-bannerSub" mz="bannerSub">第 7 天免费领红将 · 咸鱼大魔王!</string>
+  <string name="ssact001ssac0001-bannerSub-texts_0" mz="bannerSub">解锁豪华带薪令 · 狂领 50 黄金箱!</string>
+  <string name="ssact001ssac0001-bannerSub-texts_def" mz="bannerSub">第 7 天免费领红将 · 咸鱼大魔王!</string>
+  <string name="ssact001ssac0001-bannerTag" mz="bannerTag">新服打工人专属福利</string>
+  <string name="ssact001ssac0001-bannerTimer" mz="bannerTimer">活动剩余：11天 08小时</string>
+  <string name="ssact001ssac0001-buyPassBtn" mz="buyPassBtn">解锁豪华令</string>
+  <string name="ssact001ssac0001-claimDay3Btn" mz="claimDay3Btn">立即领取第 3 天</string>
+  <string name="ssact001ssac0001-day1Card" mz="day1Card">摸鱼金币 x20W</string>
+  <string name="ssact001ssac0001-day1Card-cp-dayTitle" mz="day1Card">第 1 天 · 已领</string>
+  <string name="ssact001ssac0001-day2Card" mz="day2Card">黄金宝箱 x5</string>
+  <string name="ssact001ssac0001-day2Card-cp-dayTitle" mz="day2Card">第 2 天 · 已领</string>
+  <string name="ssact001ssac0001-day3Card" mz="day3Card">摸鱼橘猫碎片 x30</string>
+  <string name="ssact001ssac0001-day3Card-cp-dayTitle" mz="day3Card">第 3 天 · 可领!</string>
+  <string name="ssact001ssac0001-day4Card" mz="day4Card">精炼晶石 x300</string>
+  <string name="ssact001ssac0001-day4Card-cp-dayTitle" mz="day4Card">第 4 天</string>
+  <string name="ssact001ssac0001-day5Card" mz="day5Card">机械键盘神兵</string>
+  <string name="ssact001ssac0001-day5Card-cp-dayTitle" mz="day5Card">第 5 天</string>
+  <string name="ssact001ssac0001-day6Card" mz="day6Card">铂金大佬箱 x3</string>
+  <string name="ssact001ssac0001-day6Card-cp-dayTitle" mz="day6Card">第 6 天</string>
+  <string name="ssact001ssac0001-day7Badge" mz="day7Badge">第 7 天终极大奖 · 红将整卡</string>
+  <string name="ssact001ssac0001-day7Name" mz="day7Name">咸鱼大魔王（5星 · 终极红将）</string>
+  <string name="ssact001ssac0001-day7Sub" mz="day7Sub">连续打卡 7 天直接抱走全服最强摸鱼主将 + 专属马桶搋子!</string>
+  <string name="ssact001ssac0001-passLevelTitle" mz="passLevelTitle">战令等级 Lv.18 · 摸鱼大师</string>
+  <string name="ssact001ssac0001-passList-0" mz="passList">Lv.17</string>
+  <string name="ssact001ssac0001-passList-0-freeCount" mz="passList">x15W</string>
+  <string name="ssact001ssac0001-passList-0-rowDesc" mz="passList">豪华令解锁黄金宝箱 x5</string>
+  <string name="ssact001ssac0001-passList-1" mz="passList">Lv.18</string>
+  <string name="ssact001ssac0001-passList-1-rowDesc" mz="passList">豪华令追加橘猫红将碎片 x20</string>
+  <string name="ssact001ssac0001-passList-2" mz="passList">Lv.19</string>
+  <string name="ssact001ssac0001-passList-2-rowDesc" mz="passList">豪华令解锁铂金大佬箱 x2</string>
+  <string name="ssact001ssac0001-passList-3" mz="passList">Lv.20</string>
+  <string name="ssact001ssac0001-passList-3-rowDesc" mz="passList">满级大奖：咸鱼大魔王碎片 x40</string>
+  <string name="ssact001ssac0001-passValueTip" mz="passValueTip">解锁豪华带薪令立返 1200% 摸鱼钻石与红将整卡!</string>
+  <string name="ssact001ssac0001-tabCheckin" mz="tabCheckin">七日带薪打卡</string>
+  <string name="ssact001ssac0001-tabPass" mz="tabPass">摸鱼季战令 Pass</string>
+  <!-- App/GameShell -->
+  <string name="ssapp001ssap0001-navChest" mz="navChest">宝箱</string>
+  <string name="ssapp001ssap0001-navHero" mz="navHero">武将</string>
+  <string name="ssapp001ssap0001-navHome" mz="navHome">挂机</string>
+  <string name="ssapp001ssap0001-navSquad" mz="navSquad">布阵</string>
+  <string name="ssapp001ssap0001-navWelfare" mz="navWelfare">福利</string>
+  <!-- Campaign/TowerPanel -->
+  <string name="sscmp001sscm0001-challengeTowerBtn" mz="challengeTowerBtn">挑战 108F</string>
+  <string name="sscmp001sscm0001-clearDialog" mz="clearDialog">108F 通关大捷!</string>
+  <string name="sscmp001sscm0001-clearSubLoot" mz="clearSubLoot">已发放：黄金箱 x3 · 摸鱼钻 x400 · 精炼晶石 x200</string>
+  <string name="sscmp001sscm0001-clearTime" mz="clearTime">通关用时 00:36 · 刷新个人纪录!</string>
+  <string name="sscmp001sscm0001-floor107Desc" mz="floor107Desc">每日可免费扫荡领取挂机晶石与金币</string>
+  <string name="sscmp001sscm0001-floor107Title" mz="floor107Title">107F · 茶水间摸鱼补给层（已通关）</string>
+  <string name="sscmp001sscm0001-floor108Desc" mz="floor108Desc">首通奖励：黄金箱 x3 · 摸鱼钻 x400 · 晶石 x200</string>
+  <string name="sscmp001sscm0001-floor108TagLbl" mz="floor108TagLbl">当前攻坚层</string>
+  <string name="sscmp001sscm0001-floor108Title" mz="floor108Title">108F · 周一早会守门人</string>
+  <string name="sscmp001sscm0001-floor109Desc" mz="floor109Desc">推荐战力 142W · 奖励：精炼晶石 x240</string>
+  <string name="sscmp001sscm0001-floor109Title" mz="floor109Title">109F · 需求评审攻坚层</string>
+  <string name="sscmp001sscm0001-floor110Desc" mz="floor110Desc">推荐战力 160W · 首通必得铂金大佬箱 x2</string>
+  <string name="sscmp001sscm0001-floor110Lock" mz="floor110Lock">击败 109F 解锁</string>
+  <string name="sscmp001sscm0001-floor110Title" mz="floor110Title">110F · 总裁办公室（终极 Boss）</string>
+  <string name="sscmp001sscm0001-lootTx1" mz="lootTx1">黄金箱 x3</string>
+  <string name="sscmp001sscm0001-lootTx2" mz="lootTx2">摸鱼钻 x400</string>
+  <string name="sscmp001sscm0001-lootTx3" mz="lootTx3">晶石 x200</string>
+  <string name="sscmp001sscm0001-nextFloorBtn" mz="nextFloorBtn">直冲第 109 层</string>
+  <string name="sscmp001sscm0001-speedrunText" mz="speedrunText">本层全服首通：带薪拉屎王（128.6W）· 耗时 0分42秒</string>
+  <string name="sscmp001sscm0001-sweepTowerBtn" mz="sweepTowerBtn">一键扫荡</string>
+  <string name="sscmp001sscm0001-towerRewardLbl" mz="towerRewardLbl">108F 必得首通战利品</string>
+  <string name="sscmp001sscm0001-towerSub" mz="towerSub">每 10 层解锁红将宝箱 · 当前战力压制 +18%</string>
+  <string name="sscmp001sscm0001-towerTicketLbl" mz="towerTicketLbl">今日免费扫荡剩余：2 / 2</string>
+  <string name="sscmp001sscm0001-towerTitle" mz="towerTitle">KPI 摩天楼 · 第 108 层</string>
+  <!-- Common/BtnPrimary -->
+  <string name="sscom001sscb0001-title" mz="title">确定</string>
+  <!-- Common/BtnGreen -->
+  <string name="sscom001sscb0002-title" mz="title">一键升级</string>
+  <!-- Common/BtnBlue -->
+  <string name="sscom001sscb0003-title" mz="title">免费领取</string>
+  <!-- Common/BtnTab -->
+  <string name="sscom001sscb0005-title" mz="title">全部</string>
+  <!-- Common/BtnNavTab -->
+  <string name="sscom001sscb0006-title" mz="title">首页</string>
+  <!-- Common/BtnRed -->
+  <string name="sscom001sscb0007-title" mz="title">立即挑战</string>
+  <!-- Common/BtnSideEvent -->
+  <string name="sscom001sscb0008-title" mz="title">七日礼</string>
+  <!-- Common/CurrencyPill -->
+  <string name="sscom001sscc0003-title" mz="title">56.8W</string>
+  <!-- Common/HeroCardSlot -->
+  <string name="sscom001sscc0004-deployedLabel" mz="deployedLabel">上阵</string>
+  <string name="sscom001sscc0004-levelText" mz="levelText">Lv.220</string>
+  <string name="sscom001sscc0004-starsText" mz="starsText">★★★★★</string>
+  <string name="sscom001sscc0004-title" mz="title">摸鱼橘猫</string>
+  <!-- Common/DialogFrame -->
+  <string name="sscom001sscc0006-title" mz="title">五人摸鱼布阵</string>
+  <!-- Common/SquadSlot -->
+  <string name="sscom001sscc0007-levelText" mz="levelText">Lv.220</string>
+  <string name="sscom001sscc0007-nameText" mz="nameText">摸鱼橘猫</string>
+  <!-- Common/ChestRewardItem -->
+  <string name="sscom001sscc0008-nameText" mz="nameText">摸鱼橘猫碎片</string>
+  <!-- Common/ComboItem -->
+  <string name="sscom001sscc0013-title" mz="title">简体中文</string>
+  <!-- Common/ComboBoxComic -->
+  <string name="sscom001sscc0015-title" mz="title">简体中文</string>
+  <!-- Common/SlackerMascot -->
+  <string name="sscom001sscc0016-caption" mz="caption">摸鱼吉祥物</string>
+  <!-- Common/SignInDayCard -->
+  <string name="sscom001sscc0017-dayTitle" mz="dayTitle">第 1 天</string>
+  <string name="sscom001sscc0017-title" mz="title">摸鱼钻 x300</string>
+  <!-- Common/PassRowItem -->
+  <string name="sscom001sscc0018-freeCount" mz="freeCount">x15W</string>
+  <string name="sscom001sscc0018-rowDesc" mz="rowDesc">豪华令解锁黄金宝箱</string>
+  <string name="sscom001sscc0018-statusText" mz="statusText">未达成</string>
+  <string name="sscom001sscc0018-statusText-texts_0" mz="statusText">已领取免费轨 ✓</string>
+  <string name="sscom001sscc0018-statusText-texts_1" mz="statusText">可立即领取!</string>
+  <string name="sscom001sscc0018-statusText-texts_def" mz="statusText">提升战令等级解锁</string>
+  <string name="sscom001sscc0018-title" mz="title">Lv.18</string>
+  <!-- Common/RankRowItem -->
+  <string name="sscom001sscc0019-powerText" mz="powerText">198.4W</string>
+  <string name="sscom001sscc0019-subText" mz="subText">所属：带薪摸鱼总部</string>
+  <string name="sscom001sscc0019-title" mz="title">早退龟仙人</string>
+  <!-- Growth/HeroPanel -->
+  <string name="ssgrw001ssgw0001-collectSummary" mz="collectSummary">图鉴已收集 6 / 6 · 全员到齐</string>
+  <string name="ssgrw001ssgw0001-detailName" mz="detailName">摸鱼橘猫 · 摸鱼主C</string>
+  <string name="ssgrw001ssgw0001-detailPowerLbl" mz="detailPowerLbl">单体战力</string>
+  <string name="ssgrw001ssgw0001-detailPowerVal" mz="detailPowerVal">64.2W</string>
+  <string name="ssgrw001ssgw0001-detailStars" mz="detailStars">★★★★★</string>
+  <string name="ssgrw001ssgw0001-heroCoinPill" mz="heroCoinPill">56.8W</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0" mz="heroGrid">摸鱼橘猫</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0-levelText" mz="heroGrid">Lv.220</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0-starsText" mz="heroGrid">★★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1" mz="heroGrid">卷王柴犬</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1-levelText" mz="heroGrid">Lv.200</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1-starsText" mz="heroGrid">★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2" mz="heroGrid">PPT 鸽王</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2-levelText" mz="heroGrid">Lv.185</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2-starsText" mz="heroGrid">★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3" mz="heroGrid">保温杯龟仙</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3-levelText" mz="heroGrid">Lv.180</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3-starsText" mz="heroGrid">★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4" mz="heroGrid">外卖闪电兔</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4-levelText" mz="heroGrid">Lv.160</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4-starsText" mz="heroGrid">★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5" mz="heroGrid">咸鱼大魔王</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5-levelText" mz="heroGrid">Lv.150</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5-starsText" mz="heroGrid">★★★★★</string>
+  <string name="ssgrw001ssgw0001-levelUpBtn" mz="levelUpBtn">一键连升10级</string>
+  <string name="ssgrw001ssgw0001-pageTitle" mz="pageTitle">摸鱼武将营</string>
+  <string name="ssgrw001ssgw0001-skillDesc" mz="skillDesc">全队摸鱼攻速 +35%，对周一 KPI Boss 造成 260% 摸鱼暴击伤害</string>
+  <string name="ssgrw001ssgw0001-skillTitle" mz="skillTitle">必杀技 · 带薪如厕（Lv.5）</string>
+  <string name="ssgrw001ssgw0001-starUpBtn" mz="starUpBtn">升职加薪</string>
+  <string name="ssgrw001ssgw0001-statAtkLbl" mz="statAtkLbl">攻击力</string>
+  <string name="ssgrw001ssgw0001-statHpLbl" mz="statHpLbl">生命值</string>
+  <string name="ssgrw001ssgw0001-statSpdLbl" mz="statSpdLbl">摸鱼速度</string>
+  <string name="ssgrw001ssgw0001-tabAll" mz="tabAll">全部</string>
+  <string name="ssgrw001ssgw0001-tabGrinder" mz="tabGrinder">卷王组</string>
+  <string name="ssgrw001ssgw0001-tabLegend" mz="tabLegend">红将</string>
+  <string name="ssgrw001ssgw0001-tabSlacker" mz="tabSlacker">摸鱼组</string>
+  <string name="ssgrw001ssgw0001-upgradeHint" mz="upgradeHint">升级消耗：摸鱼金币 12,500 · 碎片 10/10 可升职加薪!</string>
+  <string name="ssgrw001ssgw0001-upgradeHint-texts_0" mz="upgradeHint">已达当前最高职级 · 全队摸鱼光环 +25%!</string>
+  <string name="ssgrw001ssgw0001-upgradeHint-texts_def" mz="upgradeHint">升级消耗：摸鱼金币 12,500 · 碎片 10/10 可升职加薪!</string>
+  <!-- Growth/ChestPanel -->
+  <string name="ssgrw001ssgw0002-chestDropDesc" mz="chestDropDesc">必出橙色摸鱼碎片 · 每次开启 +20 狂欢积分</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_0" mz="chestDropDesc">产出摸鱼金币与蓝/紫武将碎片 · 每次 +1 积分</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_1" mz="chestDropDesc">概率产出紫/橙武将与神装强化石 · 每次 +10 积分</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_2" mz="chestDropDesc">必出橙色摸鱼碎片 · 每次开启 +20 狂欢积分</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_3" mz="chestDropDesc">高概率爆红将整卡与顶级神装 · 每次 +50 积分</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_def" mz="chestDropDesc">必出橙色摸鱼碎片 · 每次开启 +20 狂欢积分</string>
+  <string name="ssgrw001ssgw0002-chestFootHint" mz="chestFootHint">小贴士：十连开启自动触发暴击翻倍，多余碎片自动转化升星能量</string>
+  <string name="ssgrw001ssgw0002-chestNameText" mz="chestNameText">黄金年终盒（剩余 15）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_0" mz="chestNameText">木质加班箱（剩余 48）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_1" mz="chestNameText">青铜摸鱼箱（剩余 22）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_2" mz="chestNameText">黄金年终盒（剩余 15）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_3" mz="chestNameText">铂金大佬箱（剩余 6）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_def" mz="chestNameText">黄金年终盒（剩余 15）</string>
+  <string name="ssgrw001ssgw0002-chestPageTitle" mz="chestPageTitle">年终宝箱狂欢</string>
+  <string name="ssgrw001ssgw0002-claimAllBtn" mz="claimAllBtn">全部收下</string>
+  <string name="ssgrw001ssgw0002-milestoneTitle" mz="milestoneTitle">本轮开箱积分</string>
+  <string name="ssgrw001ssgw0002-msLbl1" mz="msLbl1">250分</string>
+  <string name="ssgrw001ssgw0002-msLbl2" mz="msLbl2">500分</string>
+  <string name="ssgrw001ssgw0002-msLbl3" mz="msLbl3">750分</string>
+  <string name="ssgrw001ssgw0002-msLbl4" mz="msLbl4">1000分</string>
+  <string name="ssgrw001ssgw0002-openOneBtn" mz="openOneBtn">开 1 个</string>
+  <string name="ssgrw001ssgw0002-openTenBtn" mz="openTenBtn">连开 10 个</string>
+  <string name="ssgrw001ssgw0002-rewardDialog" mz="rewardDialog">十连出货 · 年终暴击!</string>
+  <string name="ssgrw001ssgw0002-roundLabel" mz="roundLabel">第 3 轮积分冲刺 · 满 1000 必得红将碎片</string>
+  <string name="ssgrw001ssgw0002-rwItem1-cp-nameText" mz="rwItem1">摸鱼橘猫碎片</string>
+  <string name="ssgrw001ssgw0002-rwItem2-cp-nameText" mz="rwItem2">卷王柴犬碎片</string>
+  <string name="ssgrw001ssgw0002-rwItem3-cp-nameText" mz="rwItem3">机械键盘神兵</string>
+  <string name="ssgrw001ssgw0002-rwItem4-cp-nameText" mz="rwItem4">PPT鸽王碎片</string>
+  <string name="ssgrw001ssgw0002-rwItem5-cp-nameText" mz="rwItem5">摸鱼钻石</string>
+  <string name="ssgrw001ssgw0002-rwItem6-cp-countText" mz="rwItem6">x50W</string>
+  <string name="ssgrw001ssgw0002-rwItem6-cp-nameText" mz="rwItem6">摸鱼金币</string>
+  <string name="ssgrw001ssgw0002-tierBronze" mz="tierBronze">青铜 x22</string>
+  <string name="ssgrw001ssgw0002-tierGold" mz="tierGold">黄金 x15</string>
+  <string name="ssgrw001ssgw0002-tierMythic" mz="tierMythic">铂金 x6</string>
+  <string name="ssgrw001ssgw0002-tierWood" mz="tierWood">木箱 x48</string>
+  <!-- Growth/SquadPopup -->
+  <string name="ssgrw001ssgw0003-autoSquadBtn" mz="autoSquadBtn">一键最强</string>
+  <string name="ssgrw001ssgw0003-backRowTitle" mz="backRowTitle">后排疯狂输出 · 3 人</string>
+  <string name="ssgrw001ssgw0003-dialogFrame" mz="dialogFrame">五人摸鱼布阵</string>
+  <string name="ssgrw001ssgw0003-equipRowTitle" mz="equipRowTitle">主 C 摸鱼橘猫 · 4 格神装</string>
+  <string name="ssgrw001ssgw0003-frontRowTitle" mz="frontRowTitle">前排扛需求 · 2 人</string>
+  <string name="ssgrw001ssgw0003-saveSquadBtn" mz="saveSquadBtn">保存阵容</string>
+  <string name="ssgrw001ssgw0003-slotBack1-cp-levelText" mz="slotBack1">Lv.220</string>
+  <string name="ssgrw001ssgw0003-slotBack1-cp-nameText" mz="slotBack1">摸鱼橘猫</string>
+  <string name="ssgrw001ssgw0003-slotBack2-cp-levelText" mz="slotBack2">Lv.185</string>
+  <string name="ssgrw001ssgw0003-slotBack2-cp-nameText" mz="slotBack2">PPT 鸽王</string>
+  <string name="ssgrw001ssgw0003-slotBack3Empty-cp-nameText" mz="slotBack3Empty">点击上阵</string>
+  <string name="ssgrw001ssgw0003-slotBack3Filled-cp-levelText" mz="slotBack3Filled">Lv.160</string>
+  <string name="ssgrw001ssgw0003-slotBack3Filled-cp-nameText" mz="slotBack3Filled">外卖闪电兔</string>
+  <string name="ssgrw001ssgw0003-slotFront1-cp-levelText" mz="slotFront1">Lv.180</string>
+  <string name="ssgrw001ssgw0003-slotFront1-cp-nameText" mz="slotFront1">保温杯龟仙</string>
+  <string name="ssgrw001ssgw0003-slotFront2-cp-levelText" mz="slotFront2">Lv.200</string>
+  <string name="ssgrw001ssgw0003-slotFront2-cp-nameText" mz="slotFront2">卷王柴犬</string>
+  <string name="ssgrw001ssgw0003-squadPowerLbl" mz="squadPowerLbl">阵容总战力</string>
+  <string name="ssgrw001ssgw0003-squadPowerVal" mz="squadPowerVal">128.6W</string>
+  <string name="ssgrw001ssgw0003-synergyText" mz="synergyText">羁绊激活：3 摸鱼系 · 全队攻击 +15% · 暴击 +8%</string>
+  <string name="ssgrw001ssgw0003-synergyText-texts_0" mz="synergyText">还差 1 位上阵武将即可激活满编 5 人加成!</string>
+  <string name="ssgrw001ssgw0003-synergyText-texts_def" mz="synergyText">羁绊激活：3 摸鱼系 · 全队攻击 +15% · 暴击 +8%</string>
+  <!-- Growth/EquipForgePopup -->
+  <string name="ssgrw001ssgw0004-costTitle" mz="costTitle">强化材料</string>
+  <string name="ssgrw001ssgw0004-deltaHeader" mz="deltaHeader">强化属性预览（Lv.30 → Lv.31）</string>
+  <string name="ssgrw001ssgw0004-dialogFrame" mz="dialogFrame">摸鱼神器工坊</string>
+  <string name="ssgrw001ssgw0004-equipFullName" mz="equipFullName">红轴静音机械键盘 · 精炼 +30</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_0" mz="equipFullName">红轴静音机械键盘 · 精炼 +30</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_1" mz="equipFullName">枸杞养生保温杯 · 精炼 +25</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_2" mz="equipFullName">老板屏蔽降噪耳机 · 精炼 +20</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_3" mz="equipFullName">午休弹射火箭转椅 · 精炼 +28</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_def" mz="equipFullName">红轴静音机械键盘 · 精炼 +30</string>
+  <string name="ssgrw001ssgw0004-forgeOnceBtn" mz="forgeOnceBtn">强化 1 次</string>
+  <string name="ssgrw001ssgw0004-forgeTenBtn" mz="forgeTenBtn">一键连升 10 级</string>
+  <string name="ssgrw001ssgw0004-matVal1" mz="matVal1">精炼晶石 480/120</string>
+  <string name="ssgrw001ssgw0004-matVal2" mz="matVal2">25.0K</string>
+  <string name="ssgrw001ssgw0004-stat1Arr" mz="stat1Arr">→</string>
+  <string name="ssgrw001ssgw0004-stat1Lbl" mz="stat1Lbl">核心攻击力</string>
+  <string name="ssgrw001ssgw0004-stat2Arr" mz="stat2Arr">→</string>
+  <string name="ssgrw001ssgw0004-stat2Lbl" mz="stat2Lbl">摸鱼暴击率</string>
+  <string name="ssgrw001ssgw0004-stat3Lbl" mz="stat3Lbl">神器战力加成</string>
+  <string name="ssgrw001ssgw0004-stat3Val" mz="stat3Val">+18.6W</string>
+  <string name="ssgrw001ssgw0004-tabChair" mz="tabChair">火箭转椅</string>
+  <string name="ssgrw001ssgw0004-tabHeadset" mz="tabHeadset">降噪耳机</string>
+  <string name="ssgrw001ssgw0004-tabKeyboard" mz="tabKeyboard">机械键盘</string>
+  <string name="ssgrw001ssgw0004-tabMug" mz="tabMug">保温杯</string>
+  <!-- Main/HomePanel -->
+  <string name="ssman001ssmn0001-bossTagLabel" mz="bossTagLabel">KPI 大魔王</string>
+  <string name="ssman001ssmn0001-challengeBossBtn" mz="challengeBossBtn">挑战大魔王</string>
+  <string name="ssman001ssmn0001-coinPill" mz="coinPill">56.8W</string>
+  <string name="ssman001ssmn0001-dmgPop" mz="dmgPop">-88.4W</string>
+  <string name="ssman001ssmn0001-dmgPop-texts_0" mz="dmgPop">-245.8W</string>
+  <string name="ssman001ssmn0001-dmgPop-texts_def" mz="dmgPop">-88.4W</string>
+  <string name="ssman001ssmn0001-fastIdleBtn" mz="fastIdleBtn">快速摸鱼 2H</string>
+  <string name="ssman001ssmn0001-heroSpeechText" mz="heroSpeechText">老板来了快切屏!</string>
+  <string name="ssman001ssmn0001-idleChestLabel" mz="idleChestLabel">挂机满载</string>
+  <string name="ssman001ssmn0001-nextStageBtn" mz="nextStageBtn">进入第 109 关</string>
+  <string name="ssman001ssmn0001-powerTitle" mz="powerTitle">摸鱼战力</string>
+  <string name="ssman001ssmn0001-powerValue" mz="powerValue">128.6W</string>
+  <string name="ssman001ssmn0001-questGoBtn" mz="questGoBtn">前往</string>
+  <string name="ssman001ssmn0001-questSub" mz="questSub">奖励：摸鱼钻 x500 · 摸鱼金币 x20W</string>
+  <string name="ssman001ssmn0001-questTitle" mz="questTitle">主线任务 · 开启 10 个年终奖盲盒 (7/10)</string>
+  <string name="ssman001ssmn0001-quickHeroName" mz="quickHeroName">主C · 摸鱼橘猫 Lv.220</string>
+  <string name="ssman001ssmn0001-quickHeroStat" mz="quickHeroStat">攻击 48.6K · 升级消耗 12.5K 金币</string>
+  <string name="ssman001ssmn0001-quickUpBtn" mz="quickUpBtn">连升10级</string>
+  <string name="ssman001ssmn0001-sideForgeBtn" mz="sideForgeBtn">神器</string>
+  <string name="ssman001ssmn0001-sideGiftBtn" mz="sideGiftBtn">七日礼</string>
+  <string name="ssman001ssmn0001-sideRankBtn" mz="sideRankBtn">榜单</string>
+  <string name="ssman001ssmn0001-sideSettingsBtn" mz="sideSettingsBtn">设置</string>
+  <string name="ssman001ssmn0001-sideTowerBtn" mz="sideTowerBtn">爬塔</string>
+  <string name="ssman001ssmn0001-stageLabel" mz="stageLabel">第 108 关 · 周一需求大魔王</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_0" mz="stageLabel">BOSS 狂暴 · 限时击败 KPI 魔君!</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_1" mz="stageLabel">🎉 第 108 关已摸通 · 摸鱼大捷!</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_def" mz="stageLabel">第 108 关 · 周一需求大魔王</string>
+  <string name="ssman001ssmn0001-vicDrop1-cp-nameText" mz="vicDrop1">黄金年终箱</string>
+  <string name="ssman001ssmn0001-vicDrop2-cp-nameText" mz="vicDrop2">摸鱼钻石</string>
+  <string name="ssman001ssmn0001-vicDrop3-cp-countText" mz="vicDrop3">x50W</string>
+  <string name="ssman001ssmn0001-vicDrop3-cp-nameText" mz="vicDrop3">摸鱼金币</string>
+  <string name="ssman001ssmn0001-victoryDesc" mz="victoryDesc">完美躲过周一需求轰炸 · 战利品自动入袋</string>
+  <string name="ssman001ssmn0001-victoryDialog" mz="victoryDialog">本关摸鱼胜利!</string>
+  <string name="ssman001ssmn0001-vipTag" mz="vipTag">工龄 Lv.88 · VIP 摸鱼达人</string>
+  <!-- Social/RankAndClubPopup -->
+  <string name="sssoc001ssso0001-clubActHint" mz="clubActHint">满 2000 活跃全员领取黄金宝箱 x2 与 500 精炼晶石</string>
+  <string name="sssoc001ssso0001-clubActTitle" mz="clubActTitle">今日茶水间摸鱼签到进度</string>
+  <string name="sssoc001ssso0001-clubBossChances" mz="clubBossChances">今日免费讨伐次数：2 / 3</string>
+  <string name="sssoc001ssso0001-clubBossLoot" mz="clubBossLoot">击杀全员瓜分：摸鱼钻 x600 + 铂金箱 x1</string>
+  <string name="sssoc001ssso0001-clubBossTitle" mz="clubBossTitle">茶水间团本 · 周报催命魔王 Lv.50</string>
+  <string name="sssoc001ssso0001-clubBuff" mz="clubBuff">全员茶水间加成：挂机金币 +15% · 宝箱积分 +10%</string>
+  <string name="sssoc001ssso0001-clubCheckInBtn" mz="clubCheckInBtn">请喝咖啡</string>
+  <string name="sssoc001ssso0001-clubContribTitle" mz="clubContribTitle">今日团本伤害贡献榜</string>
+  <string name="sssoc001ssso0001-clubMemberList-0" mz="clubMemberList">会长 · 带薪拉屎王</string>
+  <string name="sssoc001ssso0001-clubMemberList-0-powerText" mz="clubMemberList">842.0W</string>
+  <string name="sssoc001ssso0001-clubMemberList-0-subText" mz="clubMemberList">今日团本输出 3/3 次</string>
+  <string name="sssoc001ssso0001-clubMemberList-1" mz="clubMemberList">副会长 · 卷王柴犬</string>
+  <string name="sssoc001ssso0001-clubMemberList-1-powerText" mz="clubMemberList">698.5W</string>
+  <string name="sssoc001ssso0001-clubMemberList-1-subText" mz="clubMemberList">今日团本输出 3/3 次</string>
+  <string name="sssoc001ssso0001-clubMeta" mz="clubMeta">成员 28 / 30 · 本周茶水间活跃榜 #1</string>
+  <string name="sssoc001ssso0001-clubName" mz="clubName">带薪摸鱼总部 · Lv.12</string>
+  <string name="sssoc001ssso0001-clubRaidBtn" mz="clubRaidBtn">发起茶水间团战</string>
+  <string name="sssoc001ssso0001-dialogFrame" mz="dialogFrame">摸鱼榜 · 茶水间</string>
+  <string name="sssoc001ssso0001-rankList-0" mz="rankList">保温杯养生达人</string>
+  <string name="sssoc001ssso0001-rankList-0-powerText" mz="rankList">215.4W</string>
+  <string name="sssoc001ssso0001-rankList-0-subText" mz="rankList">所属：带薪摸鱼总部</string>
+  <string name="sssoc001ssso0001-rankList-1" mz="rankList">外卖秒抢闪电兔</string>
+  <string name="sssoc001ssso0001-rankList-1-powerText" mz="rankList">192.0W</string>
+  <string name="sssoc001ssso0001-rankList-1-subText" mz="rankList">所属：午休满电小队</string>
+  <string name="sssoc001ssso0001-rankList-2" mz="rankList">咸鱼翻身大魔王</string>
+  <string name="sssoc001ssso0001-rankList-2-powerText" mz="rankList">176.8W</string>
+  <string name="sssoc001ssso0001-rankList-2-subText" mz="rankList">所属：茶水间同盟</string>
+  <string name="sssoc001ssso0001-rankList-3" mz="rankList">工位摸鱼小能手</string>
+  <string name="sssoc001ssso0001-rankList-3-powerText" mz="rankList">154.2W</string>
+  <string name="sssoc001ssso0001-rankList-3-subText" mz="rankList">所属：周五准点跑路</string>
+  <string name="sssoc001ssso0001-selfRankHint" mz="selfRankHint">距上一名仅差 4.2W · 强化神器轻松反超</string>
+  <string name="sssoc001ssso0001-selfRankName" mz="selfRankName">我的摸鱼战力（本服前 5%）</string>
+  <string name="sssoc001ssso0001-selfRankVal" mz="selfRankVal">128.6W</string>
+  <string name="sssoc001ssso0001-tabClub" mz="tabClub">茶水间俱乐部</string>
+  <string name="sssoc001ssso0001-tabRank" mz="tabRank">全服摸鱼战力榜</string>
+  <string name="sssoc001ssso0001-top1Club" mz="top1Club">俱乐部：带薪摸鱼总部 · 110F 首通</string>
+  <string name="sssoc001ssso0001-top1Name" mz="top1Name">#1 带薪拉屎王</string>
+  <string name="sssoc001ssso0001-top1Power" mz="top1Power">326.8W</string>
+  <string name="sssoc001ssso0001-top2Club" mz="top2Club">俱乐部：茶水间同盟</string>
+  <string name="sssoc001ssso0001-top2Name" mz="top2Name">咖啡续命卷王</string>
+  <string name="sssoc001ssso0001-top2Power" mz="top2Power">294.5W</string>
+  <string name="sssoc001ssso0001-top3Club" mz="top3Club">俱乐部：周五准点跑路</string>
+  <string name="sssoc001ssso0001-top3Name" mz="top3Name">PPT 画饼宗师</string>
+  <string name="sssoc001ssso0001-top3Power" mz="top3Power">268.2W</string>
+  <!-- System/SettingsPopup -->
+  <string name="sssys001sssy0001-accountUid" mz="accountUid">工号 UID：SSQ-8866-2026 · 官服 108 区</string>
+  <string name="sssys001sssy0001-audioSectionTitle" mz="audioSectionTitle">音频与音效设置</string>
+  <string name="sssys001sssy0001-bgmLbl" mz="bgmLbl">背景音乐</string>
+  <string name="sssys001sssy0001-codeLbl" mz="codeLbl">摸鱼礼包码</string>
+  <string name="sssys001sssy0001-codeValue" mz="codeValue">SLACKER888</string>
+  <string name="sssys001sssy0001-dialogFrame" mz="dialogFrame">摸鱼系统设置</string>
+  <string name="sssys001sssy0001-langCombo" mz="langCombo">简体中文</string>
+  <string name="sssys001sssy0001-langCombo-0" mz="langCombo">简体中文</string>
+  <string name="sssys001sssy0001-langCombo-1" mz="langCombo">English</string>
+  <string name="sssys001sssy0001-langCombo-2" mz="langCombo">日本語</string>
+  <string name="sssys001sssy0001-langLbl" mz="langLbl">界面语言</string>
+  <string name="sssys001sssy0001-optAutoChestLbl" mz="optAutoChestLbl">自动连开低阶木箱（省手模式）</string>
+  <string name="sssys001sssy0001-optCritShakeLbl" mz="optCritShakeLbl">摸鱼暴击震屏与伤害飘字特效</string>
+  <string name="sssys001sssy0001-optPowerSaveLbl" mz="optPowerSaveLbl">老板巡逻一键省电黑屏挂机</string>
+  <string name="sssys001sssy0001-redeemBtn" mz="redeemBtn">兑换</string>
+  <string name="sssys001sssy0001-saveSettingsBtn" mz="saveSettingsBtn">保存并关闭</string>
+  <string name="sssys001sssy0001-sfxLbl" mz="sfxLbl">交互音效</string>
+  <string name="sssys001sssy0001-toggleSectionTitle" mz="toggleSectionTitle">挂机体验与画面偏好</string>
+  <string name="sssys001sssy0001-versionHint" mz="versionHint">SlackerSquadDemo v2.0 · LayaAir 3.4.4 原生验收</string>
+</resources>

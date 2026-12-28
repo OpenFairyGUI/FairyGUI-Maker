@@ -9,6 +9,10 @@ import {
   DEMO_PROJECT_KEY,
   DEMO_PROJECT_NAME,
   EDITOR_ONLINE_ORIGIN,
+  SLACKER_ARCHIVE_PATH,
+  SLACKER_DEFAULT_EDITOR_URL,
+  SLACKER_PROJECT_KEY,
+  SLACKER_PROJECT_NAME,
 } from '../lib/editor-links';
 
 import shotLobbyZh from '../assets/showcase/player_01_MainPanel_zh.png';
@@ -21,9 +25,27 @@ import shotSettings from '../assets/showcase/player_06_SettingsPopup.png';
 import shotBattlePlay from '../assets/showcase/player_07_BattleHud_playing.png';
 import shotBattleWin from '../assets/showcase/player_07b_BattleHud_victory.png';
 
+import slackerHomeZh from '../assets/showcase/slacker_01_HomePanel_zh.png';
+import slackerHomeEn from '../assets/showcase/slacker_01b_HomePanel_enUS.png';
+import slackerHomeTall from '../assets/showcase/slacker_01c_HomePanel_750x1624.png';
+import slackerHomeUlt from '../assets/showcase/slacker_01d_HomePanel_ult.png';
+import slackerHomeVictory from '../assets/showcase/slacker_01e_HomePanel_victory.png';
+import slackerHeroZh from '../assets/showcase/slacker_02_HeroPanel_zh.png';
+import slackerChestReady from '../assets/showcase/slacker_03_ChestPanel_ready.png';
+import slackerChestRewards from '../assets/showcase/slacker_03b_ChestPanel_rewards.png';
+import slackerSquadZh from '../assets/showcase/slacker_04_SquadPopup_zh.png';
+import slackerEquipForge from '../assets/showcase/slacker_05_EquipForgePopup_zh.png';
+import slackerTowerZh from '../assets/showcase/slacker_06_TowerPanel_zh.png';
+import slackerWelfareCheckin from '../assets/showcase/slacker_07_WelfarePanel_checkin.png';
+import slackerWelfarePass from '../assets/showcase/slacker_07b_WelfarePanel_pass.png';
+import slackerRankZh from '../assets/showcase/slacker_08_RankPopup_rank.png';
+import slackerClubZh from '../assets/showcase/slacker_08b_RankPopup_club.png';
+import slackerSettingsZh from '../assets/showcase/slacker_09_SettingsPopup_zh.png';
+
 interface Props {
   lang?: 'zh' | 'en';
   mode?: 'compact' | 'full';
+  project?: 'jelly' | 'slacker';
 }
 
 interface DemoScreen {
@@ -37,6 +59,7 @@ interface DemoScreen {
   tags: string[];
   image: ImageMetadata;
   alt: string;
+  aspect?: 'portrait' | 'tall';
 }
 
 interface EditorQuickTarget {
@@ -46,13 +69,31 @@ interface EditorQuickTarget {
   com: string;
 }
 
-const { lang = 'zh', mode = 'compact' } = Astro.props;
+const { lang = 'zh', mode = 'compact', project = 'jelly' } = Astro.props;
 const isEn = lang === 'en';
 const isFull = mode === 'full';
-const groupId = `jelly-demo-${mode}-${lang}`;
+const isSlacker = project === 'slacker';
+const orientation = isSlacker ? 'portrait' : 'landscape';
+const groupId = `${project}-demo-${mode}-${lang}`;
 const dialogId = `${groupId}-editor-dialog`;
 
-const screens: DemoScreen[] = isEn
+const archivePath = isSlacker ? SLACKER_ARCHIVE_PATH : DEMO_ARCHIVE_PATH;
+const projectName = isSlacker ? SLACKER_PROJECT_NAME : DEMO_PROJECT_NAME;
+const projectKey = isSlacker ? SLACKER_PROJECT_KEY : DEMO_PROJECT_KEY;
+const defaultPkg = isSlacker ? 'App' : 'Main';
+const defaultCom = isSlacker ? 'ssap0001' : '045rt18j';
+const defaultPkgLabel = isSlacker ? 'App / GameShell' : 'Main / MainPanel';
+const defaultEditorUrl = isSlacker ? SLACKER_DEFAULT_EDITOR_URL : DEMO_DEFAULT_EDITOR_URL;
+const zipFilename = isSlacker ? 'slacker-squad-demo.zip' : 'jelly-match-demo.zip';
+const zipSizeLabel = '5 MB';
+const githubSourceUrl = isSlacker
+  ? 'https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/slacker-squad-demo'
+  : 'https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo';
+const showcaseLinkHref = isEn
+  ? isSlacker ? '/en/showcase/#slacker-squad-demo' : '/en/showcase/'
+  : isSlacker ? '/showcase/#slacker-squad-demo' : '/showcase/';
+
+const jellyScreens: DemoScreen[] = isEn
   ? [
       {
         id: 'lobby-zh',
@@ -274,40 +315,534 @@ const screens: DemoScreen[] = isEn
       },
     ];
 
-const editorTargets: EditorQuickTarget[] = isEn
+const slackerScreens: DemoScreen[] = isEn
   ? [
-      { label: 'Lobby', pkgLabel: 'Main / MainPanel', pkg: 'Main', com: '045rt18j' },
-      { label: 'Sign-In', pkgLabel: 'Activity / DailySignInPopup', pkg: 'Activity', com: 'actc0002' },
-      { label: 'Quests', pkgLabel: 'Activity / TaskPopup', pkg: 'Activity', com: 'actc0004' },
-      { label: 'Shop', pkgLabel: 'Shop / ShopPopup', pkg: 'Shop', com: 'shpc0002' },
-      { label: 'Rank', pkgLabel: 'Social / RankPopup', pkg: 'Social', com: 'socc0002' },
-      { label: 'Settings', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sysc0002' },
-      { label: 'Battle HUD', pkgLabel: 'Battle / BattleHud', pkg: 'Battle', com: 'batc0003' },
+      {
+        id: 'home-zh',
+        tabLabel: '5-Tab GameShell',
+        title: 'Interactive 5-Tab Composition Shell — App / GameShell',
+        pkg: 'App / GameShell (nav=0)',
+        editorPkg: 'App',
+        editorCom: 'ssap0001',
+        summary: '3-tier architecture (Common → 6 decoupled feature packages → App/GameShell): click all 5 bottom tabs live to switch between Idle Stage, Hero Roster, Chest Gacha, Squad Overlay, and Welfare Hub.',
+        tags: ['Live 5-Tab Shell', 'Zero-Coupling Pkgs', 'BMFont Crits', '9-Slice Comic'],
+        image: slackerHomeZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad RPG App/GameShell showing the rooftop idle stage and interactive 5-tab bottom navigation',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-ult',
+        tabLabel: 'Boss Ult FX',
+        title: 'Rooftop Stage — Boss Ultimate & Slash Crit VFX',
+        pkg: 'Main / HomePanel (battleState=boss_ult)',
+        editorPkg: 'Main',
+        editorCom: 'ssmn0001',
+        summary: '3-state battleState Controller switches cleanly into Boss Ultimate mode with the 10-frame fx_slash_crit MovieClip, crimson warning banner, and boosted comic_num crit popups.',
+        tags: ['Controller State', 'MovieClip Slash', 'Crit Popups'],
+        image: slackerHomeUlt,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad HomePanel in Boss Ultimate state with slash crit MovieClip FX',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-victory',
+        tabLabel: 'Stage Victory + Spine',
+        title: 'Stage Clear Overlay — Live Spine 4.1.24 Mascot',
+        pkg: 'Main / HomePanel (battleState=victory)',
+        editorPkg: 'Main',
+        editorCom: 'ssmn0001',
+        summary: 'Victory celebration overlay inside HomePanel featuring the live Spine 4.1.24 slacker_mascot (GLoader3D happy animation), loot drop slots, and next-stage action bar.',
+        tags: ['Live Spine 4.1.24', 'GLoader3D', 'Stage Drops'],
+        image: slackerHomeVictory,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad HomePanel victory overlay with live Spine mascot and loot drops',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-en',
+        tabLabel: 'Live en-US i18n',
+        title: 'Interactive GameShell — Live en-US / ja-JP strings.xml Switch',
+        pkg: 'App / GameShell (locale=en-US)',
+        editorPkg: 'App',
+        editorCom: 'ssap0001',
+        summary: 'All 314 strings across 8 packages—including compact power units (K/M), tower floors, and quest copy—are 100% localized in zh-CN, en-US, and ja-JP with zero relayout.',
+        tags: ['314 Tri-Locale Keys', 'zh / en / ja', 'Zero Relayout'],
+        image: slackerHomeEn,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad RPG App/GameShell localized to English',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-tall',
+        tabLabel: 'Fullscreen 750×1624',
+        title: 'Responsive Portrait Adaptation — 750×1624 Tall Screen',
+        pkg: 'App / GameShell (750×1624)',
+        editorPkg: 'App',
+        editorCom: 'ssap0001',
+        summary: 'Verified with audit_responsive_layout across 750×1624 & 750×1206 (0 collisions, 0 out-of-bounds): seamless top sky bleed, side dock anchoring, bottom gear shelf, and persistent 5-tab nav Relations.',
+        tags: ['750×1624 Fullscreen', 'Relations Audit Pass', 'Zero Seam'],
+        image: slackerHomeTall,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad RPG App/GameShell stretched to 750×1624 fullscreen aspect ratio',
+        aspect: 'tall',
+      },
+      {
+        id: 'hero',
+        tabLabel: 'Hero Roster',
+        title: 'Office Animal Hero Roster & Upgrade Deck',
+        pkg: 'Growth / HeroPanel',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0001',
+        summary: '6 original animal heroes rendered via GList + Label HeroCardSlot item binding, paired with a bottom detail card featuring stats, signature skill strip, and 10× batch upgrade buttons.',
+        tags: ['GList Label Binding', '6 Unique Heroes', 'Skill Strip'],
+        image: slackerHeroZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad HeroPanel displaying 6 distinct animal hero cards and bottom detail card',
+        aspect: 'portrait',
+      },
+      {
+        id: 'equip-forge',
+        tabLabel: 'Equip Forge',
+        title: '4-Slot Equipment Enhance & Star Ascension Popup',
+        pkg: 'Growth / EquipForgePopup',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0004',
+        summary: 'Switch between Enhance and Ascend modes across 4 gear slots with before/after right-aligned stat comparisons, material progress bar, and the 12-frame fx_levelup_burst MovieClip.',
+        tags: ['Stat Comparison', 'MovieClip Burst', '4-Slot Forge'],
+        image: slackerEquipForge,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad EquipForgePopup with before/after stat comparison and levelup burst FX',
+        aspect: 'portrait',
+      },
+      {
+        id: 'chest-ready',
+        tabLabel: 'Chest Gacha',
+        title: 'Crazy Treasure Chest — Bonus Gold Chest Stage',
+        pkg: 'Growth / ChestPanel (homePage=2)',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0002',
+        summary: 'Uses native homePageType="specific" to launch on the Gold Chest tier, layering the 12-frame fx_chest_glow MovieClip, comic_num counters, and elastic chest shake Transition.',
+        tags: ['MovieClip Glow', 'Controller Tiers', 'Elastic Transition'],
+        image: slackerChestReady,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad ChestPanel on the Gold Bonus Chest with glowing aura',
+        aspect: 'portrait',
+      },
+      {
+        id: 'chest-rewards',
+        tabLabel: '10× Pull Rewards',
+        title: 'Treasure Chest — 10-Pull Rewards Celebration Overlay',
+        pkg: 'Growth / ChestPanel (state=rewards)',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0002',
+        summary: 'Controller-driven reward state showcasing a multi-rarity ChestRewardItem grid inside DialogFrame with WAV reward SFX and quick Open-Again loop.',
+        tags: ['10× Loot Grid', 'Controller Overlay', 'WAV Reward SFX'],
+        image: slackerChestRewards,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad ChestPanel showing the 10-pull rewards celebration modal',
+        aspect: 'portrait',
+      },
+      {
+        id: 'squad',
+        tabLabel: '5-Hero Squad',
+        title: '5-Hero Formation & Synergy Aura Popup',
+        pkg: 'Growth / SquadPopup',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0003',
+        summary: 'Centered modal with 2-frontline + 3-backline SquadSlot layout, team synergy aura banner, one-tap auto-deploy button, and reusable HeroCardSlot bench GList.',
+        tags: ['2+3 Formation', 'Synergy Banner', 'Modal DialogFrame'],
+        image: slackerSquadZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad SquadPopup showing 5 formation slots and reserve bench',
+        aspect: 'portrait',
+      },
+      {
+        id: 'tower',
+        tabLabel: 'Night Tower',
+        title: 'Midnight Overtime Skyscraper Climb — TowerPanel',
+        pkg: 'Campaign / TowerPanel',
+        editorPkg: 'Campaign',
+        editorCom: 'sscm0001',
+        summary: 'Vertical progression screen over a custom midnight skyscraper backdrop: 107F–110F floor cards, current-floor Boss bounty strip, climb milestone progress, and boss_clear victory modal.',
+        tags: ['Campaign Package', 'Floor Cards', 'Boss Bounty'],
+        image: slackerTowerZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad TowerPanel skyscraper climb showing floors 107F to 110F',
+        aspect: 'portrait',
+      },
+      {
+        id: 'welfare-checkin',
+        tabLabel: '7-Day Check-In',
+        title: 'Welfare Hub — 7-Day Slacker Check-In (5th Nav Tab)',
+        pkg: 'Activity / WelfarePanel (tab=checkin)',
+        editorPkg: 'Activity',
+        editorCom: 'ssac0001',
+        summary: 'Completes the 5th bottom navigation tab with a bespoke comic event hero banner, 7-day check-in grid (claimed / claimable / locked Controller states), and Day-7 SSR highlight card.',
+        tags: ['5th Nav Tab', 'Event Banner', '7-Day Controller'],
+        image: slackerWelfareCheckin,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad WelfarePanel 7-day check-in tab with comic banner and reward grid',
+        aspect: 'portrait',
+      },
+      {
+        id: 'welfare-pass',
+        tabLabel: 'Season Pass',
+        title: 'Welfare Hub — Dual-Track Slacker Season Pass',
+        pkg: 'Activity / WelfarePanel (tab=pass)',
+        editorPkg: 'Activity',
+        editorCom: 'ssac0001',
+        summary: 'Second tab inside WelfarePanel featuring a Season Pass XP progress bar, Free vs. Deluxe dual-track reward GList, and one-tap claim-all action footer.',
+        tags: ['Dual-Track GList', 'Season Pass', 'Tab Controller'],
+        image: slackerWelfarePass,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad WelfarePanel switched to the dual-track Season Pass tab',
+        aspect: 'portrait',
+      },
+      {
+        id: 'rank',
+        tabLabel: 'Leaderboard',
+        title: 'Social Hub — Global Power Top-3 Podium Leaderboard',
+        pkg: 'Social / RankAndClubPopup (tab=rank)',
+        editorPkg: 'Social',
+        editorCom: 'ssso0001',
+        summary: 'Gold/Silver/Bronze Top-3 podium row cards, scrollable player rankings, and a pinned personal rank strip—reusing Common currency pills and hero portraits with zero extra atlas cost.',
+        tags: ['Top-3 Podium', 'Zero Extra Atlas', 'Pinned Self Bar'],
+        image: slackerRankZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad RankAndClubPopup on the Top-3 Leaderboard tab',
+        aspect: 'portrait',
+      },
+      {
+        id: 'club',
+        tabLabel: 'Tea-Room Club',
+        title: 'Social Hub — Tea-Room Club & Boss Raid Progress',
+        pkg: 'Social / RankAndClubPopup (tab=club)',
+        editorPkg: 'Social',
+        editorCom: 'ssso0001',
+        summary: 'Guild/Club tab inside the same social modal: club level badge, Boss Raid HP GProgressBar, member damage contribution rows, and daily check-in reward button.',
+        tags: ['Guild Raid HP', 'Dual-Tab Modal', 'Contribution List'],
+        image: slackerClubZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad RankAndClubPopup switched to the Tea-Room Club Raid tab',
+        aspect: 'portrait',
+      },
+      {
+        id: 'settings',
+        tabLabel: 'Settings + Spine',
+        title: 'System Settings — Sliders, Toggles, 3-Locale Combo & Spine',
+        pkg: 'System / SettingsPopup',
+        editorPkg: 'System',
+        editorCom: 'sssy0001',
+        summary: 'Full native control coverage: bar-anchored GSlider (BGM 78% / SFX 92%), 3 animated ToggleSwitches, 3-locale GComboBox, gift-code input, 5 WAV SFX, and live Spine 4.1.24 mascot.',
+        tags: ['GSlider & Toggle', '3-Locale ComboBox', 'Live Spine 4.1.24'],
+        image: slackerSettingsZh,
+        alt: 'Native LayaAir 3.4.4 Player capture of Slacker Squad SettingsPopup with volume sliders, toggle switches, language combobox, and live Spine mascot',
+        aspect: 'portrait',
+      },
     ]
   : [
-      { label: '大厅主页', pkgLabel: 'Main / MainPanel', pkg: 'Main', com: '045rt18j' },
-      { label: '七日签到', pkgLabel: 'Activity / DailySignInPopup', pkg: 'Activity', com: 'actc0002' },
-      { label: '任务成就', pkgLabel: 'Activity / TaskPopup', pkg: 'Activity', com: 'actc0004' },
-      { label: '海岛商店', pkgLabel: 'Shop / ShopPopup', pkg: 'Shop', com: 'shpc0002' },
-      { label: '排行榜', pkgLabel: 'Social / RankPopup', pkg: 'Social', com: 'socc0002' },
-      { label: '系统设置', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sysc0002' },
-      { label: '战斗 HUD', pkgLabel: 'Battle / BattleHud', pkg: 'Battle', com: 'batc0003' },
+      {
+        id: 'home-zh',
+        tabLabel: '五页签总装壳',
+        title: '五页签可交互总装壳 — App / GameShell（默认挂机屏）',
+        pkg: 'App / GameShell (nav=0)',
+        editorPkg: 'App',
+        editorCom: 'ssap0001',
+        summary: '三层分包架构（Common → 6 大解耦业务包 → App/GameShell 总装壳）：底部 5 页签支持真点击切屏（挂机 / 武将 / 宝箱 / 布阵 / 福利），并在状态矩阵中一键横铺 5 大核心玩法页。',
+        tags: ['五页签可点切屏', '三层分包解耦', 'BMFont 暴击数字', '粗墨线漫画风'],
+        image: slackerHomeZh,
+        alt: '《摸鱼大魔王》App/GameShell 五页签交互总装壳在原生 LayaAir 3.4.4 Player 中的简体中文实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-ult',
+        tabLabel: '大招暴击态',
+        title: '天台主战场 — Boss 大招警戒与斩击暴击态',
+        pkg: 'Main / HomePanel (battleState=boss_ult)',
+        editorPkg: 'Main',
+        editorCom: 'ssmn0001',
+        summary: '同组件内由 battleState 三态 Controller 一键切至 Boss 大招态，叠加 10 帧 fx_slash_crit 斩击序列帧、高危红幅提示与连击暴击飘字。',
+        tags: ['三态 Controller', '斩击 MovieClip', '暴击表现'],
+        image: slackerHomeUlt,
+        alt: '《摸鱼大魔王》HomePanel 切换至 Boss 大招暴击态并展示斩击序列帧特效的原生 Player 实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-victory',
+        tabLabel: '通关胜利 + Spine',
+        title: '天台主战场 — 闯关胜利弹层与实时 Spine 4.1.24',
+        pkg: 'Main / HomePanel (battleState=victory)',
+        editorPkg: 'Main',
+        editorCom: 'ssmn0001',
+        summary: 'battleState=victory 结算弹层内嵌实时 Spine 4.1.24 吉祥物 slacker_mascot（GLoader3D happy 骨骼欢呼动画）、首通奖励格与继续推进按钮。',
+        tags: ['Spine 4.1.24 实播', 'GLoader3D', '闯关掉落结算'],
+        image: slackerHomeVictory,
+        alt: '《摸鱼大魔王》HomePanel 切换至通关胜利弹层并实时渲染 Spine 吉祥物的原生 Player 实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-en',
+        tabLabel: '三语实时切换',
+        title: '交互总装壳 — 原生中/英/日 strings.xml 实时本地化',
+        pkg: 'App / GameShell (locale=en-US)',
+        editorPkg: 'App',
+        editorCom: 'ssap0001',
+        summary: '全工程 8 包 314 条文案（含 K / M 战力单位、爬塔楼层、战令与茶水间文案）100% 覆盖 zh-CN / en-US / ja-JP 三语，原生 Player 一键切换零溢出。',
+        tags: ['314 条三语词条', '中/英/日 100%', '零重排溢出'],
+        image: slackerHomeEn,
+        alt: '《摸鱼大魔王》App/GameShell 在原生 LayaAir 3.4.4 Player 中实时切换为英文的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'home-tall',
+        tabLabel: '全面屏 750×1624',
+        title: '竖版全面屏真拉伸验证 — 750×1624（零碰撞）',
+        pkg: 'App / GameShell (750×1624)',
+        editorPkg: 'App',
+        editorCom: 'ssap0001',
+        summary: '通过 audit_responsive_layout 在 750×1624 与 750×1206 双分辨率下零碰撞零越界验收：顶栏与两侧活动浮窗无缝衔接夜空，下架装备区与底部 5 页签底栏紧贴底边自适应。',
+        tags: ['750×1624 全面屏', 'Relations 验收通过', '无缝背景衔接'],
+        image: slackerHomeTall,
+        alt: '《摸鱼大魔王》App/GameShell 在 750×1624 全面屏比例下无断层拉伸的原生 Player 实拍图',
+        aspect: 'tall',
+      },
+      {
+        id: 'hero',
+        tabLabel: '工位英雄养成',
+        title: '工位英雄阵容列表与升级详情面板',
+        pkg: 'Growth / HeroPanel',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0001',
+        summary: '6 位原创摸鱼动物英雄通过 GList + Label 扩展的 HeroCardSlot 原生绑定头像与名称，底部联动单体战力、三维属性、「必杀技 · 带薪如厕」技能条与一键连升 10 级。',
+        tags: ['GList 原生绑定', '6 位原创英雄', '必杀技详情卡'],
+        image: slackerHeroZh,
+        alt: '《摸鱼大魔王》HeroPanel 英雄养成界面在原生 Player 中的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'equip-forge',
+        tabLabel: '装备强化锻造',
+        title: '四槽位装备强化 / 升星对比弹窗',
+        pkg: 'Growth / EquipForgePopup',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0004',
+        summary: '覆盖强化与升星双页签、4 件摸鱼装备槽切换、右对齐属性前后涨幅对比、强化石进度条以及 12 帧 fx_levelup_burst 升级爆发光效。',
+        tags: ['前后属性对比', '升级光爆 MovieClip', '四槽装备养成'],
+        image: slackerEquipForge,
+        alt: '《摸鱼大魔王》EquipForgePopup 装备强化与升星对比弹窗在原生 Player 中的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'chest-ready',
+        tabLabel: '疯狂开宝箱',
+        title: '疯狂开宝箱 — 黄金加码箱待开态',
+        pkg: 'Growth / ChestPanel (homePage=2)',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0002',
+        summary: '利用原生 homePageType="specific" 默认开启黄金宝箱档位，叠加 12 帧 fx_chest_glow 序列帧光晕、comic_num 余量计数、4 档箱型页签与宝箱抖动弹性动效。',
+        tags: ['MovieClip 光晕', '4 档箱型 Controller', '弹性 Transition'],
+        image: slackerChestReady,
+        alt: '《摸鱼大魔王》ChestPanel 开宝箱界面默认展示黄金宝箱与光晕特效的原生 Player 实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'chest-rewards',
+        tabLabel: '10 连开箱弹层',
+        title: '疯狂开宝箱 — 10 连恭喜获得奖励弹层',
+        pkg: 'Growth / ChestPanel (state=rewards)',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0002',
+        summary: '同组件内由 Controller 切换至 10 连开箱结算弹层，在共享 DialogFrame 内网格平铺多稀有度 ChestRewardItem 并配套 WAV 获奖音效。',
+        tags: ['10 连奖励网格', '同组件弹层状态', 'WAV 获奖音效'],
+        image: slackerChestRewards,
+        alt: '《摸鱼大魔王》ChestPanel 切换至 10 连奖励结算弹层的原生 Player 实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'squad',
+        tabLabel: '五人布阵弹窗',
+        title: '五人阵容布阵与羁绊光环弹窗',
+        pkg: 'Growth / SquadPopup',
+        editorPkg: 'Growth',
+        editorCom: 'ssgw0003',
+        summary: '居中模态弹窗展示前排 2 槽 + 后排 3 槽 SquadSlot 站位、摸鱼羁绊光环加成条、一键上阵按钮与底部替补 HeroCardSlot 横向列表。',
+        tags: ['2+3 站位编队', '羁绊加成条', 'DialogFrame 复用'],
+        image: slackerSquadZh,
+        alt: '《摸鱼大魔王》SquadPopup 五人阵容布阵弹窗在原生 Player 中的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'tower',
+        tabLabel: '深夜爬塔挑战',
+        title: '深夜写字楼爬塔 — TowerPanel（107F–110F）',
+        pkg: 'Campaign / TowerPanel',
+        editorPkg: 'Campaign',
+        editorCom: 'sscm0001',
+        summary: '独立 Campaign 包搭配定制夜景摩天楼竖图背景：107F–110F 阶梯楼层卡、当前层 Boss 悬赏条、里程碑进度与同组件 boss_clear 过关结算弹层。',
+        tags: ['Campaign 独立包', '阶梯楼层卡', 'Boss 悬赏进度'],
+        image: slackerTowerZh,
+        alt: '《摸鱼大魔王》TowerPanel 深夜摩天楼爬塔界面（107F 至 110F）在原生 Player 中的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'welfare-checkin',
+        tabLabel: '福利 · 七日签到',
+        title: '福利中心 — 七日摸鱼签到（补齐底栏第 5 页签）',
+        pkg: 'Activity / WelfarePanel (tab=checkin)',
+        editorPkg: 'Activity',
+        editorCom: 'ssac0001',
+        summary: '正式补齐底部第 5 页签「福利」：活动漫画头图 Banner、已领 / 可领 / 未解锁三态 7 日签到网格与第 7 日 SSR 大奖高亮卡。',
+        tags: ['补齐第 5 页签', '活动漫画头图', '七日签到网格'],
+        image: slackerWelfareCheckin,
+        alt: '《摸鱼大魔王》WelfarePanel 福利中心七日签到页签在原生 Player 中的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'welfare-pass',
+        tabLabel: '福利 · 摸鱼战令',
+        title: '福利中心 — 免费 / 进阶双轨摸鱼战令 GList',
+        pkg: 'Activity / WelfarePanel (tab=pass)',
+        editorPkg: 'Activity',
+        editorCom: 'ssac0001',
+        summary: '同一福利面板切至「摸鱼战令」页签：顶部战令等级与活跃度进度条、免费线与豪华线双轨奖励滚动列表及一键领取操作栏。',
+        tags: ['双轨战令 GList', '页签 Controller', '一键领取栏'],
+        image: slackerWelfarePass,
+        alt: '《摸鱼大魔王》WelfarePanel 切换至双轨摸鱼战令页签的原生 Player 实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'rank',
+        tabLabel: '全服排行榜',
+        title: '社交中心 — 全服战力前三名领奖台榜单',
+        pkg: 'Social / RankAndClubPopup (tab=rank)',
+        editorPkg: 'Social',
+        editorCom: 'ssso0001',
+        summary: '金/银/铜前三名领奖台卡片、可滚动玩家战力榜与底部个人排名常驻条，完全复用 Common 资源实现零额外图集开销。',
+        tags: ['前三名领奖台', '零额外图集', '底部个人排名条'],
+        image: slackerRankZh,
+        alt: '《摸鱼大魔王》RankAndClubPopup 全服战力排行榜页签在原生 Player 中的实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'club',
+        tabLabel: '茶水间俱乐部',
+        title: '社交中心 — 茶水间俱乐部与团本 Boss 进度',
+        pkg: 'Social / RankAndClubPopup (tab=club)',
+        editorPkg: 'Social',
+        editorCom: 'ssso0001',
+        summary: '同弹窗切至「茶水间俱乐部」页签：展示俱乐部等级徽章、团本 Boss 血量进度条、成员输出排行与每日打卡领奖入口。',
+        tags: ['俱乐部团本', '双页签社交弹窗', '成员输出榜'],
+        image: slackerClubZh,
+        alt: '《摸鱼大魔王》RankAndClubPopup 切换至茶水间俱乐部团本页签的原生 Player 实拍图',
+        aspect: 'portrait',
+      },
+      {
+        id: 'settings',
+        tabLabel: '系统设置 + Spine',
+        title: '系统设置 — 真滑块、开关、三语下拉与 Spine 吉祥物',
+        pkg: 'System / SettingsPopup',
+        editorPkg: 'System',
+        editorCom: 'sssy0001',
+        summary: '完整演示高级交互控件：滑槽锚定 GSlider（BGM 78% / SFX 92%）、3 枚漫画 ToggleSwitch、中/英/日三语 GComboBox、兑换码输入、5 种 WAV 音效与实时 Spine 4.1.24 吉祥物。',
+        tags: ['GSlider 与开关', '三语 GComboBox', 'Spine 4.1.24 实播'],
+        image: slackerSettingsZh,
+        alt: '《摸鱼大魔王》SettingsPopup 系统设置弹窗（音量滑块、开关、语言下拉框与实时 Spine 吉祥物）原生 Player 实拍图',
+        aspect: 'portrait',
+      },
     ];
 
-const stats = isEn
-  ? ['7 Packages · 56 Components · 373 Nodes', '100% zh-CN / en-US / ja-JP + en Branch', 'Spine · BMFont · MovieClip · 4 WAV SFX', 'Companion DailySignInPopup.psd']
-  : ['7 包 · 56 组件 · 373 节点', '100% 中/英/日三语 + en 分支', 'Spine · 位图字体 · 序列帧 · 4 音效', '附带同画风 DailySignInPopup.psd'];
+const screens = isSlacker ? slackerScreens : jellyScreens;
+
+const editorTargets: EditorQuickTarget[] = isSlacker
+  ? isEn
+    ? [
+        { label: '5-Tab Shell', pkgLabel: 'App / GameShell', pkg: 'App', com: 'ssap0001' },
+        { label: 'Idle Stage', pkgLabel: 'Main / HomePanel', pkg: 'Main', com: 'ssmn0001' },
+        { label: 'Hero Roster', pkgLabel: 'Growth / HeroPanel', pkg: 'Growth', com: 'ssgw0001' },
+        { label: 'Equip Forge', pkgLabel: 'Growth / EquipForgePopup', pkg: 'Growth', com: 'ssgw0004' },
+        { label: 'Chest Gacha', pkgLabel: 'Growth / ChestPanel', pkg: 'Growth', com: 'ssgw0002' },
+        { label: 'Squad Popup', pkgLabel: 'Growth / SquadPopup', pkg: 'Growth', com: 'ssgw0003' },
+        { label: 'Night Tower', pkgLabel: 'Campaign / TowerPanel', pkg: 'Campaign', com: 'sscm0001' },
+        { label: 'Welfare Hub', pkgLabel: 'Activity / WelfarePanel', pkg: 'Activity', com: 'ssac0001' },
+        { label: 'Rank & Club', pkgLabel: 'Social / RankAndClubPopup', pkg: 'Social', com: 'ssso0001' },
+        { label: 'Settings', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sssy0001' },
+      ]
+    : [
+        { label: '五页签总装壳', pkgLabel: 'App / GameShell', pkg: 'App', com: 'ssap0001' },
+        { label: '天台主战场', pkgLabel: 'Main / HomePanel', pkg: 'Main', com: 'ssmn0001' },
+        { label: '工位英雄', pkgLabel: 'Growth / HeroPanel', pkg: 'Growth', com: 'ssgw0001' },
+        { label: '装备强化', pkgLabel: 'Growth / EquipForgePopup', pkg: 'Growth', com: 'ssgw0004' },
+        { label: '疯狂开宝箱', pkgLabel: 'Growth / ChestPanel', pkg: 'Growth', com: 'ssgw0002' },
+        { label: '五人布阵', pkgLabel: 'Growth / SquadPopup', pkg: 'Growth', com: 'ssgw0003' },
+        { label: '深夜爬塔', pkgLabel: 'Campaign / TowerPanel', pkg: 'Campaign', com: 'sscm0001' },
+        { label: '福利战令', pkgLabel: 'Activity / WelfarePanel', pkg: 'Activity', com: 'ssac0001' },
+        { label: '榜单茶水间', pkgLabel: 'Social / RankAndClubPopup', pkg: 'Social', com: 'ssso0001' },
+        { label: '系统设置', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sssy0001' },
+      ]
+  : isEn
+    ? [
+        { label: 'Lobby', pkgLabel: 'Main / MainPanel', pkg: 'Main', com: '045rt18j' },
+        { label: 'Sign-In', pkgLabel: 'Activity / DailySignInPopup', pkg: 'Activity', com: 'actc0002' },
+        { label: 'Quests', pkgLabel: 'Activity / TaskPopup', pkg: 'Activity', com: 'actc0004' },
+        { label: 'Shop', pkgLabel: 'Shop / ShopPopup', pkg: 'Shop', com: 'shpc0002' },
+        { label: 'Rank', pkgLabel: 'Social / RankPopup', pkg: 'Social', com: 'socc0002' },
+        { label: 'Settings', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sysc0002' },
+        { label: 'Battle HUD', pkgLabel: 'Battle / BattleHud', pkg: 'Battle', com: 'batc0003' },
+      ]
+    : [
+        { label: '大厅主页', pkgLabel: 'Main / MainPanel', pkg: 'Main', com: '045rt18j' },
+        { label: '七日签到', pkgLabel: 'Activity / DailySignInPopup', pkg: 'Activity', com: 'actc0002' },
+        { label: '任务成就', pkgLabel: 'Activity / TaskPopup', pkg: 'Activity', com: 'actc0004' },
+        { label: '海岛商店', pkgLabel: 'Shop / ShopPopup', pkg: 'Shop', com: 'shpc0002' },
+        { label: '排行榜', pkgLabel: 'Social / RankPopup', pkg: 'Social', com: 'socc0002' },
+        { label: '系统设置', pkgLabel: 'System / SettingsPopup', pkg: 'System', com: 'sysc0002' },
+        { label: '战斗 HUD', pkgLabel: 'Battle / BattleHud', pkg: 'Battle', com: 'batc0003' },
+      ];
+
+const stats = isSlacker
+  ? isEn
+    ? ['8 Packages · 59 Components · 5-Tab Shell', '750×1334 Portrait + 750×1624 Fullscreen', '100% zh / en / ja (314 Keys)', 'Spine 4.1 · 3 MovieClips · 5 SFX · 0 Lint']
+    : ['8 包 · 59 组件 · 五页签可点切屏', '750×1334 竖版 + 750×1624 全面屏', '100% 中/英/日三语（314 词条）', 'Spine 4.1 · 3 序列帧 · 5 音效 · 0 告警']
+  : isEn
+    ? ['7 Packages · 56 Components · 373 Nodes', '100% zh-CN / en-US / ja-JP + en Branch', 'Spine · BMFont · MovieClip · 4 WAV SFX', 'Companion DailySignInPopup.psd']
+    : ['7 包 · 56 组件 · 373 节点', '100% 中/英/日三语 + en 分支', 'Spine · 位图字体 · 序列帧 · 4 音效', '附带同画风 DailySignInPopup.psd'];
+
+const sectionAriaLabel = isSlacker
+  ? isEn ? 'Slacker Squad RPG official portrait sample showcase' : '《摸鱼大魔王》官方竖版示例工程展示'
+  : isEn ? 'Jelly Match UI official landscape sample showcase' : '《果冻消消乐》官方横版示例工程展示';
+
+const tablistAriaLabel = isSlacker
+  ? isEn ? 'Slacker Squad RPG screens' : '《摸鱼大魔王》竖版界面切换'
+  : isEn ? 'Jelly Match UI screens' : '《果冻消消乐》横版界面切换';
+
+const dialogHeading = isSlacker
+  ? isEn ? 'FairyGUI Editor Online · SlackerSquadDemo' : 'FairyGUI Editor Online · 《摸鱼大魔王》竖版旗舰工程'
+  : isEn ? 'FairyGUI Editor Online · JellyMatchDemo' : 'FairyGUI Editor Online · 《果冻消消乐》横版真实工程';
+
+const facadeTitle = isSlacker
+  ? isEn
+    ? 'Inspect All 8 Packages, 59 Components & Live 5-Tab GameShell Online'
+    : '直接在 FairyGUI Editor Online 中体验 8 包 59 组件与五页签总装壳'
+  : isEn
+    ? 'Inspect All 7 Packages & 56 Components Directly in FairyGUI Editor Online'
+    : '直接在 FairyGUI Editor Online 中点开 7 包 56 组件现场验货';
+
+const facadeCopy = isSlacker
+  ? isEn
+    ? 'Loads the exact downloadable slacker-squad-demo.zip (~5 MB, cached once in your browser OPFS workspace) inside a wide-screen modal with deep-link switching across all 9 portrait screens—zero initial page load cost.'
+    : '点击后在宽屏弹窗中按需加载完整 slacker-squad-demo.zip（约 5 MB，首次加载后写入浏览器本地工作区缓存，切换 9 个竖屏界面无需重复下载），首屏零性能开销。'
+  : isEn
+    ? 'Loads the exact downloadable jelly-match-demo.zip (~5 MB, cached once in your browser OPFS workspace) inside a wide-screen modal with deep-link switching across all 7 screens—zero initial page load cost.'
+    : '点击后在宽屏弹窗中按需加载完整 jelly-match-demo.zip（约 5 MB，首次加载后写入浏览器本地工作区缓存，切换 7 个界面无需重复下载），首屏零性能开销。';
+
+const buildCardUrl = (pkg: string, com: string) =>
+  buildEditorOnlineUrl({
+    archivePath,
+    projectName,
+    projectKey,
+    pkg,
+    com,
+  });
 ---
 
 <section
   class="fgm-showcase not-content"
-  aria-label={isEn ? 'Jelly Match UI official sample showcase' : '《果冻消消乐》官方示例工程展示'}
+  aria-label={sectionAriaLabel}
   data-fgm-showcase={groupId}
+  data-orientation={orientation}
   data-editor-origin={EDITOR_ONLINE_ORIGIN}
   data-canonical-origin={CANONICAL_SITE_ORIGIN}
-  data-demo-archive-path={DEMO_ARCHIVE_PATH}
-  data-demo-project-name={DEMO_PROJECT_NAME}
-  data-demo-project-key={DEMO_PROJECT_KEY}
+  data-demo-archive-path={archivePath}
+  data-demo-project-name={projectName}
+  data-demo-project-key={projectKey}
+  data-demo-default-pkg={defaultPkg}
+  data-demo-default-com={defaultCom}
 >
   <div class="fgm-showcase-meta">
     <div class="fgm-badge-row fgm-badge-row--tight">
@@ -328,24 +863,26 @@ const stats = isEn
       </button>
       <a
         class="fgm-btn fgm-btn--secondary"
-        href={DEMO_DEFAULT_EDITOR_URL}
+        href={defaultEditorUrl}
         target="_blank"
         rel="noopener noreferrer"
         data-editor-external-link="active"
       >
         {isEn ? 'Open in Editor Online ↗' : '新窗口直开 Editor Online ↗'}
       </a>
-      <a class="fgm-btn fgm-btn--ghost" href="/demos/jelly-match-demo.zip" download="jelly-match-demo.zip">
-        {isEn ? 'Download ZIP (5 MB)' : '下载 ZIP（5 MB）'}
+      <a class="fgm-btn fgm-btn--ghost" href={archivePath} download={zipFilename}>
+        {isEn ? `Download ZIP (${zipSizeLabel})` : `下载 ZIP（${zipSizeLabel}）`}
       </a>
       {!isFull && (
-        <a class="fgm-btn fgm-btn--ghost" href={isEn ? '/en/showcase/' : '/showcase/'}>
-          {isEn ? 'Explore All 9 Screens →' : '查看 9 屏完整拆解 →'}
+        <a class="fgm-btn fgm-btn--ghost" href={showcaseLinkHref}>
+          {isSlacker
+            ? isEn ? 'Explore All 16 Portrait Captures →' : '查看竖版 16 张实拍拆解 →'
+            : isEn ? 'Explore All Dual Demos →' : '查看双示例完整拆解 →'}
         </a>
       )}
       <a
         class="fgm-btn fgm-btn--ghost"
-        href="https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo"
+        href={githubSourceUrl}
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -355,7 +892,7 @@ const stats = isEn
   </div>
 
   <div class="fgm-tabs fgm-tabs--showcase" data-fgm-tabs={groupId}>
-    <div class="fgm-tablist" role="tablist" aria-label={isEn ? 'Jelly Match UI screens' : '《果冻消消乐》界面切换'}>
+    <div class="fgm-tablist" role="tablist" aria-label={tablistAriaLabel}>
       {screens.map((screen, idx) => (
         <button
           type="button"
@@ -389,11 +926,12 @@ const stats = isEn
               <Image
                 src={screen.image}
                 alt={screen.alt}
-                widths={[800, 1280, 1680]}
-                sizes="(max-width: 960px) 100vw, 1080px"
+                widths={isSlacker ? [400, 750] : [800, 1280, 1680]}
+                sizes={isSlacker ? '(max-width: 720px) 82vw, 360px' : '(max-width: 960px) 100vw, 1080px'}
                 loading={isFull && idx === 0 ? 'eager' : 'lazy'}
-                fetchpriority={isFull && idx === 0 ? 'high' : idx > 0 ? 'low' : undefined}
+                fetchpriority={isFull && !isSlacker && idx === 0 ? 'high' : idx > 0 ? 'low' : undefined}
                 class="fgm-shot-img fgm-showcase-stage-img"
+                data-aspect={screen.aspect}
               />
             </div>
             <figcaption class="fgm-showcase-stage-caption">
@@ -432,16 +970,8 @@ const stats = isEn
     <div class="fgm-live-facade" aria-label={isEn ? 'Interactive FairyGUI Editor Online preview launcher' : '在线交互编辑器入口'}>
       <div class="fgm-live-facade-copy">
         <span class="fgm-live-badge">{isEn ? 'LIVE INTERACTIVE PROJECT' : '真实工程 · 在线可交互'}</span>
-        <h3>
-          {isEn
-            ? 'Inspect All 7 Packages & 56 Components Directly in FairyGUI Editor Online'
-            : '直接在 FairyGUI Editor Online 中点开 7 包 56 组件现场验货'}
-        </h3>
-        <p>
-          {isEn
-            ? 'Loads the exact downloadable jelly-match-demo.zip (~5 MB, cached once in your browser OPFS workspace) inside a wide-screen modal with deep-link switching across all 7 screens—zero initial page load cost.'
-            : '点击后在宽屏弹窗中按需加载完整 jelly-match-demo.zip（约 5 MB，首次加载后写入浏览器本地工作区缓存，切换 7 个界面无需重复下载），首屏零性能开销。'}
-        </p>
+        <h3>{facadeTitle}</h3>
+        <p>{facadeCopy}</p>
       </div>
       <div class="fgm-live-facade-actions">
         <button
@@ -454,11 +984,13 @@ const stats = isEn
           <svg class="fgm-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M5.25 3.75L12.25 8L5.25 12.25V3.75Z" fill="currentColor" />
           </svg>
-          {isEn ? 'Launch Wide-Screen Editor (~5 MB)' : '点击启动宽屏在线编辑器（约 5 MB）'}
+          {isEn
+            ? `Launch Wide-Screen Editor (~${zipSizeLabel})`
+            : `点击启动宽屏在线编辑器（约 ${zipSizeLabel}）`}
         </button>
         <a
           class="fgm-btn fgm-btn--secondary"
-          href={DEMO_DEFAULT_EDITOR_URL}
+          href={defaultEditorUrl}
           target="_blank"
           rel="noopener noreferrer"
           data-editor-external-link="active"
@@ -470,13 +1002,18 @@ const stats = isEn
   )}
 
   {isFull && (
-    <div class="fgm-demo-grid" aria-label={isEn ? 'All 9 screen captures overview' : '9 屏原生 Player 实拍总览'}>
+    <div
+      class="fgm-demo-grid"
+      aria-label={isSlacker
+        ? isEn ? 'All 16 portrait Player captures overview' : '16 张竖版原生 Player 实拍总览'
+        : isEn ? 'All 9 screen captures overview' : '9 屏原生 Player 实拍总览'}
+    >
       {screens.map((screen) => (
         <article class="fgm-demo-card">
           <Image
             src={screen.image}
             alt={screen.alt}
-            widths={[480, 760]}
+            widths={isSlacker ? [360, 560] : [480, 760]}
             sizes="(max-width: 720px) 100vw, 360px"
             loading="lazy"
             class="fgm-demo-card-media"
@@ -492,7 +1029,7 @@ const stats = isEn
             </div>
             <a
               class="fgm-demo-card-open"
-              href={buildEditorOnlineUrl({ pkg: screen.editorPkg, com: screen.editorCom })}
+              href={buildCardUrl(screen.editorPkg, screen.editorCom)}
               target="_blank"
               rel="noopener noreferrer"
               data-live-editor-launch="card"
@@ -509,13 +1046,23 @@ const stats = isEn
   )}
 
   <p class="fgm-showcase-tip">
-    {isEn ? (
+    {isSlacker ? (
+      isEn ? (
+        <>
+          <strong>Zero-setup ways to explore:</strong> Click <strong>"Launch Live Editor"</strong> above to inspect the flagship 9-screen portrait RPG project live via <a href={defaultEditorUrl} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> (~5 MB ZIP cached locally), or open FairyGUI Maker Desktop Studio and launch the bundled <strong>SlackerSquadDemo</strong> sample card in one click.
+        </>
+      ) : (
+        <>
+          <strong>两种零门槛体验方式：</strong>点击上方<strong>「在线交互预览工程」</strong>直接通过 <a href={defaultEditorUrl} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> 远端深链打开完整 9 屏旗舰竖版工程（约 5 MB，首次加载后复用本地工作区缓存）；或在桌面端 Studio 启动页点击<strong>「摸鱼大魔王（竖版放置 RPG）」</strong>卡片一键生成本地可编辑副本。
+        </>
+      )
+    ) : isEn ? (
       <>
-        <strong>Zero-setup ways to explore:</strong> Click <strong>"Launch Live Editor"</strong> above to inspect the live project directly via <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> (one-time cross-origin confirmation on first visit, then cached locally), or open FairyGUI Maker Desktop Studio and click <strong>"体验官方示例工程"</strong> to clone a writable copy with <code>design_sources/DailySignInPopup.psd</code>.
+        <strong>Zero-setup ways to explore:</strong> Click <strong>"Launch Live Editor"</strong> above to inspect the live project directly via <a href={defaultEditorUrl} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> (one-time cross-origin confirmation on first visit, then cached locally), or open FairyGUI Maker Desktop Studio and click the <strong>JellyMatchDemo</strong> sample card to clone a writable copy with <code>design_sources/DailySignInPopup.psd</code>.
       </>
     ) : (
       <>
-        <strong>三种联动体验方式：</strong>点击上方<strong>「在线交互预览工程」</strong>直接通过 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> 远端深链打开完整工程（首次访问需在编辑器内确认一次跨源导入，后续复用本地工作区缓存）；或在桌面端 Studio 启动页点击<strong>「体验官方示例工程」</strong>一键生成附带 <code>design_sources/DailySignInPopup.psd</code> 的本地可编辑副本。
+        <strong>三种联动体验方式：</strong>点击上方<strong>「在线交互预览工程」</strong>直接通过 <a href={defaultEditorUrl} target="_blank" rel="noopener noreferrer" data-editor-external-link="default">FairyGUI Editor Online</a> 远端深链打开完整工程（首次访问需在编辑器内确认一次跨源导入，后续复用本地工作区缓存）；或在桌面端 Studio 启动页点击<strong>「果冻消消乐（官方示例）」</strong>卡片一键生成附带 <code>design_sources/DailySignInPopup.psd</code> 的本地可编辑副本。
       </>
     )}
   </p>
@@ -529,15 +1076,13 @@ const stats = isEn
     <div class="fgm-editor-dialog-shell">
       <header class="fgm-editor-dialog-header">
         <div class="fgm-editor-dialog-title-wrap">
-          <strong id={`${dialogId}-title`}>
-            {isEn ? 'FairyGUI Editor Online · JellyMatchDemo' : 'FairyGUI Editor Online · 《果冻消消乐》真实工程'}
-          </strong>
-          <code class="fgm-editor-dialog-target" data-editor-target-badge>Main / MainPanel</code>
+          <strong id={`${dialogId}-title`}>{dialogHeading}</strong>
+          <code class="fgm-editor-dialog-target" data-editor-target-badge>{defaultPkgLabel}</code>
         </div>
         <div class="fgm-editor-dialog-controls">
           <a
             class="fgm-btn fgm-btn--secondary fgm-btn--compact"
-            href={DEMO_DEFAULT_EDITOR_URL}
+            href={defaultEditorUrl}
             target="_blank"
             rel="noopener noreferrer"
             data-editor-dialog-external
@@ -572,8 +1117,8 @@ const stats = isEn
         </div>
         <span class="fgm-editor-dialog-hint">
           {isEn
-            ? 'First load downloads ~5 MB and prompts cross-origin confirmation; switches reuse browser cache.'
-            : '首次加载约 5 MB 并需在编辑器内确认跨源导入；后续切换直接复用本地工作区缓存。'}
+            ? `First load downloads ~${zipSizeLabel} and caches in browser OPFS; switches reuse local workspace.`
+            : `首次加载约 ${zipSizeLabel} 并写入浏览器本地工作区缓存；后续切换无需重复下载。`}
         </span>
       </div>
 
@@ -582,8 +1127,8 @@ const stats = isEn
           <span class="fgm-editor-spinner" aria-hidden="true"></span>
           <p>
             {isEn
-              ? 'Loading FairyGUI Editor Online and deep-linking JellyMatchDemo…'
-              : '正在加载 FairyGUI Editor Online 并定位《果冻消消乐》目标组件…'}
+              ? `Loading FairyGUI Editor Online and deep-linking ${projectName}…`
+              : `正在加载 FairyGUI Editor Online 并定位 ${projectName} 目标组件…`}
           </p>
           <p class="fgm-editor-loading-sub">
             {isEn
@@ -591,7 +1136,7 @@ const stats = isEn
               : '更习惯全屏标签页编辑？'}
             {' '}
             <a
-              href={DEMO_DEFAULT_EDITOR_URL}
+              href={defaultEditorUrl}
               target="_blank"
               rel="noopener noreferrer"
               data-editor-dialog-external-fallback
@@ -616,9 +1161,11 @@ const stats = isEn
     const archivePath = showcase.dataset.demoArchivePath || '/demos/jelly-match-demo.zip';
     const projectName = showcase.dataset.demoProjectName || 'JellyMatchDemo';
     const projectKey = showcase.dataset.demoProjectKey || 'fairygui-maker-jelly-match-demo-v02';
+    const defaultPkg = showcase.dataset.demoDefaultPkg || 'Main';
+    const defaultCom = showcase.dataset.demoDefaultCom || '045rt18j';
 
     const resolveAssetUrl = () => {
-      // HTTPS preview/production origins serve their own `/demos/jelly-match-demo.zip` with CORS headers;
+      // HTTPS preview/production origins serve their own `/demos/*.zip` with CORS headers;
       // local HTTP dev falls back to canonical HTTPS to satisfy Editor Online's Mixed Content policy.
       if (window.location.protocol === 'https:') {
         return new URL(archivePath, window.location.origin).href;
@@ -642,9 +1189,9 @@ const stats = isEn
     const tabs = tabsRoot ? Array.from(tabsRoot.querySelectorAll<HTMLButtonElement>('[role="tab"]')) : [];
     const panels = tabsRoot ? Array.from(tabsRoot.querySelectorAll<HTMLElement>('[role="tabpanel"]')) : [];
 
-    let activePkg = tabs[0]?.dataset.editorPkg || 'Main';
-    let activeCom = tabs[0]?.dataset.editorCom || '045rt18j';
-    let activePkgLabel = tabs[0]?.dataset.editorPkgLabel || 'Main / MainPanel';
+    let activePkg = tabs[0]?.dataset.editorPkg || defaultPkg;
+    let activeCom = tabs[0]?.dataset.editorCom || defaultCom;
+    let activePkgLabel = tabs[0]?.dataset.editorPkgLabel || `${defaultPkg} / ${defaultCom}`;
 
     const syncExternalLinks = () => {
       const activeUrl = buildUrl(activePkg, activeCom);
@@ -652,11 +1199,11 @@ const stats = isEn
         link.href = activeUrl;
       }
       for (const link of showcase.querySelectorAll<HTMLAnchorElement>('[data-editor-external-link="default"]')) {
-        link.href = buildUrl('Main', '045rt18j');
+        link.href = buildUrl(defaultPkg, defaultCom);
       }
       for (const cardLink of showcase.querySelectorAll<HTMLAnchorElement>('a[data-live-editor-launch="card"]')) {
-        const pkg = cardLink.dataset.editorPkg || 'Main';
-        const com = cardLink.dataset.editorCom || '045rt18j';
+        const pkg = cardLink.dataset.editorPkg || defaultPkg;
+        const com = cardLink.dataset.editorCom || defaultCom;
         cardLink.href = buildUrl(pkg, com);
       }
     };
@@ -666,9 +1213,9 @@ const stats = isEn
 
       const activate = (nextTab: HTMLButtonElement, moveFocus: boolean) => {
         const targetId = nextTab.dataset.tabTarget;
-        activePkg = nextTab.dataset.editorPkg || 'Main';
-        activeCom = nextTab.dataset.editorCom || '045rt18j';
-        activePkgLabel = nextTab.dataset.editorPkgLabel || 'Main / MainPanel';
+        activePkg = nextTab.dataset.editorPkg || defaultPkg;
+        activeCom = nextTab.dataset.editorCom || defaultCom;
+        activePkgLabel = nextTab.dataset.editorPkgLabel || `${defaultPkg} / ${defaultCom}`;
         for (const tab of tabs) {
           const selected = tab === nextTab;
           tab.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -685,6 +1232,7 @@ const stats = isEn
           }
         }
         syncExternalLinks();
+        nextTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         if (moveFocus) nextTab.focus();
       };
 
@@ -794,8 +1342,8 @@ const stats = isEn
 
     for (const btn of switchButtons) {
       btn.addEventListener('click', () => {
-        const pkg = btn.dataset.editorSwitchPkg || 'Main';
-        const com = btn.dataset.editorSwitchCom || '045rt18j';
+        const pkg = btn.dataset.editorSwitchPkg || defaultPkg;
+        const com = btn.dataset.editorSwitchCom || defaultCom;
         const label = btn.dataset.editorSwitchLabel || `${pkg} / ${com}`;
         loadEditorTarget(pkg, com, label);
       });

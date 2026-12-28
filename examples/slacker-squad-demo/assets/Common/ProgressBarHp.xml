@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="440,34" idnum="20" opaque="false" extention="ProgressBar">
+  <displayList>
+    <image id="track" name="track" src="dfen3kip" xy="0,0" size="440,34" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bar" name="bar" src="ho3hd4ey" xy="6,5" size="428,24" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="title" name="title" text="68/100" fontSize="20" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="16,2" size="408,30" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <ProgressBar titleType="valueAndmax"/>
+</component>

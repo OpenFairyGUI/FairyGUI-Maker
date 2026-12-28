@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1334" idnum="31" showSound="ui://sscom001txqzeonu" opaque="false">
+  <controller name="formationState" pages="0,full,1,has_empty" selected="0"/>
+  <displayList>
+    <graph id="modalDimmer" name="modalDimmer" type="rect" lineSize="0" lineColor="#241811" fillColor="#b80b1020" xy="0,0" size="750,1334">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="dialogFrame" name="dialogFrame" src="sscc0006" pkg="sscom001" xy="35,124" size="680,1004" pivot="0.5,0.5">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="五人摸鱼布阵"/>
+    </component>
+    <text id="frontRowTitle" name="frontRowTitle" text="前排扛需求 · 2 人" fontSize="22" color="#7a4a1a" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="165,216" size="420,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="slotFront1" name="slotFront1" src="sscc0007" controller="state,0,rarity,2" pkg="sscom001" xy="158,254" size="188,194">
+      <property target="icon" propertyId="1" value="ui://sscom001hkel3pjv"/>
+      <property target="nameText" propertyId="0" value="保温杯龟仙"/>
+      <property target="levelText" propertyId="0" value="Lv.180"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="slotFront2" name="slotFront2" src="sscc0007" controller="state,0,rarity,3" pkg="sscom001" xy="404,254" size="188,194">
+      <property target="icon" propertyId="1" value="ui://sscom001njpvzqbg"/>
+      <property target="nameText" propertyId="0" value="卷王柴犬"/>
+      <property target="levelText" propertyId="0" value="Lv.200"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="backRowTitle" name="backRowTitle" text="后排疯狂输出 · 3 人" fontSize="22" color="#7a4a1a" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="165,452" size="420,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="slotBack1" name="slotBack1" src="sscc0007" controller="state,1,rarity,4" pkg="sscom001" xy="74,498" size="188,194">
+      <property target="icon" propertyId="1" value="ui://sscom0010epwbh16"/>
+      <property target="nameText" propertyId="0" value="摸鱼橘猫"/>
+      <property target="levelText" propertyId="0" value="Lv.220"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="slotBack2" name="slotBack2" src="sscc0007" controller="state,0,rarity,2" pkg="sscom001" xy="281,498" size="188,194">
+      <property target="icon" propertyId="1" value="ui://sscom001ww7224e4"/>
+      <property target="nameText" propertyId="0" value="PPT 鸽王"/>
+      <property target="levelText" propertyId="0" value="Lv.185"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="slotBack3Filled" name="slotBack3Filled" src="sscc0007" controller="state,0,rarity,1" pkg="sscom001" xy="488,498" size="188,194">
+      <property target="icon" propertyId="1" value="ui://sscom001k3b5jvbx"/>
+      <property target="nameText" propertyId="0" value="外卖闪电兔"/>
+      <property target="levelText" propertyId="0" value="Lv.160"/>
+      <gearDisplay controller="formationState" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="slotBack3Empty" name="slotBack3Empty" src="sscc0007" controller="state,2,rarity,0" pkg="sscom001" xy="488,498" size="188,194">
+      <property target="nameText" propertyId="0" value="点击上阵"/>
+      <gearDisplay controller="formationState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="synergyCardBg" name="synergyCardBg" src="sscp0002" pkg="sscom001" xy="72,706" size="606,64" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="synergyText" name="synergyText" text="羁绊激活：3 摸鱼系 · 全队攻击 +15% · 暴击 +8%" fontSize="21" color="#b84400" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="90,718" size="570,40" touchable="false">
+      <gearText controller="formationState" pages="1" values="还差 1 位上阵武将即可激活满编 5 人加成!" default="羁绊激活：3 摸鱼系 · 全队攻击 +15% · 暴击 +8%" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="equipRowTitle" name="equipRowTitle" text="主 C 摸鱼橘猫 · 4 格神装" fontSize="21" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="76,784" size="360,30" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="eqSlot1" name="eqSlot1" src="sscc0005" controller="rarity,4,state,0" pkg="sscom001" xy="78,820" size="132,132">
+      <property target="icon" propertyId="1" value="ui://sscom001ushiv34v"/>
+      <property target="levelText" propertyId="0" value="+30"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="eqSlot2" name="eqSlot2" src="sscc0005" controller="rarity,3,state,0" pkg="sscom001" xy="232,820" size="132,132">
+      <property target="icon" propertyId="1" value="ui://sscom0013h5hby2d"/>
+      <property target="levelText" propertyId="0" value="+25"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="eqSlot3" name="eqSlot3" src="sscc0005" controller="rarity,2,state,0" pkg="sscom001" xy="386,820" size="132,132">
+      <property target="icon" propertyId="1" value="ui://sscom001il0xnh46"/>
+      <property target="levelText" propertyId="0" value="+20"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="eqSlot4" name="eqSlot4" src="sscc0005" controller="rarity,3,state,0" pkg="sscom001" xy="540,820" size="132,132">
+      <property target="icon" propertyId="1" value="ui://sscom00179saudjc"/>
+      <property target="levelText" propertyId="0" value="+28"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="squadPowerLbl" name="squadPowerLbl" text="阵容总战力" fontSize="22" color="#6b4724" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="178,969" size="160,40" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="squadPowerVal" name="squadPowerVal" text="128.6W" font="ui://sscom001r2cj0hdd" fontSize="42" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="350,962" size="240,48" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="autoSquadBtn" name="autoSquadBtn" src="sscb0003" pkg="sscom001" xy="78,1024" size="280,78">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="一键最强"/>
+    </component>
+    <component id="saveSquadBtn" name="saveSquadBtn" src="sscb0001" pkg="sscom001" xy="392,1024" size="280,78">
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="保存阵容"/>
+    </component>
+  </displayList>
+  <transition name="pop_in">
+    <item time="0" type="Scale" target="dialogFrame" duration="6" tween="true" ease="Linear" startValue="0.88,0.88" endValue="1.03,1.03"/>
+    <item time="6" type="Scale" target="dialogFrame" duration="4" tween="true" ease="Linear" startValue="1.03,1.03" endValue="1,1"/>
+  </transition>
+</component>

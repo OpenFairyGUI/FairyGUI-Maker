@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="690,126" idnum="23" opaque="false" extention="Label">
+  <controller name="status" pages="0,claimed,1,claimable,2,locked" selected="2"/>
+  <displayList>
+    <image id="bg" name="bg" src="97wy4iap" xy="0,0" size="690,126" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <graph id="lvBadge" name="lvBadge" type="rect" lineSize="3" lineColor="#241811" fillColor="#ff252f47" corner="12,12,12,12" xy="18,26" size="96,74" touchable="false">
+      <gearColor controller="status" pages="1" values="#ff9900" default="#252f47" ease="Linear" duration="0"/>
+      <relation target="" sidePair="left-left,top-top"/>
+    </graph>
+    <text id="title" name="title" text="Lv.18" fontSize="24" color="#ffe47a" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="20,36" size="92,52" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <image id="freeSlotBg" name="freeSlotBg" src="6qqbeanz" xy="136,14" size="96,96" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom001fh4313fd" align="center" vAlign="middle" fill="scale" xy="150,26" size="68,68" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="freeCount" name="freeCount" text="x15W" fontSize="18" color="#ffffff" align="right" vAlign="bottom" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="142,78" size="82,26" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <image id="freeCheck" name="freeCheck" src="j8nywibm" xy="200,8" size="34,34" touchable="false">
+      <gearDisplay controller="status" pages="0"/>
+      <relation target="" sidePair="left-left,top-top"/>
+    </image>
+    <image id="luxSlotBg" name="luxSlotBg" src="6quekze7" xy="274,14" size="96,96" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </image>
+    <loader id="luxIcon" name="luxIcon" url="ui://sscom001ng2rdcqx" align="center" vAlign="middle" fill="scale" xy="288,26" size="68,68" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="luxCount" name="luxCount" text="x5" fontSize="18" color="#ffe47a" align="right" vAlign="bottom" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="280,78" size="82,26" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <image id="luxLock" name="luxLock" src="6zkwnikz" xy="338,8" size="34,34" touchable="false">
+      <gearDisplay controller="status" pages="2"/>
+      <relation target="" sidePair="left-left,top-top"/>
+    </image>
+    <text id="rowDesc" name="rowDesc" text="豪华令解锁黄金宝箱" fontSize="20" color="#6b4724" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="388,24" size="282,34" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <text id="statusText" name="statusText" text="未达成" fontSize="20" color="#8c6d4a" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="388,66" size="220,34" touchable="false">
+      <gearText controller="status" pages="0,1" values="已领取免费轨 ✓|可立即领取!" default="提升战令等级解锁" ease="Linear" duration="0"/>
+      <gearColor controller="status" pages="0,1" values="#238a27|#d94300" default="#8c6d4a" ease="Linear" duration="0"/>
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+  </displayList>
+  <Label/>
+</component>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="660,96" idnum="20" opaque="false" extention="Label">
+  <displayList>
+    <image id="bg" name="bg" src="97wy4iap" xy="0,0" size="660,96" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <text id="rankNum" name="rankNum" text="#4" fontSize="28" color="#9c5618" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="14,22" size="72,50" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <image id="avatarBg" name="avatarBg" src="6qqbeanz" xy="92,12" size="72,72" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom001hkel3pjv" align="center" vAlign="middle" fill="scale" xy="100,18" size="56,56" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="title" name="title" text="早退龟仙人" fontSize="23" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="178,14" size="280,34" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <text id="subText" name="subText" text="所属：带薪摸鱼总部" fontSize="18" color="#7a532d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="178,50" size="280,28" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <text id="powerText" name="powerText" text="198.4W" font="ui://sscom001r2cj0hdd" fontSize="28" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="468,24" size="172,46" touchable="false">
+      <relation target="" sidePair="right-right,top-top"/>
+    </text>
+  </displayList>
+  <Label/>
+</component>

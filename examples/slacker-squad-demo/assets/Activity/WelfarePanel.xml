@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1206" idnum="40">
+  <controller name="tab" pages="0,checkin,1,pass" selected="0"/>
+  <displayList>
+    <graph id="welfareBg" name="welfareBg" type="rect" lineSize="0" lineColor="#241811" fillColor="#fff4e2bc" xy="0,0" size="750,1206">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <graph id="welfareTopBand" name="welfareTopBand" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff232c42" xy="0,0" size="750,310" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </graph>
+    <image id="eventBanner" name="eventBanner" src="yrkwblsn" xy="20,52" size="710,236" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </image>
+    <text id="bannerTag" name="bannerTag" text="新服打工人专属福利" fontSize="20" color="#ffe47a" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="44,74" size="320,32" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="bannerHeadline" name="bannerHeadline" text="七日带薪打卡" fontSize="40" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="5" shadowColor="#631405" shadowOffset="0,3" xy="42,110" size="340,56" touchable="false">
+      <gearText controller="tab" pages="1" values="摸鱼季战令" default="七日带薪打卡" ease="Linear" duration="0"/>
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="bannerSub" name="bannerSub" text="第 7 天免费领红将 · 咸鱼大魔王!" fontSize="21" color="#fff4cc" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="44,174" size="360,34" touchable="false">
+      <gearText controller="tab" pages="1" values="解锁豪华带薪令 · 狂领 50 黄金箱!" default="第 7 天免费领红将 · 咸鱼大魔王!" ease="Linear" duration="0"/>
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="bannerTimer" name="bannerTimer" text="活动剩余：11天 08小时" fontSize="18" color="#ffd98c" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="44,222" size="300,30" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="tabCheckin" name="tabCheckin" src="sscb0005" pkg="sscom001" xy="24,318" size="344,62">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="七日带薪打卡" controller="tab" page="0" checked="true"/>
+    </component>
+    <component id="tabPass" name="tabPass" src="sscb0005" pkg="sscom001" xy="382,318" size="344,62">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="摸鱼季战令 Pass" controller="tab" page="1"/>
+    </component>
+    <component id="day1Card" name="day1Card" src="sscc0017" controller="state,0" pkg="sscom001" xy="28,396" size="218,212">
+      <property target="dayTitle" propertyId="0" value="第 1 天 · 已领"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+      <Label title="摸鱼金币 x20W" icon="ui://sscom001fh4313fd"/>
+    </component>
+    <component id="day2Card" name="day2Card" src="sscc0017" controller="state,0" pkg="sscom001" xy="266,396" size="218,212">
+      <property target="dayTitle" propertyId="0" value="第 2 天 · 已领"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+      <Label title="黄金宝箱 x5" icon="ui://sscom001ng2rdcqx"/>
+    </component>
+    <component id="day3Card" name="day3Card" src="sscc0017" controller="state,1" pkg="sscom001" xy="504,396" size="218,212">
+      <property target="dayTitle" propertyId="0" value="第 3 天 · 可领!"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+      <Label title="摸鱼橘猫碎片 x30" icon="ui://sscom0010epwbh16"/>
+    </component>
+    <component id="day4Card" name="day4Card" src="sscc0017" controller="state,2" pkg="sscom001" xy="28,624" size="218,212">
+      <property target="dayTitle" propertyId="0" value="第 4 天"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+      <Label title="精炼晶石 x300" icon="ui://sscom0017qcff3yb"/>
+    </component>
+    <component id="day5Card" name="day5Card" src="sscc0017" controller="state,2" pkg="sscom001" xy="266,624" size="218,212">
+      <property target="dayTitle" propertyId="0" value="第 5 天"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+      <Label title="机械键盘神兵" icon="ui://sscom001ushiv34v"/>
+    </component>
+    <component id="day6Card" name="day6Card" src="sscc0017" controller="state,2" pkg="sscom001" xy="504,624" size="218,212">
+      <property target="dayTitle" propertyId="0" value="第 6 天"/>
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+      <Label title="铂金大佬箱 x3" icon="ui://sscom0016z6p1lht"/>
+    </component>
+    <component id="day7Bg" name="day7Bg" src="sscp0009" pkg="sscom001" xy="28,868" size="694,290" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <component id="day7Glow" name="day7Glow" src="sscp0011" pkg="sscom001" xy="42,910" size="196,196" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <loader id="day7Hero" name="day7Hero" url="ui://sscom001b50uunqd" align="center" vAlign="middle" fill="scale" xy="58,924" size="164,164" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <text id="day7Badge" name="day7Badge" text="第 7 天终极大奖 · 红将整卡" fontSize="22" color="#d9162d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="242,896" size="452,34" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="day7Name" name="day7Name" text="咸鱼大魔王（5星 · 终极红将）" fontSize="28" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="242,936" size="452,40" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="day7Sub" name="day7Sub" text="连续打卡 7 天直接抱走全服最强摸鱼主将 + 专属马桶搋子!" fontSize="19" color="#6b4724" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="242,982" size="452,34" touchable="false">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="claimDay3Btn" name="claimDay3Btn" src="sscb0002" pkg="sscom001" xy="242,1042" size="280,64">
+      <gearDisplay controller="tab" pages="0"/>
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+      <Button title="立即领取第 3 天"/>
+    </component>
+    <component id="passHeaderBg" name="passHeaderBg" src="sscp0001" pkg="sscom001" xy="24,396" size="702,128" touchable="false">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="width-width,top-top"/>
+    </component>
+    <loader id="passBadgeIcon" name="passBadgeIcon" url="ui://sscom001tmros666" align="center" vAlign="middle" fill="scale" xy="42,416" size="86,86" touchable="false">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="passLevelTitle" name="passLevelTitle" text="战令等级 Lv.18 · 摸鱼大师" fontSize="25" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="142,412" size="380,36" touchable="false">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="width-width,top-top"/>
+    </text>
+    <component id="passExpBar" name="passExpBar" src="sscc0009" pkg="sscom001" xy="142,462" size="556,34" touchable="false">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="width-width,top-top"/>
+      <ProgressBar value="1850" max="2000"/>
+    </component>
+    <list id="passList" name="passList" lineGap="12" colGap="12" autoItemSize="false" defaultItem="ui://sscom001sscc0018" overflow="scroll" margin="4,4,6,6" scrollItemToViewOnClick="false" xy="24,536" size="702,538">
+      <item title="Lv.17" icon="ui://sscom001fh4313fd" name="p17" controllers="status,0">
+        <property target="freeCount" propertyId="0" value="x15W"/>
+        <property target="luxIcon" propertyId="1" value="ui://sscom001ng2rdcqx"/>
+        <property target="luxCount" propertyId="0" value="x5"/>
+        <property target="rowDesc" propertyId="0" value="豪华令解锁黄金宝箱 x5"/>
+      </item>
+      <item title="Lv.18" icon="ui://sscom001a53105ja" name="p18" controllers="status,1">
+        <property target="freeCount" propertyId="0" value="x300"/>
+        <property target="luxIcon" propertyId="1" value="ui://sscom0010epwbh16"/>
+        <property target="luxCount" propertyId="0" value="x20"/>
+        <property target="rowDesc" propertyId="0" value="豪华令追加橘猫红将碎片 x20"/>
+      </item>
+      <item title="Lv.19" icon="ui://sscom0017qcff3yb" name="p19" controllers="status,2">
+        <property target="freeCount" propertyId="0" value="x120"/>
+        <property target="luxIcon" propertyId="1" value="ui://sscom0016z6p1lht"/>
+        <property target="luxCount" propertyId="0" value="x2"/>
+        <property target="rowDesc" propertyId="0" value="豪华令解锁铂金大佬箱 x2"/>
+      </item>
+      <item title="Lv.20" icon="ui://sscom001ng2rdcqx" name="p20" controllers="status,2">
+        <property target="freeCount" propertyId="0" value="x5"/>
+        <property target="luxIcon" propertyId="1" value="ui://sscom001b50uunqd"/>
+        <property target="luxCount" propertyId="0" value="x40"/>
+        <property target="rowDesc" propertyId="0" value="满级大奖：咸鱼大魔王碎片 x40"/>
+      </item>
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </list>
+    <component id="passFooterBg" name="passFooterBg" src="sscp0002" pkg="sscom001" xy="24,1090" size="702,100" touchable="false">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <text id="passValueTip" name="passValueTip" text="解锁豪华带薪令立返 1200% 摸鱼钻石与红将整卡!" fontSize="20" color="#b84400" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="44,1122" size="386,36" touchable="false">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="buyPassBtn" name="buyPassBtn" src="sscb0001" pkg="sscom001" xy="448,1104" size="256,72">
+      <gearDisplay controller="tab" pages="1"/>
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="解锁豪华令"/>
+    </component>
+  </displayList>
+</component>

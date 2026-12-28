@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="56,56" idnum="20" opaque="false">
+  <displayList>
+    <image id="bg" name="bg" src="j8nywibm" xy="0,0" size="56,56" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+  </displayList>
+</component>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="280,54" idnum="20" extention="Button">
+  <controller name="button" pages="0,up,1,down,2,over,3,selectedOver" selected="0"/>
+  <displayList>
+    <graph id="bg" name="bg" type="rect" lineSize="0" lineColor="#241811" fillColor="#fffffaf0" xy="0,0" size="280,54" touchable="false">
+      <gearColor controller="button" pages="1,2,3" values="#ffe7a3|#fff3cc|#ffd970" default="#fffaf0" ease="Linear" duration="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <text id="title" name="title" text="简体中文" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="18,6" size="244,42" touchable="false">
+      <relation target="" sidePair="width-width,height-height"/>
+    </text>
+  </displayList>
+  <Button sound="ui://sscom001x5nfu0xa"/>
+</component>

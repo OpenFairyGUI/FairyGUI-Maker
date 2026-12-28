@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Activity/WelfarePanel -->
+  <string name="ssact001ssac0001-bannerHeadline" mz="bannerHeadline">7日間有給ログイン</string>
+  <string name="ssact001ssac0001-bannerHeadline-texts_0" mz="bannerHeadline">サボりシーズンパス</string>
+  <string name="ssact001ssac0001-bannerHeadline-texts_def" mz="bannerHeadline">7日間有給ログイン</string>
+  <string name="ssact001ssac0001-bannerSub" mz="bannerSub">7日目に神話「干物大魔王」無料獲得!</string>
+  <string name="ssact001ssac0001-bannerSub-texts_0" mz="bannerSub">豪華パス解放で黄金箱50個ゲット!</string>
+  <string name="ssact001ssac0001-bannerSub-texts_def" mz="bannerSub">7日目に神話「干物大魔王」無料獲得!</string>
+  <string name="ssact001ssac0001-bannerTag" mz="bannerTag">新サーバー労働者限定</string>
+  <string name="ssact001ssac0001-bannerTimer" mz="bannerTimer">残り期間：11日 08時間</string>
+  <string name="ssact001ssac0001-buyPassBtn" mz="buyPassBtn">豪華パス解放</string>
+  <string name="ssact001ssac0001-claimDay3Btn" mz="claimDay3Btn">3日目を受取</string>
+  <string name="ssact001ssac0001-day1Card" mz="day1Card">コイン x20万</string>
+  <string name="ssact001ssac0001-day1Card-cp-dayTitle" mz="day1Card">1日目・済</string>
+  <string name="ssact001ssac0001-day2Card" mz="day2Card">黄金箱 x5</string>
+  <string name="ssact001ssac0001-day2Card-cp-dayTitle" mz="day2Card">2日目・済</string>
+  <string name="ssact001ssac0001-day3Card" mz="day3Card">茶トラ欠片 x30</string>
+  <string name="ssact001ssac0001-day3Card-cp-dayTitle" mz="day3Card">3日目・受取!</string>
+  <string name="ssact001ssac0001-day4Card" mz="day4Card">精錬石 x300</string>
+  <string name="ssact001ssac0001-day4Card-cp-dayTitle" mz="day4Card">4日目</string>
+  <string name="ssact001ssac0001-day5Card" mz="day5Card">メカニカル鍵盤</string>
+  <string name="ssact001ssac0001-day5Card-cp-dayTitle" mz="day5Card">5日目</string>
+  <string name="ssact001ssac0001-day6Card" mz="day6Card">白金箱 x3</string>
+  <string name="ssact001ssac0001-day6Card-cp-dayTitle" mz="day6Card">6日目</string>
+  <string name="ssact001ssac0001-day7Badge" mz="day7Badge">7日目目玉・神話キャラ本体</string>
+  <string name="ssact001ssac0001-day7Name" mz="day7Name">干物大魔王（★5 神話）</string>
+  <string name="ssact001ssac0001-day7Sub" mz="day7Sub">7日ログインで最強干物王＋専用ラバーカップ獲得!</string>
+  <string name="ssact001ssac0001-passLevelTitle" mz="passLevelTitle">パスLv.18・サボり大師</string>
+  <string name="ssact001ssac0001-passList-0" mz="passList">Lv.17</string>
+  <string name="ssact001ssac0001-passList-0-freeCount" mz="passList">x15万</string>
+  <string name="ssact001ssac0001-passList-0-rowDesc" mz="passList">豪華枠：黄金箱 x5</string>
+  <string name="ssact001ssac0001-passList-1" mz="passList">Lv.18</string>
+  <string name="ssact001ssac0001-passList-1-rowDesc" mz="passList">豪華枠：茶トラ欠片 x20</string>
+  <string name="ssact001ssac0001-passList-2" mz="passList">Lv.19</string>
+  <string name="ssact001ssac0001-passList-2-rowDesc" mz="passList">豪華枠：白金箱 x2</string>
+  <string name="ssact001ssac0001-passList-3" mz="passList">Lv.20</string>
+  <string name="ssact001ssac0001-passList-3-rowDesc" mz="passList">最大報酬：干物大魔王欠片 x40</string>
+  <string name="ssact001ssac0001-passValueTip" mz="passValueTip">豪華パスで1200%還元ダイヤ＆神話キャラ!</string>
+  <string name="ssact001ssac0001-tabCheckin" mz="tabCheckin">7日間有給ログイン</string>
+  <string name="ssact001ssac0001-tabPass" mz="tabPass">サボりパス</string>
+  <!-- App/GameShell -->
+  <string name="ssapp001ssap0001-navChest" mz="navChest">宝箱</string>
+  <string name="ssapp001ssap0001-navHero" mz="navHero">仲間</string>
+  <string name="ssapp001ssap0001-navHome" mz="navHome">放置</string>
+  <string name="ssapp001ssap0001-navSquad" mz="navSquad">編成</string>
+  <string name="ssapp001ssap0001-navWelfare" mz="navWelfare">特典</string>
+  <!-- Campaign/TowerPanel -->
+  <string name="sscmp001sscm0001-challengeTowerBtn" mz="challengeTowerBtn">108Fに挑戦</string>
+  <string name="sscmp001sscm0001-clearDialog" mz="clearDialog">108F 攻略成功!</string>
+  <string name="sscmp001sscm0001-clearSubLoot" mz="clearSubLoot">配布済：黄金箱x3・ダイヤx400・精錬石x200</string>
+  <string name="sscmp001sscm0001-clearTime" mz="clearTime">クリア 00:36・自己ベスト更新!</string>
+  <string name="sscmp001sscm0001-floor107Desc" mz="floor107Desc">毎日無料掃討で素材＆コイン獲得</string>
+  <string name="sscmp001sscm0001-floor107Title" mz="floor107Title">107F・給湯室補給階（クリア済）</string>
+  <string name="sscmp001sscm0001-floor108Desc" mz="floor108Desc">初回：黄金箱x3・ダイヤx400・石x200</string>
+  <string name="sscmp001sscm0001-floor108TagLbl" mz="floor108TagLbl">挑戦中フロア</string>
+  <string name="sscmp001sscm0001-floor108Title" mz="floor108Title">108F・月曜朝礼ゲート</string>
+  <string name="sscmp001sscm0001-floor109Desc" mz="floor109Desc">推奨142万・報酬：精錬石 x240</string>
+  <string name="sscmp001sscm0001-floor109Title" mz="floor109Title">109F・仕様レビュー階</string>
+  <string name="sscmp001sscm0001-floor110Desc" mz="floor110Desc">推奨160万・初回報酬：白金箱 x2</string>
+  <string name="sscmp001sscm0001-floor110Lock" mz="floor110Lock">109F突破で解放</string>
+  <string name="sscmp001sscm0001-floor110Title" mz="floor110Title">110F・社長室（最終ボス）</string>
+  <string name="sscmp001sscm0001-lootTx1" mz="lootTx1">黄金箱 x3</string>
+  <string name="sscmp001sscm0001-lootTx2" mz="lootTx2">ダイヤ x400</string>
+  <string name="sscmp001sscm0001-lootTx3" mz="lootTx3">精錬石 x200</string>
+  <string name="sscmp001sscm0001-nextFloorBtn" mz="nextFloorBtn">109階へ進む</string>
+  <string name="sscmp001sscm0001-speedrunText" mz="speedrunText">最速記録：有給王（128.6万）・0分42秒</string>
+  <string name="sscmp001sscm0001-sweepTowerBtn" mz="sweepTowerBtn">一括掃討</string>
+  <string name="sscmp001sscm0001-towerRewardLbl" mz="towerRewardLbl">108F 初回確定ドロップ</string>
+  <string name="sscmp001sscm0001-towerSub" mz="towerSub">10階毎に神話箱・戦力優位 +18%</string>
+  <string name="sscmp001sscm0001-towerTicketLbl" mz="towerTicketLbl">無料掃討残り：2 / 2</string>
+  <string name="sscmp001sscm0001-towerTitle" mz="towerTitle">KPI摩天楼・第108階</string>
+  <!-- Common/BtnPrimary -->
+  <string name="sscom001sscb0001-title" mz="title">OK</string>
+  <!-- Common/BtnGreen -->
+  <string name="sscom001sscb0002-title" mz="title">一括強化</string>
+  <!-- Common/BtnBlue -->
+  <string name="sscom001sscb0003-title" mz="title">無料受取</string>
+  <!-- Common/BtnTab -->
+  <string name="sscom001sscb0005-title" mz="title">すべて</string>
+  <!-- Common/BtnNavTab -->
+  <string name="sscom001sscb0006-title" mz="title">ホーム</string>
+  <!-- Common/BtnRed -->
+  <string name="sscom001sscb0007-title" mz="title">挑戦する</string>
+  <!-- Common/BtnSideEvent -->
+  <string name="sscom001sscb0008-title" mz="title">7日特典</string>
+  <!-- Common/CurrencyPill -->
+  <string name="sscom001sscc0003-title" mz="title">56.8万</string>
+  <!-- Common/HeroCardSlot -->
+  <string name="sscom001sscc0004-deployedLabel" mz="deployedLabel">出陣</string>
+  <string name="sscom001sscc0004-levelText" mz="levelText">Lv.220</string>
+  <string name="sscom001sscc0004-starsText" mz="starsText">★★★★★</string>
+  <string name="sscom001sscc0004-title" mz="title">サボり茶トラ</string>
+  <!-- Common/DialogFrame -->
+  <string name="sscom001sscc0006-title" mz="title">5人サボり編成</string>
+  <!-- Common/SquadSlot -->
+  <string name="sscom001sscc0007-levelText" mz="levelText">Lv.220</string>
+  <string name="sscom001sscc0007-nameText" mz="nameText">サボり茶トラ</string>
+  <!-- Common/ChestRewardItem -->
+  <string name="sscom001sscc0008-nameText" mz="nameText">茶トラの欠片</string>
+  <!-- Common/ComboItem -->
+  <string name="sscom001sscc0013-title" mz="title">日本語</string>
+  <!-- Common/ComboBoxComic -->
+  <string name="sscom001sscc0015-title" mz="title">日本語</string>
+  <!-- Common/SlackerMascot -->
+  <string name="sscom001sscc0016-caption" mz="caption">サボりマスコット</string>
+  <!-- Common/SignInDayCard -->
+  <string name="sscom001sscc0017-dayTitle" mz="dayTitle">1日目</string>
+  <string name="sscom001sscc0017-title" mz="title">ダイヤ x300</string>
+  <!-- Common/PassRowItem -->
+  <string name="sscom001sscc0018-freeCount" mz="freeCount">x15万</string>
+  <string name="sscom001sscc0018-rowDesc" mz="rowDesc">パスで黄金箱解放</string>
+  <string name="sscom001sscc0018-statusText" mz="statusText">未達成</string>
+  <string name="sscom001sscc0018-statusText-texts_0" mz="statusText">無料分受取済 ✓</string>
+  <string name="sscom001sscc0018-statusText-texts_1" mz="statusText">今すぐ受取!</string>
+  <string name="sscom001sscc0018-statusText-texts_def" mz="statusText">パスLv上昇で解放</string>
+  <string name="sscom001sscc0018-title" mz="title">Lv.18</string>
+  <!-- Common/RankRowItem -->
+  <string name="sscom001sscc0019-powerText" mz="powerText">198.4万</string>
+  <string name="sscom001sscc0019-subText" mz="subText">所属：有給サボり本部</string>
+  <string name="sscom001sscc0019-title" mz="title">早退カメ仙人</string>
+  <!-- Growth/HeroPanel -->
+  <string name="ssgrw001ssgw0001-collectSummary" mz="collectSummary">図鑑 6 / 6・全員集合</string>
+  <string name="ssgrw001ssgw0001-detailName" mz="detailName">サボり茶トラ・主力</string>
+  <string name="ssgrw001ssgw0001-detailPowerLbl" mz="detailPowerLbl">単体戦力</string>
+  <string name="ssgrw001ssgw0001-detailPowerVal" mz="detailPowerVal">64.2万</string>
+  <string name="ssgrw001ssgw0001-detailStars" mz="detailStars">★★★★★</string>
+  <string name="ssgrw001ssgw0001-heroCoinPill" mz="heroCoinPill">56.8万</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0" mz="heroGrid">サボり茶トラ</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0-levelText" mz="heroGrid">Lv.220</string>
+  <string name="ssgrw001ssgw0001-heroGrid-0-starsText" mz="heroGrid">★★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1" mz="heroGrid">残業シバ犬</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1-levelText" mz="heroGrid">Lv.200</string>
+  <string name="ssgrw001ssgw0001-heroGrid-1-starsText" mz="heroGrid">★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2" mz="heroGrid">スライド鳩王</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2-levelText" mz="heroGrid">Lv.185</string>
+  <string name="ssgrw001ssgw0001-heroGrid-2-starsText" mz="heroGrid">★★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3" mz="heroGrid">水筒カメ仙人</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3-levelText" mz="heroGrid">Lv.180</string>
+  <string name="ssgrw001ssgw0001-heroGrid-3-starsText" mz="heroGrid">★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4" mz="heroGrid">出前イナズマ兎</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4-levelText" mz="heroGrid">Lv.160</string>
+  <string name="ssgrw001ssgw0001-heroGrid-4-starsText" mz="heroGrid">★★★</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5" mz="heroGrid">干物大魔王</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5-levelText" mz="heroGrid">Lv.150</string>
+  <string name="ssgrw001ssgw0001-heroGrid-5-starsText" mz="heroGrid">★★★★★</string>
+  <string name="ssgrw001ssgw0001-levelUpBtn" mz="levelUpBtn">一括10レベルUP</string>
+  <string name="ssgrw001ssgw0001-pageTitle" mz="pageTitle">サボり仲間一覧</string>
+  <string name="ssgrw001ssgw0001-skillDesc" mz="skillDesc">味方速度+35%、KPIボスに260%会心ダメージ</string>
+  <string name="ssgrw001ssgw0001-skillTitle" mz="skillTitle">必殺技・有給ブレイク (Lv.5)</string>
+  <string name="ssgrw001ssgw0001-starUpBtn" mz="starUpBtn">昇進突破</string>
+  <string name="ssgrw001ssgw0001-statAtkLbl" mz="statAtkLbl">攻撃力</string>
+  <string name="ssgrw001ssgw0001-statHpLbl" mz="statHpLbl">HP</string>
+  <string name="ssgrw001ssgw0001-statSpdLbl" mz="statSpdLbl">速度</string>
+  <string name="ssgrw001ssgw0001-tabAll" mz="tabAll">すべて</string>
+  <string name="ssgrw001ssgw0001-tabGrinder" mz="tabGrinder">残業派</string>
+  <string name="ssgrw001ssgw0001-tabLegend" mz="tabLegend">神話</string>
+  <string name="ssgrw001ssgw0001-tabSlacker" mz="tabSlacker">サボり派</string>
+  <string name="ssgrw001ssgw0001-upgradeHint" mz="upgradeHint">消費：12,500コイン・欠片10/10 昇進可能!</string>
+  <string name="ssgrw001ssgw0001-upgradeHint-texts_0" mz="upgradeHint">最大ランク到達・全体バフ +25%!</string>
+  <string name="ssgrw001ssgw0001-upgradeHint-texts_def" mz="upgradeHint">消費：12,500コイン・欠片10/10 昇進可能!</string>
+  <!-- Growth/ChestPanel -->
+  <string name="ssgrw001ssgw0002-chestDropDesc" mz="chestDropDesc">SSR欠片確定・開封ごと+20Pt</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_0" mz="chestDropDesc">コイン＆R/SR欠片・+1Pt</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_1" mz="chestDropDesc">SR/SSR仲間＆強化石・+10Pt</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_2" mz="chestDropDesc">SSR欠片確定・開封ごと+20Pt</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_3" mz="chestDropDesc">神話キャラ＆最高装備高確率・+50Pt</string>
+  <string name="ssgrw001ssgw0002-chestDropDesc-texts_def" mz="chestDropDesc">SSR欠片確定・開封ごと+20Pt</string>
+  <string name="ssgrw001ssgw0002-chestFootHint" mz="chestFootHint">ヒント：10連開封で自動会心ボーナス発生!</string>
+  <string name="ssgrw001ssgw0002-chestNameText" mz="chestNameText">黄金ボーナス箱（残り15）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_0" mz="chestNameText">木製残業箱（残り48）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_1" mz="chestNameText">青銅サボり箱（残り22）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_2" mz="chestNameText">黄金ボーナス箱（残り15）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_3" mz="chestNameText">白金VIP箱（残り6）</string>
+  <string name="ssgrw001ssgw0002-chestNameText-texts_def" mz="chestNameText">黄金ボーナス箱（残り15）</string>
+  <string name="ssgrw001ssgw0002-chestPageTitle" mz="chestPageTitle">ボーナス宝箱祭</string>
+  <string name="ssgrw001ssgw0002-claimAllBtn" mz="claimAllBtn">すべて受取</string>
+  <string name="ssgrw001ssgw0002-milestoneTitle" mz="milestoneTitle">今周のポイント</string>
+  <string name="ssgrw001ssgw0002-msLbl1" mz="msLbl1">250Pt</string>
+  <string name="ssgrw001ssgw0002-msLbl2" mz="msLbl2">500Pt</string>
+  <string name="ssgrw001ssgw0002-msLbl3" mz="msLbl3">750Pt</string>
+  <string name="ssgrw001ssgw0002-msLbl4" mz="msLbl4">1000Pt</string>
+  <string name="ssgrw001ssgw0002-openOneBtn" mz="openOneBtn">1回開く</string>
+  <string name="ssgrw001ssgw0002-openTenBtn" mz="openTenBtn">10連開封</string>
+  <string name="ssgrw001ssgw0002-rewardDialog" mz="rewardDialog">10連大当たり!</string>
+  <string name="ssgrw001ssgw0002-roundLabel" mz="roundLabel">3周目・1000Ptで神話欠片確定</string>
+  <string name="ssgrw001ssgw0002-rwItem1-cp-nameText" mz="rwItem1">茶トラの欠片</string>
+  <string name="ssgrw001ssgw0002-rwItem2-cp-nameText" mz="rwItem2">シバ犬の欠片</string>
+  <string name="ssgrw001ssgw0002-rwItem3-cp-nameText" mz="rwItem3">メカニカル鍵盤</string>
+  <string name="ssgrw001ssgw0002-rwItem4-cp-nameText" mz="rwItem4">鳩王の欠片</string>
+  <string name="ssgrw001ssgw0002-rwItem5-cp-nameText" mz="rwItem5">サボりダイヤ</string>
+  <string name="ssgrw001ssgw0002-rwItem6-cp-countText" mz="rwItem6">x50万</string>
+  <string name="ssgrw001ssgw0002-rwItem6-cp-nameText" mz="rwItem6">サボりコイン</string>
+  <string name="ssgrw001ssgw0002-tierBronze" mz="tierBronze">青銅 x22</string>
+  <string name="ssgrw001ssgw0002-tierGold" mz="tierGold">黄金 x15</string>
+  <string name="ssgrw001ssgw0002-tierMythic" mz="tierMythic">白金 x6</string>
+  <string name="ssgrw001ssgw0002-tierWood" mz="tierWood">木箱 x48</string>
+  <!-- Growth/SquadPopup -->
+  <string name="ssgrw001ssgw0003-autoSquadBtn" mz="autoSquadBtn">最強編成</string>
+  <string name="ssgrw001ssgw0003-backRowTitle" mz="backRowTitle">後衛アタッカー・3名</string>
+  <string name="ssgrw001ssgw0003-dialogFrame" mz="dialogFrame">5人サボり編成</string>
+  <string name="ssgrw001ssgw0003-equipRowTitle" mz="equipRowTitle">主力サボり茶トラ・神器4枠</string>
+  <string name="ssgrw001ssgw0003-frontRowTitle" mz="frontRowTitle">前衛タンク・2名</string>
+  <string name="ssgrw001ssgw0003-saveSquadBtn" mz="saveSquadBtn">編成保存</string>
+  <string name="ssgrw001ssgw0003-slotBack1-cp-levelText" mz="slotBack1">Lv.220</string>
+  <string name="ssgrw001ssgw0003-slotBack1-cp-nameText" mz="slotBack1">サボり茶トラ</string>
+  <string name="ssgrw001ssgw0003-slotBack2-cp-levelText" mz="slotBack2">Lv.185</string>
+  <string name="ssgrw001ssgw0003-slotBack2-cp-nameText" mz="slotBack2">スライド鳩王</string>
+  <string name="ssgrw001ssgw0003-slotBack3Empty-cp-nameText" mz="slotBack3Empty">タップで配置</string>
+  <string name="ssgrw001ssgw0003-slotBack3Filled-cp-levelText" mz="slotBack3Filled">Lv.160</string>
+  <string name="ssgrw001ssgw0003-slotBack3Filled-cp-nameText" mz="slotBack3Filled">出前イナズマ兎</string>
+  <string name="ssgrw001ssgw0003-slotFront1-cp-levelText" mz="slotFront1">Lv.180</string>
+  <string name="ssgrw001ssgw0003-slotFront1-cp-nameText" mz="slotFront1">水筒カメ仙人</string>
+  <string name="ssgrw001ssgw0003-slotFront2-cp-levelText" mz="slotFront2">Lv.200</string>
+  <string name="ssgrw001ssgw0003-slotFront2-cp-nameText" mz="slotFront2">残業シバ犬</string>
+  <string name="ssgrw001ssgw0003-squadPowerLbl" mz="squadPowerLbl">編成総戦力</string>
+  <string name="ssgrw001ssgw0003-squadPowerVal" mz="squadPowerVal">128.6万</string>
+  <string name="ssgrw001ssgw0003-synergyText" mz="synergyText">絆発動：サボり3名・攻撃+15%・会心+8%</string>
+  <string name="ssgrw001ssgw0003-synergyText-texts_0" mz="synergyText">あと1名配置で5人フルボーナス発動!</string>
+  <string name="ssgrw001ssgw0003-synergyText-texts_def" mz="synergyText">絆発動：サボり3名・攻撃+15%・会心+8%</string>
+  <!-- Growth/EquipForgePopup -->
+  <string name="ssgrw001ssgw0004-costTitle" mz="costTitle">強化素材</string>
+  <string name="ssgrw001ssgw0004-deltaHeader" mz="deltaHeader">強化プレビュー（Lv.30 → Lv.31）</string>
+  <string name="ssgrw001ssgw0004-dialogFrame" mz="dialogFrame">神器強化工房</string>
+  <string name="ssgrw001ssgw0004-equipFullName" mz="equipFullName">静音赤軸キーボード・精錬 +30</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_0" mz="equipFullName">静音赤軸キーボード・精錬 +30</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_1" mz="equipFullName">クコの実保温水筒・精錬 +25</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_2" mz="equipFullName">社長遮断ノイキャン・精錬 +20</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_3" mz="equipFullName">昼寝ロケット椅子・精錬 +28</string>
+  <string name="ssgrw001ssgw0004-equipFullName-texts_def" mz="equipFullName">静音赤軸キーボード・精錬 +30</string>
+  <string name="ssgrw001ssgw0004-forgeOnceBtn" mz="forgeOnceBtn">1回強化</string>
+  <string name="ssgrw001ssgw0004-forgeTenBtn" mz="forgeTenBtn">10連強化</string>
+  <string name="ssgrw001ssgw0004-matVal1" mz="matVal1">精錬石 480/120</string>
+  <string name="ssgrw001ssgw0004-matVal2" mz="matVal2">25.0K</string>
+  <string name="ssgrw001ssgw0004-stat1Arr" mz="stat1Arr">→</string>
+  <string name="ssgrw001ssgw0004-stat1Lbl" mz="stat1Lbl">基礎攻撃力</string>
+  <string name="ssgrw001ssgw0004-stat2Arr" mz="stat2Arr">→</string>
+  <string name="ssgrw001ssgw0004-stat2Lbl" mz="stat2Lbl">サボり会心率</string>
+  <string name="ssgrw001ssgw0004-stat3Lbl" mz="stat3Lbl">神器戦力ボーナス</string>
+  <string name="ssgrw001ssgw0004-stat3Val" mz="stat3Val">+18.6万</string>
+  <string name="ssgrw001ssgw0004-tabChair" mz="tabChair">回転椅子</string>
+  <string name="ssgrw001ssgw0004-tabHeadset" mz="tabHeadset">ヘッドホン</string>
+  <string name="ssgrw001ssgw0004-tabKeyboard" mz="tabKeyboard">鍵盤</string>
+  <string name="ssgrw001ssgw0004-tabMug" mz="tabMug">水筒</string>
+  <!-- Main/HomePanel -->
+  <string name="ssman001ssmn0001-bossTagLabel" mz="bossTagLabel">KPI大魔王</string>
+  <string name="ssman001ssmn0001-challengeBossBtn" mz="challengeBossBtn">魔王に挑戦</string>
+  <string name="ssman001ssmn0001-coinPill" mz="coinPill">56.8万</string>
+  <string name="ssman001ssmn0001-dmgPop" mz="dmgPop">-88.4万</string>
+  <string name="ssman001ssmn0001-dmgPop-texts_0" mz="dmgPop">-245.8万</string>
+  <string name="ssman001ssmn0001-dmgPop-texts_def" mz="dmgPop">-88.4万</string>
+  <string name="ssman001ssmn0001-fastIdleBtn" mz="fastIdleBtn">高速放置 2H</string>
+  <string name="ssman001ssmn0001-heroSpeechText" mz="heroSpeechText">社長が来た!画面切替!</string>
+  <string name="ssman001ssmn0001-idleChestLabel" mz="idleChestLabel">放置満タン</string>
+  <string name="ssman001ssmn0001-nextStageBtn" mz="nextStageBtn">第109関へ進む</string>
+  <string name="ssman001ssmn0001-powerTitle" mz="powerTitle">サボり戦力</string>
+  <string name="ssman001ssmn0001-powerValue" mz="powerValue">128.6万</string>
+  <string name="ssman001ssmn0001-questGoBtn" mz="questGoBtn">移動</string>
+  <string name="ssman001ssmn0001-questSub" mz="questSub">報酬：ダイヤx500・コインx20万</string>
+  <string name="ssman001ssmn0001-questTitle" mz="questTitle">任務・ボーナス箱を10回開封 (7/10)</string>
+  <string name="ssman001ssmn0001-quickHeroName" mz="quickHeroName">エース・サボり茶トラ Lv.220</string>
+  <string name="ssman001ssmn0001-quickHeroStat" mz="quickHeroStat">攻撃 48.6K・消費 12.5K コイン</string>
+  <string name="ssman001ssmn0001-quickUpBtn" mz="quickUpBtn">10連強化</string>
+  <string name="ssman001ssmn0001-sideForgeBtn" mz="sideForgeBtn">神器工房</string>
+  <string name="ssman001ssmn0001-sideGiftBtn" mz="sideGiftBtn">7日特典</string>
+  <string name="ssman001ssmn0001-sideRankBtn" mz="sideRankBtn">ランキング</string>
+  <string name="ssman001ssmn0001-sideSettingsBtn" mz="sideSettingsBtn">設定</string>
+  <string name="ssman001ssmn0001-sideTowerBtn" mz="sideTowerBtn">タワー</string>
+  <string name="ssman001ssmn0001-stageLabel" mz="stageLabel">第108関・月曜仕様変更魔王</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_0" mz="stageLabel">BOSS暴走・金曜夜の緊急案件!</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_1" mz="stageLabel">第108関突破・定時勝利!</string>
+  <string name="ssman001ssmn0001-stageLabel-texts_def" mz="stageLabel">第108関・月曜仕様変更魔王</string>
+  <string name="ssman001ssmn0001-vicDrop1-cp-nameText" mz="vicDrop1">黄金ボーナス箱</string>
+  <string name="ssman001ssmn0001-vicDrop2-cp-nameText" mz="vicDrop2">サボりダイヤ</string>
+  <string name="ssman001ssmn0001-vicDrop3-cp-countText" mz="vicDrop3">x50万</string>
+  <string name="ssman001ssmn0001-vicDrop3-cp-nameText" mz="vicDrop3">サボりコイン</string>
+  <string name="ssman001ssmn0001-victoryDesc" mz="victoryDesc">月曜の無茶振りを華麗に回避!</string>
+  <string name="ssman001ssmn0001-victoryDialog" mz="victoryDialog">ステージ突破!</string>
+  <string name="ssman001ssmn0001-vipTag" mz="vipTag">社歴 Lv.88・VIPサボり達人</string>
+  <!-- Social/RankAndClubPopup -->
+  <string name="sssoc001ssso0001-clubActHint" mz="clubActHint">2000達成で全員に黄金箱x2＆精錬石500</string>
+  <string name="sssoc001ssso0001-clubActTitle" mz="clubActTitle">本日の珈琲チェックイン</string>
+  <string name="sssoc001ssso0001-clubBossChances" mz="clubBossChances">本日残り挑戦回数：2 / 3</string>
+  <string name="sssoc001ssso0001-clubBossLoot" mz="clubBossLoot">討伐報酬：ダイヤx600＋白金箱x1</string>
+  <string name="sssoc001ssso0001-clubBossTitle" mz="clubBossTitle">レイド・週報催促魔王 Lv.50</string>
+  <string name="sssoc001ssso0001-clubBuff" mz="clubBuff">クラブ効果：放置コイン+15%・箱Pt+10%</string>
+  <string name="sssoc001ssso0001-clubCheckInBtn" mz="clubCheckInBtn">珈琲を奢る</string>
+  <string name="sssoc001ssso0001-clubContribTitle" mz="clubContribTitle">本日のレイド貢献ランク</string>
+  <string name="sssoc001ssso0001-clubMemberList-0" mz="clubMemberList">会長・有給ブレイク王</string>
+  <string name="sssoc001ssso0001-clubMemberList-0-powerText" mz="clubMemberList">842.0万</string>
+  <string name="sssoc001ssso0001-clubMemberList-0-subText" mz="clubMemberList">本日攻撃 3/3 回</string>
+  <string name="sssoc001ssso0001-clubMemberList-1" mz="clubMemberList">副会長・残業シバ犬</string>
+  <string name="sssoc001ssso0001-clubMemberList-1-powerText" mz="clubMemberList">698.5万</string>
+  <string name="sssoc001ssso0001-clubMemberList-1-subText" mz="clubMemberList">本日攻撃 3/3 回</string>
+  <string name="sssoc001ssso0001-clubMeta" mz="clubMeta">メンバー 28/30・今週活躍1位</string>
+  <string name="sssoc001ssso0001-clubName" mz="clubName">有給サボり本部・Lv.12</string>
+  <string name="sssoc001ssso0001-clubRaidBtn" mz="clubRaidBtn">レイド挑戦</string>
+  <string name="sssoc001ssso0001-dialogFrame" mz="dialogFrame">ランキング・給湯室</string>
+  <string name="sssoc001ssso0001-rankList-0" mz="rankList">養生カメ仙人</string>
+  <string name="sssoc001ssso0001-rankList-0-powerText" mz="rankList">215.4万</string>
+  <string name="sssoc001ssso0001-rankList-0-subText" mz="rankList">所属：有給サボり本部</string>
+  <string name="sssoc001ssso0001-rankList-1" mz="rankList">出前スピード兎</string>
+  <string name="sssoc001ssso0001-rankList-1-powerText" mz="rankList">192.0万</string>
+  <string name="sssoc001ssso0001-rankList-1-subText" mz="rankList">所属：昼寝充電隊</string>
+  <string name="sssoc001ssso0001-rankList-2" mz="rankList">干物リベンジ王</string>
+  <string name="sssoc001ssso0001-rankList-2-powerText" mz="rankList">176.8万</string>
+  <string name="sssoc001ssso0001-rankList-2-subText" mz="rankList">所属：給湯室同盟</string>
+  <string name="sssoc001ssso0001-rankList-3" mz="rankList">デスクの達人</string>
+  <string name="sssoc001ssso0001-rankList-3-powerText" mz="rankList">154.2万</string>
+  <string name="sssoc001ssso0001-rankList-3-subText" mz="rankList">所属：金曜定時退社</string>
+  <string name="sssoc001ssso0001-selfRankHint" mz="selfRankHint">上位まであと4.2万・神器強化で逆転!</string>
+  <string name="sssoc001ssso0001-selfRankName" mz="selfRankName">自分の戦力（上位5%）</string>
+  <string name="sssoc001ssso0001-selfRankVal" mz="selfRankVal">128.6万</string>
+  <string name="sssoc001ssso0001-tabClub" mz="tabClub">給湯室クラブ</string>
+  <string name="sssoc001ssso0001-tabRank" mz="tabRank">全鯖戦力ランク</string>
+  <string name="sssoc001ssso0001-top1Club" mz="top1Club">クラブ：有給サボり本部・110F最速</string>
+  <string name="sssoc001ssso0001-top1Name" mz="top1Name">#1 有給ブレイク王</string>
+  <string name="sssoc001ssso0001-top1Power" mz="top1Power">326.8万</string>
+  <string name="sssoc001ssso0001-top2Club" mz="top2Club">クラブ：給湯室同盟</string>
+  <string name="sssoc001ssso0001-top2Name" mz="top2Name">珈琲中毒シバ</string>
+  <string name="sssoc001ssso0001-top2Power" mz="top2Power">294.5万</string>
+  <string name="sssoc001ssso0001-top3Club" mz="top3Club">クラブ：金曜定時退社</string>
+  <string name="sssoc001ssso0001-top3Name" mz="top3Name">スライド達人</string>
+  <string name="sssoc001ssso0001-top3Power" mz="top3Power">268.2万</string>
+  <!-- System/SettingsPopup -->
+  <string name="sssys001sssy0001-accountUid" mz="accountUid">UID：SSQ-8866-2026・108鯖</string>
+  <string name="sssys001sssy0001-audioSectionTitle" mz="audioSectionTitle">オーディオ設定</string>
+  <string name="sssys001sssy0001-bgmLbl" mz="bgmLbl">BGM 音量</string>
+  <string name="sssys001sssy0001-codeLbl" mz="codeLbl">ギフトコード</string>
+  <string name="sssys001sssy0001-codeValue" mz="codeValue">SLACKER888</string>
+  <string name="sssys001sssy0001-dialogFrame" mz="dialogFrame">システム設定</string>
+  <string name="sssys001sssy0001-langCombo" mz="langCombo">日本語</string>
+  <string name="sssys001sssy0001-langCombo-0" mz="langCombo">日本語</string>
+  <string name="sssys001sssy0001-langCombo-1" mz="langCombo">English</string>
+  <string name="sssys001sssy0001-langCombo-2" mz="langCombo">日本語</string>
+  <string name="sssys001sssy0001-langLbl" mz="langLbl">表示言語</string>
+  <string name="sssys001sssy0001-optAutoChestLbl" mz="optAutoChestLbl">木製箱を自動で連続開封</string>
+  <string name="sssys001sssy0001-optCritShakeLbl" mz="optCritShakeLbl">会心画面揺れ＆ダメージ表示</string>
+  <string name="sssys001sssy0001-optPowerSaveLbl" mz="optPowerSaveLbl">社長巡回・省電力スリープ</string>
+  <string name="sssys001sssy0001-redeemBtn" mz="redeemBtn">引換</string>
+  <string name="sssys001sssy0001-saveSettingsBtn" mz="saveSettingsBtn">保存して閉じる</string>
+  <string name="sssys001sssy0001-sfxLbl" mz="sfxLbl">効果音 (SE)</string>
+  <string name="sssys001sssy0001-toggleSectionTitle" mz="toggleSectionTitle">放置＆画面設定</string>
+  <string name="sssys001sssy0001-versionHint" mz="versionHint">SlackerSquadDemo v2.0・LayaAir 3.4.4</string>
+</resources>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1334" idnum="21">
+  <controller name="nav" pages="0,home,1,hero,2,chest,3,squad,4,welfare" selected="0"/>
+  <displayList>
+    <component id="tabHomeView" name="tabHomeView" src="ssmn0001" pkg="ssman001" xy="0,0" size="750,1206">
+      <gearDisplay controller="nav" pages="0,3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="tabHeroView" name="tabHeroView" src="ssgw0001" pkg="ssgrw001" xy="0,0" size="750,1206">
+      <gearDisplay controller="nav" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="tabChestView" name="tabChestView" src="ssgw0002" pkg="ssgrw001" xy="0,0" size="750,1206">
+      <gearDisplay controller="nav" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="tabSquadOverlay" name="tabSquadOverlay" src="ssgw0003" pkg="ssgrw001" xy="0,0" size="750,1334">
+      <gearDisplay controller="nav" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="tabWelfareView" name="tabWelfareView" src="ssac0001" pkg="ssact001" xy="0,0" size="750,1206">
+      <gearDisplay controller="nav" pages="4"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </component>
+    <component id="dockBg" name="dockBg" src="sscp0004" pkg="sscom001" xy="0,1206" size="750,128" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <component id="navHome" name="navHome" src="sscb0006" pkg="sscom001" xy="15,1208" size="136,102">
+      <relation target="" sidePair="center-center%,bottom-bottom"/>
+      <Button title="挂机" icon="ui://sscom001fe6beiyq" controller="nav" page="0" checked="true"/>
+    </component>
+    <component id="navHero" name="navHero" src="sscb0006" controller="notice,1" pkg="sscom001" xy="161,1208" size="136,102">
+      <relation target="" sidePair="center-center%,bottom-bottom"/>
+      <Button title="武将" icon="ui://sscom001ltv46q55" controller="nav" page="1"/>
+    </component>
+    <component id="navChest" name="navChest" src="sscb0006" controller="notice,1" pkg="sscom001" xy="307,1208" size="136,102">
+      <relation target="" sidePair="center-center%,bottom-bottom"/>
+      <Button title="宝箱" icon="ui://sscom001xo2f4hjv" controller="nav" page="2"/>
+    </component>
+    <component id="navSquad" name="navSquad" src="sscb0006" pkg="sscom001" xy="453,1208" size="136,102">
+      <relation target="" sidePair="center-center%,bottom-bottom"/>
+      <Button title="布阵" icon="ui://sscom001zdef862n" controller="nav" page="3"/>
+    </component>
+    <component id="navWelfare" name="navWelfare" src="sscb0006" controller="notice,1" pkg="sscom001" xy="599,1208" size="136,102">
+      <relation target="" sidePair="center-center%,bottom-bottom"/>
+      <Button title="福利" icon="ui://sscom0016gpcbh8z" controller="nav" page="4"/>
+    </component>
+  </displayList>
+</component>

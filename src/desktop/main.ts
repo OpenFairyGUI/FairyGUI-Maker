@@ -1283,6 +1283,7 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
   const statusJson = await statusResponse.json() as { desktop?: { enabled?: boolean }; host?: { status?: string } }
   const sampleProjects = await host.desktop.listSampleProjects()
   const jellySampleAvailable = sampleProjects.some((item) => item.id === "jelly-match-demo" && item.available)
+  const slackerSampleAvailable = sampleProjects.some((item) => item.id === "slacker-squad-demo" && item.available)
   const [psdPluginHealth, figmaPluginHealth] = await Promise.all([
     host.desktop.checkDesignPluginHealth("maker.builtin.psd"),
     host.desktop.checkDesignPluginHealth("maker.builtin.figma"),
@@ -1361,6 +1362,7 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
       && statusJson.host?.status === "running"
       && statusJson.desktop?.enabled === true
       && jellySampleAvailable === true
+      && slackerSampleAvailable === true
       && psdPluginHealthy === true
       && figmaPluginHealthy === true
       && png.byteLength > 0
@@ -1374,6 +1376,7 @@ async function runDesktopSmoke(host: Awaited<ReturnType<typeof startMakerHost>>,
     resvgBytes: svgPng.byteLength,
     desktopEnabled: statusJson.desktop?.enabled ?? false,
     jellySampleAvailable,
+    slackerSampleAvailable,
     psdPluginHealthy,
     figmaPluginHealthy,
     openedProjectName,

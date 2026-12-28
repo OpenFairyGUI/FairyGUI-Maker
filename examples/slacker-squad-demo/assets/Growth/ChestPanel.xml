@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1206" idnum="48">
+  <controller name="chestTier" pages="0,wood,1,bronze,2,gold,3,mythic" selected="2" homePageType="specific" homePage="2"/>
+  <controller name="resultState" pages="0,ready,1,rewards" selected="0"/>
+  <displayList>
+    <graph id="chestBg" name="chestBg" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff1d253b" xy="0,0" size="750,1206">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <text id="chestPageTitle" name="chestPageTitle" text="年终宝箱狂欢" fontSize="34" color="#ffdc5e" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="4" xy="26,42" size="280,46" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="roundLabel" name="roundLabel" text="第 3 轮积分冲刺 · 满 1000 必得红将碎片" fontSize="19" color="#d2ddf5" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="28,90" size="500,28" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="milestoneCardBg" name="milestoneCardBg" src="sscp0001" pkg="sscom001" xy="18,130" size="714,172" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+    </component>
+    <text id="milestoneTitle" name="milestoneTitle" text="本轮开箱积分" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="42,144" size="200,32" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="milestoneScore" name="milestoneScore" text="760/1000" font="ui://sscom001r2cj0hdd" fontSize="32" color="#ffffff" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="470,140" size="236,38" touchable="false">
+      <relation target="" sidePair="right-right,top-top"/>
+    </text>
+    <component id="milestoneBar" name="milestoneBar" src="sscc0002" pkg="sscom001" xy="42,186" size="666,34" touchable="false">
+      <relation target="" sidePair="width-width,top-top"/>
+      <ProgressBar value="760" max="1000"/>
+    </component>
+    <loader id="msIcon1" name="msIcon1" url="ui://sscom0016i3dvjae" align="center" vAlign="middle" fill="scale" xy="118,224" size="42,42" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </loader>
+    <text id="msLbl1" name="msLbl1" text="250分" fontSize="17" color="#7a532d" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="106,266" size="72,24" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </text>
+    <loader id="msIcon2" name="msIcon2" url="ui://sscom001p0v6bcb8" align="center" vAlign="middle" fill="scale" xy="274,224" size="42,42" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </loader>
+    <text id="msLbl2" name="msLbl2" text="500分" fontSize="17" color="#7a532d" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="262,266" size="72,24" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </text>
+    <loader id="msIcon3" name="msIcon3" url="ui://sscom001ng2rdcqx" align="center" vAlign="middle" fill="scale" xy="432,224" size="42,42" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </loader>
+    <text id="msLbl3" name="msLbl3" text="750分" fontSize="17" color="#d95b00" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="420,266" size="72,24" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </text>
+    <loader id="msIcon4" name="msIcon4" url="ui://sscom0016z6p1lht" align="center" vAlign="middle" fill="scale" xy="588,224" size="42,42" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </loader>
+    <text id="msLbl4" name="msLbl4" text="1000分" fontSize="17" color="#932ce0" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="572,266" size="80,24" touchable="false">
+      <relation target="" sidePair="center-center%,top-top"/>
+    </text>
+    <component id="tierWood" name="tierWood" src="sscb0005" pkg="sscom001" xy="26,316" size="164,56">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="木箱 x48" controller="chestTier" page="0"/>
+    </component>
+    <component id="tierBronze" name="tierBronze" src="sscb0005" pkg="sscom001" xy="204,316" size="164,56">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="青铜 x22" controller="chestTier" page="1"/>
+    </component>
+    <component id="tierGold" name="tierGold" src="sscb0005" pkg="sscom001" xy="382,316" size="164,56">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="黄金 x15" controller="chestTier" page="2" checked="true"/>
+    </component>
+    <component id="tierMythic" name="tierMythic" src="sscb0005" pkg="sscom001" xy="560,316" size="164,56">
+      <relation target="" sidePair="center-center,top-top"/>
+      <Button title="铂金 x6" controller="chestTier" page="3"/>
+    </component>
+    <component id="chestAuraFx" name="chestAuraFx" src="sscp0011" pkg="sscom001" xy="205,424" size="340,340" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="chestFloorShadow" name="chestFloorShadow" src="sscp0010" pkg="sscom001" xy="250,708" size="250,60" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="chestHeroIcon" name="chestHeroIcon" url="ui://sscom001ng2rdcqx" align="center" vAlign="middle" fill="scale" xy="250,468" size="250,250" pivot="0.5,0.5" touchable="false">
+      <gearIcon controller="chestTier" pages="0,1,2,3" values="ui://sscom0016i3dvjae|ui://sscom001p0v6bcb8|ui://sscom001ng2rdcqx|ui://sscom0016z6p1lht" default="ui://sscom001ng2rdcqx" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <component id="chestNamePill" name="chestNamePill" src="sscp0005" pkg="sscom001" xy="175,774" size="400,56" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="chestNameText" name="chestNameText" text="黄金年终盒（剩余 15）" fontSize="28" color="#ffe47a" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="195,780" size="360,44" touchable="false">
+      <gearText controller="chestTier" pages="0,1,2,3" values="木质加班箱（剩余 48）|青铜摸鱼箱（剩余 22）|黄金年终盒（剩余 15）|铂金大佬箱（剩余 6）" default="黄金年终盒（剩余 15）" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="chestDropDesc" name="chestDropDesc" text="必出橙色摸鱼碎片 · 每次开启 +20 狂欢积分" fontSize="21" color="#d4e0fa" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="60,842" size="630,36" touchable="false">
+      <gearText controller="chestTier" pages="0,1,2,3" values="产出摸鱼金币与蓝/紫武将碎片 · 每次 +1 积分|概率产出紫/橙武将与神装强化石 · 每次 +10 积分|必出橙色摸鱼碎片 · 每次开启 +20 狂欢积分|高概率爆红将整卡与顶级神装 · 每次 +50 积分" default="必出橙色摸鱼碎片 · 每次开启 +20 狂欢积分" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="chestActionPanel" name="chestActionPanel" src="sscp0001" pkg="sscom001" xy="20,996" size="710,196" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <component id="openOneBtn" name="openOneBtn" src="sscb0003" pkg="sscom001" xy="46,1022" size="296,84">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+      <Button title="开 1 个"/>
+    </component>
+    <component id="openTenBtn" name="openTenBtn" src="sscb0001" pkg="sscom001" xy="366,1022" size="338,84">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="连开 10 个"/>
+    </component>
+    <text id="chestFootHint" name="chestFootHint" text="小贴士：十连开启自动触发暴击翻倍，多余碎片自动转化升星能量" fontSize="19" color="#6b4724" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="42,1126" size="666,34" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <graph id="rewardDimmer" name="rewardDimmer" type="rect" lineSize="0" lineColor="#241811" fillColor="#b80d1324" xy="0,0" size="750,1206">
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="rewardDialog" name="rewardDialog" src="sscc0006" pkg="sscom001" xy="35,220" size="680,724">
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="十连出货 · 年终暴击!"/>
+    </component>
+    <component id="rwItem1" name="rwItem1" src="sscc0008" controller="rarity,4" pkg="sscom001" xy="78,318" size="176,196">
+      <property target="icon" propertyId="1" value="ui://sscom0010epwbh16"/>
+      <property target="countText" propertyId="0" value="x30"/>
+      <property target="nameText" propertyId="0" value="摸鱼橘猫碎片"/>
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="rwItem2" name="rwItem2" src="sscc0008" controller="rarity,3" pkg="sscom001" xy="287,318" size="176,196">
+      <property target="icon" propertyId="1" value="ui://sscom001njpvzqbg"/>
+      <property target="countText" propertyId="0" value="x20"/>
+      <property target="nameText" propertyId="0" value="卷王柴犬碎片"/>
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="rwItem3" name="rwItem3" src="sscc0008" controller="rarity,3" pkg="sscom001" xy="496,318" size="176,196">
+      <property target="icon" propertyId="1" value="ui://sscom001ushiv34v"/>
+      <property target="countText" propertyId="0" value="x1"/>
+      <property target="nameText" propertyId="0" value="机械键盘神兵"/>
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="rwItem4" name="rwItem4" src="sscc0008" controller="rarity,2" pkg="sscom001" xy="78,538" size="176,196">
+      <property target="icon" propertyId="1" value="ui://sscom001ww7224e4"/>
+      <property target="countText" propertyId="0" value="x15"/>
+      <property target="nameText" propertyId="0" value="PPT鸽王碎片"/>
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="rwItem5" name="rwItem5" src="sscc0008" controller="rarity,1" pkg="sscom001" xy="287,538" size="176,196">
+      <property target="icon" propertyId="1" value="ui://sscom001a53105ja"/>
+      <property target="countText" propertyId="0" value="x880"/>
+      <property target="nameText" propertyId="0" value="摸鱼钻石"/>
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="rwItem6" name="rwItem6" src="sscc0008" controller="rarity,0" pkg="sscom001" xy="496,538" size="176,196">
+      <property target="icon" propertyId="1" value="ui://sscom001fh4313fd"/>
+      <property target="countText" propertyId="0" value="x50W"/>
+      <property target="nameText" propertyId="0" value="摸鱼金币"/>
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="claimAllBtn" name="claimAllBtn" src="sscb0002" pkg="sscom001" xy="215,794" size="320,84">
+      <gearDisplay controller="resultState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="全部收下"/>
+    </component>
+  </displayList>
+  <transition name="open_chest">
+    <item time="0" type="Rotation" target="chestHeroIcon" duration="2" tween="true" ease="Linear" startValue="0" endValue="-8"/>
+    <item time="2" type="Rotation" target="chestHeroIcon" duration="3" tween="true" ease="Linear" startValue="-8" endValue="8"/>
+    <item time="5" type="Rotation" target="chestHeroIcon" duration="3" tween="true" ease="Linear" startValue="8" endValue="-5"/>
+    <item time="8" type="Rotation" target="chestHeroIcon" duration="2" tween="true" ease="Linear" startValue="-5" endValue="0"/>
+    <item time="0" type="Scale" target="chestHeroIcon" duration="5" tween="true" ease="Linear" startValue="1,1" endValue="1.16,1.16"/>
+    <item time="5" type="Scale" target="chestHeroIcon" duration="5" tween="true" ease="Linear" startValue="1.16,1.16" endValue="1,1"/>
+  </transition>
+</component>

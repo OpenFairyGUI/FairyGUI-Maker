@@ -108,6 +108,7 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   assert.match(builderYml, /entitlements:\s*build\/entitlements\.mac\.plist/)
   assert.match(builderYml, /filesystem:\s*APFS/)
   assert.match(builderYml, /extraResources:[\s\S]*from:\s*examples\/jelly-match-demo[\s\S]*to:\s*examples\/jelly-match-demo/)
+  assert.match(builderYml, /extraResources:[\s\S]*from:\s*examples\/slacker-squad-demo[\s\S]*to:\s*examples\/slacker-squad-demo/)
   assert.doesNotMatch(builderYml, /artifactName:\s*"[^"]*\$\{productName\}/, "artifactName must not embed spaces via ${productName}")
   assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-setup\.\$\{ext\}/)
   assert.match(builderYml, /FairyGUI-Maker-\$\{version\}-win-\$\{arch\}-portable\.\$\{ext\}/)
@@ -132,6 +133,7 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   assert.match(packageScript, /OPTIONAL_SIGNING_ENV_KEYS/)
   assert.match(packageScript, /delete env\[key\]/)
   assert.match(packageScript, /"examples\/jelly-match-demo"/, "package-desktop.mjs must stage examples/jelly-match-demo for extraResources")
+  assert.match(packageScript, /"examples\/slacker-squad-demo"/, "package-desktop.mjs must stage examples/slacker-squad-demo for extraResources")
   assert.doesNotMatch(packageScript, /"dist\/server"/, "package-desktop.mjs should not stage unused dist/server")
   assert.match(packageScript, /RUNTIME_EXTERNAL_DEP_NAMES/, "package-desktop.mjs should only stage minimal runtime external dependencies")
 

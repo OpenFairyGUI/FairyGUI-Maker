@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="sscom001">
+  <resources>
+    <component id="sscb0001" name="BtnPrimary.xml" path="/" exported="true"/>
+    <component id="sscb0002" name="BtnGreen.xml" path="/" exported="true"/>
+    <component id="sscb0003" name="BtnBlue.xml" path="/" exported="true"/>
+    <component id="sscb0004" name="BtnClose.xml" path="/" exported="true"/>
+    <component id="sscb0005" name="BtnTab.xml" path="/" exported="true"/>
+    <component id="sscb0006" name="BtnNavTab.xml" path="/" exported="true"/>
+    <component id="sscc0001" name="ProgressBarHp.xml" path="/" exported="true"/>
+    <component id="sscc0002" name="ProgressBarGold.xml" path="/" exported="true"/>
+    <component id="sscc0003" name="CurrencyPill.xml" path="/" exported="true"/>
+    <component id="sscc0004" name="HeroCardSlot.xml" path="/" exported="true"/>
+    <component id="sscc0005" name="EquipSlot.xml" path="/" exported="true"/>
+    <component id="sscc0006" name="DialogFrame.xml" path="/" exported="true"/>
+    <component id="sscc0007" name="SquadSlot.xml" path="/" exported="true"/>
+    <component id="sscc0008" name="ChestRewardItem.xml" path="/" exported="true"/>
+    <component id="sscp0001" name="PanelParchment.xml" path="/" exported="true"/>
+    <component id="sscp0002" name="PanelCardWarm.xml" path="/" exported="true"/>
+    <component id="sscp0003" name="PanelHudDark.xml" path="/" exported="true"/>
+    <component id="sscp0004" name="PanelDock.xml" path="/" exported="true"/>
+    <component id="sscp0005" name="PillStage.xml" path="/" exported="true"/>
+    <component id="sscp0006" name="BadgeDeployed.xml" path="/" exported="true"/>
+    <component id="sscp0007" name="BadgeBossTag.xml" path="/" exported="true"/>
+    <component id="sscp0008" name="FrameOrange.xml" path="/" exported="true"/>
+    <component id="sscp0009" name="FrameRed.xml" path="/" exported="true"/>
+    <component id="sscp0010" name="StagePlatform.xml" path="/" exported="true"/>
+    <component id="sscp0011" name="FxChestGlow.xml" path="/" exported="true"/>
+    <component id="sscb0007" name="BtnRed.xml" path="/" exported="true"/>
+    <component id="sscb0008" name="BtnSideEvent.xml" path="/" exported="true"/>
+    <component id="sscc0009" name="ProgressBarBlue.xml" path="/" exported="true"/>
+    <component id="sscc0010" name="ToggleSwitch.xml" path="/" exported="true"/>
+    <component id="sscc0011" name="SliderThumb.xml" path="/" exported="true"/>
+    <component id="sscc0012" name="SliderVolume.xml" path="/" exported="true"/>
+    <component id="sscc0013" name="ComboItem.xml" path="/" exported="true"/>
+    <component id="sscc0014" name="ComboPopup.xml" path="/" exported="true"/>
+    <component id="sscc0015" name="ComboBoxComic.xml" path="/" exported="true"/>
+    <component id="sscc0016" name="SlackerMascot.xml" path="/" exported="true"/>
+    <component id="sscc0017" name="SignInDayCard.xml" path="/" exported="true"/>
+    <component id="sscc0018" name="PassRowItem.xml" path="/" exported="true"/>
+    <component id="sscc0019" name="RankRowItem.xml" path="/" exported="true"/>
+    <component id="sscp0012" name="PanelTowerFloor.xml" path="/" exported="true"/>
+    <component id="sscp0013" name="PanelTowerBoss.xml" path="/" exported="true"/>
+    <component id="sscp0014" name="CardRowGold.xml" path="/" exported="true"/>
+    <component id="sscp0015" name="CardRowSilver.xml" path="/" exported="true"/>
+    <component id="sscp0016" name="CardRowBronze.xml" path="/" exported="true"/>
+    <component id="sscp0017" name="SpeechBubble.xml" path="/" exported="true"/>
+    <component id="sscp0018" name="InputComicBg.xml" path="/" exported="true"/>
+    <component id="sscp0019" name="BadgeCheck.xml" path="/" exported="true"/>
+    <component id="sscp0020" name="BadgeCrown.xml" path="/" exported="true"/>
+    <component id="sscp0021" name="FxSlashCrit.xml" path="/" exported="true"/>
+    <component id="sscp0022" name="FxLevelUp.xml" path="/" exported="true"/>
+    <image id="0epwbh16" name="hero_cat.png" path="/ai_generated/heroes/" exported="true" width="200" height="200"/>
+    <image id="njpvzqbg" name="hero_shiba.png" path="/ai_generated/heroes/" exported="true" width="200" height="200"/>
+    <image id="ww7224e4" name="hero_pigeon.png" path="/ai_generated/heroes/" exported="true" width="200" height="200"/>
+    <image id="hkel3pjv" name="hero_turtle.png" path="/ai_generated/heroes/" exported="true" width="200" height="200"/>
+    <image id="k3b5jvbx" name="hero_rabbit.png" path="/ai_generated/heroes/" exported="true" width="200" height="200"/>
+    <image id="b50uunqd" name="hero_fish_boss.png" path="/ai_generated/heroes/" exported="true" width="200" height="200"/>
+    <image id="6i3dvjae" name="chest_wood.png" path="/ai_generated/chests/" exported="true" width="192" height="192"/>
+    <image id="p0v6bcb8" name="chest_bronze.png" path="/ai_generated/chests/" exported="true" width="192" height="192"/>
+    <image id="ng2rdcqx" name="chest_gold.png" path="/ai_generated/chests/" exported="true" width="192" height="192"/>
+    <image id="6z6p1lht" name="chest_mythic.png" path="/ai_generated/chests/" exported="true" width="192" height="192"/>
+    <image id="fh4313fd" name="ic_coin.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="a53105ja" name="ic_gem.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="ushiv34v" name="ic_equip_keyboard.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="3h5hby2d" name="ic_equip_mug.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="il0xnh46" name="ic_equip_headset.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="79saudjc" name="ic_equip_chair.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="zqd6bokn" name="ic_trophy.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="tmros666" name="ic_pass_ticket.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="m46p5wvb" name="ic_boss_swords.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="7qcff3yb" name="ic_star_shard.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="9y14t4wg" name="ic_scroll_quest.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="bxqmhqts" name="ic_gift_box.png" path="/ai_generated/icons/" exported="true" width="128" height="128"/>
+    <image id="1nern7h0" name="slacker_mascot.png" path="/spine/" width="256" height="256"/>
+    <misc id="o4z3mpec" name="slacker_mascot.atlas" path="/spine/"/>
+    <spine id="afgbe4uk" name="slacker_mascot.json" path="/spine/" exported="true" width="190" height="204" require="o4z3mpec,1nern7h0" atlasNames="slacker_mascot" anchor="95,204"/>
+    <image id="bhwfmb0c" name="panel_parchment.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="36,36,168,128" width="240" height="200"/>
+    <image id="97wy4iap" name="panel_card_warm.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="30,30,160,100" width="220" height="160"/>
+    <image id="mdj9gn5z" name="panel_hud_dark.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="28,22,244,48" width="300" height="92"/>
+    <image id="lq2gll03" name="panel_dock.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="24,24,272,70" width="320" height="118"/>
+    <image id="g26nlehy" name="panel_dialog.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="44,44,272,212" width="360" height="300"/>
+    <image id="j2kkkzuz" name="ribbon_header.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="40,22,280,32" width="360" height="76"/>
+    <image id="5v9vxbqh" name="pill_currency.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="26,14,140,22" width="192" height="50"/>
+    <image id="y5utccxx" name="pill_stage.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="30,16,260,26" width="320" height="58"/>
+    <image id="mx6mkbye" name="btn_primary_amber.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="32,22,196,40" width="260" height="84"/>
+    <image id="mfw9azau" name="btn_green.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="30,20,180,38" width="240" height="78"/>
+    <image id="8a5ukddn" name="btn_blue.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="30,20,180,38" width="240" height="78"/>
+    <image id="cob8r8ef" name="btn_red_danger.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="30,20,180,38" width="240" height="78"/>
+    <image id="iedemljk" name="btn_side_circle.png" path="/ai_generated/" exported="true" width="92" height="92"/>
+    <image id="y1jbhqdr" name="btn_red_close.png" path="/ai_generated/" exported="true" width="76" height="76"/>
+    <image id="t1026g97" name="btn_tab_idle.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="22,16,116,28" width="160" height="60"/>
+    <image id="tqh3yu2a" name="btn_tab_active.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="22,16,116,28" width="160" height="60"/>
+    <image id="ig0h5q7x" name="nav_tab_idle.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="20,18,96,56" width="136" height="92"/>
+    <image id="z8c814fz" name="nav_tab_active.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="20,18,96,66" width="136" height="102"/>
+    <image id="fp7wila1" name="frame_green.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="26,26,108,132" width="160" height="184"/>
+    <image id="6qqbeanz" name="frame_blue.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="26,26,108,132" width="160" height="184"/>
+    <image id="ol5g83wb" name="frame_purple.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="26,26,108,132" width="160" height="184"/>
+    <image id="6quekze7" name="frame_orange.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="26,26,108,132" width="160" height="184"/>
+    <image id="dms7avkn" name="frame_red.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="26,26,108,132" width="160" height="184"/>
+    <image id="dfen3kip" name="prog_track.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="18,10,284,16" width="320" height="36"/>
+    <image id="ho3hd4ey" name="prog_fill_red.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="12,8,284,8" width="308" height="24"/>
+    <image id="5nk7wth1" name="prog_fill_gold.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="12,8,284,8" width="308" height="24"/>
+    <image id="kho1rtiu" name="prog_fill_blue.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="12,8,284,8" width="308" height="24"/>
+    <image id="grlr2bgh" name="toggle_off.png" path="/ai_generated/" exported="true" width="118" height="58"/>
+    <image id="l3smx6gy" name="toggle_on.png" path="/ai_generated/" exported="true" width="118" height="58"/>
+    <image id="eu34oaan" name="toggle_knob.png" path="/ai_generated/" exported="true" width="48" height="48"/>
+    <image id="02omaqs5" name="slider_track.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="16,8,328,10" width="360" height="26"/>
+    <image id="0uaejfei" name="slider_fill.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="16,8,328,10" width="360" height="26"/>
+    <image id="ofvjj3wq" name="slider_thumb.png" path="/ai_generated/" exported="true" width="52" height="52"/>
+    <image id="22h4audn" name="input_comic_bg.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="20,16,280,32" width="320" height="64"/>
+    <image id="ss4p6zmr" name="ic_chevron_down.png" path="/ai_generated/" exported="true" width="40" height="40"/>
+    <image id="iyeya3vh" name="card_row_gold.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="28,22,264,64" width="320" height="108"/>
+    <image id="qjj3d0hm" name="card_row_silver.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="28,22,264,64" width="320" height="108"/>
+    <image id="1jh3m56x" name="card_row_bronze.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="28,22,264,64" width="320" height="108"/>
+    <image id="pcbdwc34" name="panel_tower_floor.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="32,28,296,80" width="360" height="136"/>
+    <image id="bp4qchrj" name="panel_tower_boss.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="32,28,296,92" width="360" height="148"/>
+    <image id="j8nywibm" name="badge_check.png" path="/ai_generated/" exported="true" width="56" height="56"/>
+    <image id="6zkwnikz" name="badge_lock.png" path="/ai_generated/" exported="true" width="56" height="56"/>
+    <image id="rzd8rfar" name="speech_bubble.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="28,16,184,34" width="240" height="76"/>
+    <image id="qq5k4tqa" name="badge_red_dot.png" path="/ai_generated/" exported="true" width="32" height="32"/>
+    <image id="rc8so6nl" name="badge_crown.png" path="/ai_generated/" exported="true" width="64" height="48"/>
+    <image id="85qc01zm" name="badge_plus.png" path="/ai_generated/" exported="true" width="68" height="68"/>
+    <image id="8a0ore4x" name="badge_deployed.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="12,8,60,16" width="84" height="32"/>
+    <image id="jijvcdy3" name="badge_boss_tag.png" path="/ai_generated/" exported="true" scale="9grid" scale9grid="16,10,108,18" width="140" height="38"/>
+    <image id="ruhgr8nq" name="stage_platform.png" path="/ai_generated/" exported="true" width="180" height="48"/>
+    <image id="fe6beiyq" name="nav_ic_home.png" path="/ai_generated/" exported="true" width="64" height="64"/>
+    <image id="ltv46q55" name="nav_ic_hero.png" path="/ai_generated/" exported="true" width="64" height="64"/>
+    <image id="xo2f4hjv" name="nav_ic_chest.png" path="/ai_generated/" exported="true" width="64" height="64"/>
+    <image id="zdef862n" name="nav_ic_squad.png" path="/ai_generated/" exported="true" width="64" height="64"/>
+    <image id="6gpcbh8z" name="nav_ic_idle.png" path="/ai_generated/" exported="true" width="64" height="64"/>
+    <image id="hdgh40jv" name="comic_num_atlas.png" path="/ai_generated/fonts/" width="173" height="176" disableTrim="true"/>
+    <font id="r2cj0hdd" name="comic_num.fnt" path="/ai_generated/fonts/" exported="true" texture="hdgh40jv"/>
+    <movieclip id="jhggjv9s" name="fx_chest_glow.jta" path="/ai_generated/fx/" exported="true"/>
+    <movieclip id="m0vlakhm" name="fx_slash_crit.jta" path="/ai_generated/fx/" exported="true"/>
+    <movieclip id="2u4mp3ts" name="fx_levelup_burst.jta" path="/ai_generated/fx/" exported="true"/>
+    <sound id="x5nfu0xa" name="sfx_click.wav" path="/ai_generated/audio/" exported="true"/>
+    <sound id="8udmjis8" name="sfx_toggle.wav" path="/ai_generated/audio/" exported="true"/>
+    <sound id="txqzeonu" name="sfx_popup.wav" path="/ai_generated/audio/" exported="true"/>
+    <sound id="msfg9mdo" name="sfx_reward.wav" path="/ai_generated/audio/" exported="true"/>
+    <sound id="txsnsqap" name="sfx_confirm.wav" path="/ai_generated/audio/" exported="true"/>
+  </resources>
+  <publish name="Common">
+  </publish>
+</packageDescription>

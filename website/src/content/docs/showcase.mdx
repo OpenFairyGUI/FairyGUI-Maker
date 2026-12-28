@@ -1,17 +1,32 @@
 ---
-title: 官方示例工程：《果冻消消乐》
-description: 由 FairyGUI Maker 100% 自举打造的 7 屏完整休闲游戏 UI 示例工程，支持桌面端一键打开、下载 ZIP 导入 FairyGUI Editor Online，并附带同画风分层 PSD。
+title: 官方双示例工程：横版《果冻消消乐》与竖版《摸鱼大魔王》
+description: 两套由 FairyGUI Maker 100% 自举打造的官方开源游戏 UI 示例工程——横版 1920×1080 休闲三消与竖版 750×1334 放置 RPG，均支持桌面端一键打开与 FairyGUI Editor Online 在线交互预览。
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 import DemoShowcase from '../../components/DemoShowcase.astro';
-import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
+import { DEMO_DEFAULT_EDITOR_URL, SLACKER_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 
-**《果冻消消乐》（`JellyMatchDemo`）** 是随 FairyGUI Maker `v0.2` 发布的官方开源标杆示例工程：从空工程规划、双轨素材生成、组件复用与多态 Controller/Relations 编排，到 100% 三语本地化、Spine 占位集成与原生 **LayaAir 3.4.4 Player** 全屏验收，全程经由 FairyGUI Maker 工具链自举完成。
+FairyGUI Maker 随桌面端与仓库内置**两套互补风格的官方开源示例工程**——一套面向**横版休闲游戏（`1920×1080`）**，一套面向**竖版放置 RPG 手游（`750×1334` + `750×1624` 全面屏）**。两套工程从空项目规划、双轨 AI 素材生成、通用组件沉淀、多语言本地化到原生 **LayaAir 3.4.4 Player** 全屏验收，全程经由 FairyGUI Maker 工具链自举完成。
 
-<DemoShowcase lang="zh" mode="full" />
+| 维度 | 横版 · 《果冻消消乐》（[`JellyMatchDemo`](#jelly-match-demo)） | 竖版 · 《摸鱼大魔王》（[`SlackerSquadDemo`](#slacker-squad-demo)） |
+|---|---|---|
+| **设计画布与自适应** | `1920×1080`（16:9 横屏，覆盖超宽屏/4:3/竖屏多画板核验） | `750×1334`（9:16 竖屏，实测 `750×1624` 全面屏零碰撞） |
+| **美术风格与品类** | 柔和糖果休闲三消（7 屏全功能弹窗 + 战斗 HUD） | 粗黑墨线幽默漫画放置 RPG（9 大竖屏：挂机 / 养成 / 锻造 / 开箱 / 布阵 / 爬塔 / 福利 / 榜单茶水间 / 设置） |
+| **工程规模** | `7` 包 · `56` 组件 · `373` 节点（`5 MB` ZIP） | `8` 包 · `59` 组件 · `App/GameShell` 五页签交互总装壳 + 9 屏 · 0 告警（`5 MB` ZIP） |
+| **特色技术演示** | 三语 `strings.xml` + `en` UI Branch、Spine 骨骼、同画风 `DailySignInPopup.psd` | 三层分包解耦、五页签真点击切屏、Spine `4.1.24`、3 组 MovieClip、中/英/日 314 词条、`GSlider`/`ToggleSwitch`/`GComboBox` |
 
-## 工程资产与特性覆盖一览
+---
+
+<div id="jelly-match-demo" style="scroll-margin-top: 5rem;"></div>
+
+## 1. 横版示例：《果冻消消乐》（`JellyMatchDemo`）
+
+**《果冻消消乐》** 覆盖经典休闲游戏 7 大高频界面：大厅主页、七日签到、任务成就、海岛商店、周榜/好友排行榜、系统设置与局内三消战斗 HUD，并同步附带同画风分层设计稿 `design_sources/DailySignInPopup.psd` 用于直接体验 Design Hand-off。
+
+<DemoShowcase lang="zh" mode="full" project="jelly" />
+
+### 工程资产与特性覆盖一览（`JellyMatchDemo`）
 
 | 模块 / 包 | 核心组件 | 展示的 FairyGUI Maker 能力 |
 |---|---|---|
@@ -23,24 +38,51 @@ import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 | `System` | `SettingsPopup` | BGM/SFX 音量 `GSlider`、音效开关 `ToggleSwitch` 与语言选择 `GComboBox` |
 | `Battle` | `BattleHud` | 局内目标与步数 HUD、底部道具栏与 `playing / pause / victory` 多态结算弹层 |
 
+---
+
+<div id="slacker-squad-demo" style="scroll-margin-top: 5rem;"></div>
+
+## 2. 竖版示例：《摸鱼大魔王》（`SlackerSquadDemo`）
+
+**《摸鱼大魔王》** 是原创办公室摸鱼动物军团题材的 `750×1334` 旗舰级竖版放置挂机 RPG 示例工程：采用粗黑墨线（`#2b1e16`）漫画视觉体系与 **「`Common` → 6 大解耦业务包 → `App/GameShell` 五页签总装壳」** 三层架构，覆盖 **8 包 · 59 组件 · 9 大竖屏 + 5 页签可点切屏总装壳**（`5 MB` ZIP，0 Craft 告警、0 冗余资源），集成 **Spine `4.1.24` 实时骨骼**、3 组 MovieClip 序列帧、5 种 WAV 音效、中/英/日三语（314 条 100% 翻译）、原生 `GSlider` / `ToggleSwitch` / `GComboBox` 控件以及实测零碰撞的 `750×1624` 全面屏拉伸 Relations。
+
+<DemoShowcase lang="zh" mode="full" project="slacker" />
+
+### 工程资产与特性覆盖一览（`SlackerSquadDemo`）
+
+| 模块 / 包 | 核心组件 | 展示的 FairyGUI Maker 能力 |
+|---|---|---|
+| `App` | `GameShell`（零自有图集） | **五页签可交互总装壳**：通过 `nav` Controller + `gearDisplay` 真正打通底部「挂机 / 武将 / 宝箱 / 布阵 / 福利」5 屏点击切屏与「状态矩阵」一次横铺 5 屏，且 6 大业务包彼此零耦合 |
+| `Common` | `BtnPrimary` / `BtnGreen` / `BtnBlue` / `BtnRed` / `BtnSideEvent` / `ToggleSwitch` / `SliderVolume` / `ComboBoxComic` / `HeroCardSlot` / `EquipSlot` / `DialogFrame` / `SquadSlot` / `ChestRewardItem` 等 49 个共享组件 | 跨包零重复导图复用、`comic_num` 粗描边位图字体、3 组序列帧（`fx_chest_glow` / `fx_slash_crit` / `fx_levelup_burst`）、**Spine `4.1.24` `slacker_mascot`**（双皮肤 + 3 动画）与 5 种 WAV 音效 |
+| `Main` | `HomePanel` | 独立解耦的天台挂机主战场（仅依赖 `Common`）：5 枚漫画浮窗活动钮、吐槽气泡与 `battleState` 三态（待机 / 大招暴击 / 胜利结算 + 实时 Spine 欢呼） |
+| `Growth` | `HeroPanel`、`ChestPanel`、`SquadPopup`、`EquipForgePopup` | 6 位动物英雄 `GList` 项绑定与必杀技卡；4 档宝箱（默认黄金箱）+ 10 连奖励弹层与弹性动效；前 2 后 3 羁绊布阵（叠加在主战场之上）；4 槽位装备强化/升星对比与升级光爆 |
+| `Campaign` | `TowerPanel` | 深夜摩天楼爬塔挑战（107F–110F 层级卡片、Boss 悬赏条、连战收益与 `boss_clear` 通关结算弹层） |
+| `Activity` | `WelfarePanel` | 福利中心独立业务屏（挂载于 `App/GameShell` 第 5 页签「福利」）：活动漫画头图 Banner、7 日摸鱼签到网格与双轨摸鱼战令 `GList` |
+| `Social` | `RankAndClubPopup` | 双页签社交弹窗：全服战力排行榜（前三名领奖台 + 滚动榜 + 个人排名条）与茶水间俱乐部 Boss 团本进度 |
+| `System` | `SettingsPopup` | 锚定滑槽 `GSlider` 音量控制（BGM 78% / SFX 92%）、3 枚漫画 `ToggleSwitch`、中/英/日三语 `GComboBox`、兑换码输入与实时 Spine 吉祥物预览 |
+
+---
+
 ## 三种方式立即上手
 
 <Steps>
 1. **桌面端 Studio 一键体验（推荐）**  
-   下载安装 [FairyGUI Maker 桌面端](/download/)，在启动页直接点击 **「体验官方示例工程」**，会自动在你的文档目录（`Documents/FairyGUI Maker Examples/JellyMatchDemo`）生成一份可自由修改的本地副本，并自动预置工程 UI 规范卡（`ProjectUiSpec`）。随时可在启动页点击「重置副本」恢复初始干净态。
+   下载安装 [FairyGUI Maker 桌面端](/download/)，在启动页直接选择 **「果冻消消乐（官方示例）」** 或 **「摸鱼大魔王（竖版放置 RPG）」** 卡片点击 **「一键打开示例」**，会自动在文档目录（`Documents/FairyGUI Maker Examples/`）生成可自由修改的本地副本，并自动预置对应画风的工程 UI 规范卡（`ProjectUiSpec`）。随时可在启动页点击「重置副本」恢复初始干净态。
 
 2. **在 FairyGUI Editor Online 一键在线浏览 / 编辑**  
-   点击上方 **「在线交互预览工程」** 直接在宽屏弹窗中加载完整工程并自由切换 7 个界面；也可直接通过远程深链一键打开 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online（自动拉取 `jelly-match-demo.zip`）↗</a>，或下载离线包 [`jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip) 手动拖入浏览器。
+   - 横版《果冻消消乐》：<a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">远程深链一键打开 Editor Online ↗</a> ｜ [下载离线包 `jelly-match-demo.zip`（5 MB）](/demos/jelly-match-demo.zip)
+   - 竖版《摸鱼大魔王》：<a href={SLACKER_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">远程深链一键打开 Editor Online ↗</a> ｜ [下载离线包 `slacker-squad-demo.zip`（5 MB）](/demos/slacker-squad-demo.zip)
 
 3. **体验同画风 PSD Design Hand-off 或 CLI 只读预览**  
-   - **Design Hand-off 实战**：仓库 [`examples/jelly-match-demo/design_sources/DailySignInPopup.psd`](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)（桌面端示例副本中也已内置）提供同画风分层签到设计稿，可直接拖入桌面端工作台体验 PSD 预检、参考层叠图与 Common 复用。
+   - **Design Hand-off 实战**：[`examples/jelly-match-demo/design_sources/DailySignInPopup.psd`](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources) 提供同画风分层签到设计稿，可直接拖入桌面端工作台体验 PSD 预检、参考层叠图与 Common 复用。
    - **CLI 只读模式**：
      ```powershell
      git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
      npx @openfairygui/fairygui-maker view ./FairyGUI-Maker/examples/jelly-match-demo
+     npx @openfairygui/fairygui-maker view ./FairyGUI-Maker/examples/slacker-squad-demo
      ```
 </Steps>
 
 <Aside type="tip" title="二次创作与开源许可">
-  本示例工程随 FairyGUI Maker 仓库以 **MIT** 协议开源，可用于学习 FairyGUI Maker 的 AI 工作流、多语言配置、Design Hand-off 与视觉回归测试基线。
+  两套官方示例工程均随 FairyGUI Maker 仓库以 **MIT** 协议开源，可用于学习横/竖屏 FairyGUI 工程规范、AI 工作流、多语言配置、Design Hand-off 与原生 Player 视觉回归测试基线。
 </Aside>

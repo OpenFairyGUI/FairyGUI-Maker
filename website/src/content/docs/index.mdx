@@ -8,7 +8,7 @@ hero:
     - text: 下载桌面端
       link: /download/
       icon: right-arrow
-    - text: 官方 7 屏示例工程
+    - text: 官方双示例工程
       link: /showcase/
       icon: rocket
       variant: secondary
@@ -23,9 +23,9 @@ hero:
 ---
 
 import StudioPreview from '../../components/StudioPreview.astro';
-import DemoShowcase from '../../components/DemoShowcase.astro';
+import DualDemoShowcase from '../../components/DualDemoShowcase.astro';
 import WorkflowTabs from '../../components/WorkflowTabs.astro';
-import { DEMO_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
+import { DEMO_DEFAULT_EDITOR_URL, SLACKER_DEFAULT_EDITOR_URL } from '../../lib/editor-links';
 import shotHandoff from '../../assets/screenshots/studio-handoff.png';
 import shotMultiboard from '../../assets/screenshots/studio-multiboard.png';
 import shotResources from '../../assets/screenshots/studio-resources.png';
@@ -112,11 +112,11 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
   ]}
 />
 
-## 官方开源示例工程：《果冻消消乐》
+## 官方开源双示例工程（横版 + 竖版）
 
-由 FairyGUI Maker 自身 100% 自举完成的 7 屏休闲游戏 UI 标杆工程：内置 `Common` 复用组件库、中/英/日三语 `strings.xml` 与 `en` UI Branch、Spine 骨骼、位图字体、音效序列帧与同画风 `DailySignInPopup.psd` 设计稿。支持点击直接通过 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online</a> 在线交互浏览，或在桌面端启动页一键生成本地可编辑副本。
+由 FairyGUI Maker 自身 100% 自举并经原生 LayaAir `3.4.4` Player 验收的两套官方开源示例工程：横版糖果休闲风 **《果冻消消乐》（`1920×1080` · 7 屏 · 含三语、Spine 与同画风 PSD）** 与竖版粗墨线放置 RPG **《摸鱼大魔王》（`750×1334` · 8 包 59 组件 · `App/GameShell` 五页签可点切屏总装壳 + 9 屏 · 含中/英/日三语、Spine 4.1 骨骼与 `750×1624` 全面屏自适应）**。支持一键在 <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online（果冻消消乐）</a> 或 <a href={SLACKER_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online（摸鱼大魔王）</a> 在线交互浏览，也可在桌面端 Studio 启动页一键克隆本地可编辑副本。
 
-<DemoShowcase lang="zh" mode="compact" />
+<DualDemoShowcase lang="zh" />
 
 ## 两种角色，两条零摩擦入口
 
@@ -131,7 +131,7 @@ import shotMcp from '../../assets/screenshots/studio-mcp.png';
       summary: '内置 Node 24 与离屏 Chromium，无需安装 Node.js、无需配置浏览器路径、无需抄写启动 Token。',
       bullets: [
         '从 GitHub Releases 下载 Windows 安装版/便携版或 macOS DMG',
-        '启动页一键点击「体验官方示例工程（《果冻消消乐》）」，或打开本地 .fairy 工程，在设置页配置 BYOK / 本地模型',
+        '启动页一键打开内置双示例（横版《果冻消消乐》 / 竖版《摸鱼大魔王》），或打开本地 .fairy 工程，在设置页配置 BYOK / 本地模型',
         '在画布实时审阅并微调，满意后一键「保存并发布验证」或导出 .fui 到客户端工程'
       ],
       badges: ['Windows / macOS', 'safeStorage 加密密钥', '一键导出 .fui'],

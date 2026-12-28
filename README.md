@@ -21,7 +21,7 @@
     <a href="./README.en.md">English</a> ·
     <a href="https://maker.fairygui.dev/">官网与文档</a> ·
     <a href="https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0">下载桌面端 v0.2.0</a> ·
-    <a href="https://maker.fairygui.dev/showcase/">7 屏官方示例工程</a> ·
+    <a href="https://maker.fairygui.dev/showcase/">官方双示例工程</a> ·
     <a href="https://fairygui.dev/">OpenFairyGUI 生态</a>
   </p>
 
@@ -120,13 +120,15 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 
 ---
 
-## 官方开源示例工程：《果冻消消乐》（7 屏原生 Player 实拍）
+## 官方开源双示例工程（横版 + 竖版 · 原生 Player 实拍）
+
+### 1. 横版休闲：《果冻消消乐》（`1920×1080` · 7 屏）
 
 由 FairyGUI Maker 自身 100% 自举并验证完成的 7 屏休闲游戏 UI 标杆工程（[`examples/jelly-match-demo/`](./examples/jelly-match-demo/)）：包含 **7 包 · 56 组件 · 373 节点**、复用 `Common` 通用库、100% 中/英/日三语 `strings.xml` + `en` UI Branch、位图字体、MovieClip 序列帧、4 种 WAV 音效、Spine 骨骼以及同画风分层设计稿 `design_sources/DailySignInPopup.psd`。
 
 - **[在 FairyGUI Editor Online 中在线交互浏览 ↗](https://editor.fairygui.dev/?asset=https%3A%2F%2Fmaker.fairygui.dev%2Fdemos%2Fjelly-match-demo.zip&format=zip&name=JellyMatchDemo&projectKey=fairygui-maker-jelly-match-demo-v02&pkg=Main&com=045rt18j)**（浏览器直接加载完整工程，零本地安装）
-- **[前往官网查看 9 屏完整拆解 →](https://maker.fairygui.dev/showcase/)**
-- **桌面端一键体验**：打开桌面端 Studio 启动页点击 **「体验官方示例工程（《果冻消消乐》）」**，自动生成本地可编辑副本并附带配套 PSD
+- **[前往官网查看双示例完整拆解 →](https://maker.fairygui.dev/showcase/)**
+- **桌面端一键体验**：打开桌面端 Studio 启动页点击 **「果冻消消乐（官方示例）」** 卡片，自动生成本地可编辑副本并附带配套 PSD
 
 <table>
   <tr>
@@ -180,6 +182,78 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 </table>
 </details>
 
+### 2. 竖版放置 RPG：《摸鱼大魔王》（`750×1334` · 五页签交互总装壳 + 9 大竖屏）
+
+原创办公室摸鱼动物军团题材的粗墨线漫画风旗舰竖版放置 RPG 示例工程（[`examples/slacker-squad-demo/`](./examples/slacker-squad-demo/)）：采用 **「`Common` → 6 大解耦业务包 → `App/GameShell` 五页签总装壳」** 三层架构，包含 **8 包 · 59 组件**（`5 MB` ZIP，0 Craft 告警、0 冗余资源）、打开 `App/GameShell` 即可真点击切换底部 5 屏、100% 中/英/日三语（314 词条）、**实时 Spine `4.1.24` 骨骼（`slacker_mascot`）**、3 组 MovieClip 序列帧、5 种 WAV 音效、原生 `GSlider` / `ToggleSwitch` / `GComboBox` 控件与实测零碰撞的 `750×1624` 全面屏自适应 Relations。
+
+- **[在 FairyGUI Editor Online 中在线交互浏览 ↗](https://editor.fairygui.dev/?asset=https%3A%2F%2Fmaker.fairygui.dev%2Fdemos%2Fslacker-squad-demo.zip&format=zip&name=SlackerSquadDemo&projectKey=fairygui-maker-slacker-squad-demo-v03&pkg=App&com=ssap0001)**（直开 `App/GameShell`，8 包 9 屏浏览器在线验货）
+- **[前往官网查看 16 张竖版实拍拆解 →](https://maker.fairygui.dev/showcase/#slacker-squad-demo)**
+- **桌面端一键体验**：在桌面端 Studio 启动页点击 **「摸鱼大魔王（竖版放置 RPG）」** 卡片即可克隆本地可编辑副本
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_01_HomePanel_zh.png" alt="《摸鱼大魔王》HomePanel 天台挂机主战场实拍" width="100%" />
+      <sub><strong>天台挂机主战场</strong><br />5 浮窗钮 · 三态战斗</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_02_HeroPanel_zh.png" alt="《摸鱼大魔王》HeroPanel 工位英雄养成实拍" width="100%" />
+      <sub><strong>工位英雄养成</strong><br />6 位原创英雄 · GList 绑定</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_03_ChestPanel_ready.png" alt="《摸鱼大魔王》ChestPanel 疯狂开宝箱实拍" width="100%" />
+      <sub><strong>疯狂开宝箱</strong><br />MovieClip 光晕 · 10 连弹层</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_04_SquadPopup_zh.png" alt="《摸鱼大魔王》SquadPopup 五人布阵弹窗实拍" width="100%" />
+      <sub><strong>五人阵容布阵</strong><br />2+3 羁绊 · DialogFrame</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_06_TowerPanel_zh.png" alt="《摸鱼大魔王》TowerPanel 深夜摩天楼爬塔实拍" width="100%" />
+      <sub><strong>深夜写字楼爬塔</strong><br />107F–110F · Boss 悬赏</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_07_WelfarePanel_checkin.png" alt="《摸鱼大魔王》WelfarePanel 福利中心七日签到实拍" width="100%" />
+      <sub><strong>福利签到与双轨战令</strong><br />补齐第 5 页签 · 活动头图</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_05_EquipForgePopup_zh.png" alt="《摸鱼大魔王》EquipForgePopup 装备强化升星弹窗实拍" width="100%" />
+      <sub><strong>装备强化与升星</strong><br />属性对比 · 升级爆发光效</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_09_SettingsPopup_zh.png" alt="《摸鱼大魔王》SettingsPopup 系统设置弹窗与实时 Spine 实拍" width="100%" />
+      <sub><strong>系统设置 + Spine 4.1</strong><br />真滑块/开关/三语下拉框</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>展开查看其余实拍状态（全服榜单 / 茶水间团本 / 主战场大招与胜利 Spine / 750×1624 全面屏）</summary>
+<br />
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_08_RankPopup_rank.png" alt="《摸鱼大魔王》RankAndClubPopup 全服战力排行榜实拍" width="100%" />
+      <sub><strong>全服战力排行榜</strong><br />前三名领奖台 · 零冗余图集</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_08b_RankPopup_club.png" alt="《摸鱼大魔王》RankAndClubPopup 茶水间俱乐部团本实拍" width="100%" />
+      <sub><strong>茶水间俱乐部</strong><br />团本 Boss 进度 · 成员贡献</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_01e_HomePanel_victory.png" alt="《摸鱼大魔王》HomePanel 闯关胜利弹层与 Spine 吉祥物实拍" width="100%" />
+      <sub><strong>主战场胜利 + Spine</strong><br />GLoader3D 实时骨骼欢呼</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="https://raw.githubusercontent.com/OpenFairyGUI/FairyGUI-Maker/main/website/src/assets/showcase/slacker_01c_HomePanel_750x1624.png" alt="《摸鱼大魔王》HomePanel 750×1624 全面屏真拉伸实拍" width="100%" />
+      <sub><strong>全面屏 750×1624</strong><br />零碰撞零断层 Relations</sub>
+    </td>
+  </tr>
+</table>
+</details>
+
 ---
 
 ## 快速开始
@@ -203,7 +277,7 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 > ```
 
 **启动后三步开跑**：
-1. 在启动页一键点击 **「体验官方示例工程（《果冻消消乐》）」**，或选择/拖入本地 `.fairy` 工程目录 / 新建空白工程。
+1. 在启动页一键点击官方双示例卡片（横版 **《果冻消消乐》** / 竖版 **《摸鱼大魔王》**），或选择/拖入本地 `.fairy` 工程目录 / 新建空白工程。
 2. 在「设置」配置云端 BYOK 模型、本地模型（Ollama / LM Studio / vLLM）或本机 CLI 引擎（Claude Code / Codex / Antigravity / OpenCode / Cursor Agent）。
 3. 在三栏画布实时审阅、选元素或批注改稿，满意后点击 **「保存并发布验证」** 或一键导出 `.fui` 到游戏客户端目录。
 

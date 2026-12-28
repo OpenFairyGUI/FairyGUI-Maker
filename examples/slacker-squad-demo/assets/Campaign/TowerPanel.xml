@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1334" idnum="67">
+  <controller name="towerState" pages="0,climbing,1,boss_clear" selected="0"/>
+  <displayList>
+    <graph id="towerSkyBg" name="towerSkyBg" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff131b2e" xy="0,0" size="750,1334">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <image id="towerArtBg" name="towerArtBg" src="22icqqe6" xy="0,120" size="750,1000" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </image>
+    <graph id="towerLowerFill" name="towerLowerFill" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff151a2e" xy="0,1020" size="750,314" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </graph>
+    <component id="towerHudBg" name="towerHudBg" src="sscp0003" pkg="sscom001" xy="14,44" size="534,98" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </component>
+    <loader id="towerBadgeIcon" name="towerBadgeIcon" url="ui://sscom001m46p5wvb" align="center" vAlign="middle" fill="scale" xy="26,58" size="68,68" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="towerTitle" name="towerTitle" text="KPI 摩天楼 · 第 108 层" fontSize="28" color="#ffdc5e" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="104,54" size="428,40" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="towerSub" name="towerSub" text="每 10 层解锁红将宝箱 · 当前战力压制 +18%" fontSize="18" color="#c9d6f0" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="104,98" size="428,30" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="speedrunBg" name="speedrunBg" src="sscp0005" pkg="sscom001" xy="40,158" size="670,56" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </component>
+    <loader id="speedrunTrophy" name="speedrunTrophy" url="ui://sscom001zqd6bokn" align="center" vAlign="middle" fill="scale" xy="64,164" size="44,44" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </loader>
+    <text id="speedrunText" name="speedrunText" text="本层全服首通：带薪拉屎王（128.6W）· 耗时 0分42秒" fontSize="20" color="#ffe8a3" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="118,168" size="568,36" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <component id="floor110Bg" name="floor110Bg" src="sscp0013" pkg="sscom001" xy="34,234" size="682,152" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="floor110Crown" name="floor110Crown" src="sscp0020" pkg="sscom001" xy="54,222" size="56,42" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="floor110Boss" name="floor110Boss" url="ui://sscom001b50uunqd" align="center" vAlign="middle" fill="scale" xy="56,254" size="112,112" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="floor110Title" name="floor110Title" text="110F · 总裁办公室（终极 Boss）" fontSize="24" color="#ffd257" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="184,256" size="376,38" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="floor110Desc" name="floor110Desc" text="推荐战力 160W · 首通必得铂金大佬箱 x2" fontSize="19" color="#ffcbd1" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="184,300" size="376,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="floor110Lock" name="floor110Lock" text="击败 109F 解锁" fontSize="18" color="#ff8c99" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="184,336" size="260,28" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="floor110Reward" name="floor110Reward" url="ui://sscom0016z6p1lht" align="center" vAlign="middle" fill="scale" xy="586,262" size="100,100" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <component id="floor109Bg" name="floor109Bg" src="sscp0012" pkg="sscom001" xy="54,404" size="642,130" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="floor109Enemy" name="floor109Enemy" url="ui://sscom001njpvzqbg" align="center" vAlign="middle" fill="scale" xy="76,420" size="96,96" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="floor109Title" name="floor109Title" text="109F · 需求评审攻坚层" fontSize="23" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="188,426" size="340,36" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="floor109Desc" name="floor109Desc" text="推荐战力 142W · 奖励：精炼晶石 x240" fontSize="19" color="#b9c9eb" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="188,468" size="356,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="floor109Reward" name="floor109Reward" url="ui://sscom0017qcff3yb" align="center" vAlign="middle" fill="scale" xy="582,428" size="82,82" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <component id="floor108Bg" name="floor108Bg" src="sscp0008" pkg="sscom001" xy="26,554" size="698,164" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="floor108Fx" name="floor108Fx" src="sscp0011" pkg="sscom001" xy="40,562" size="148,148" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="floor108Hero" name="floor108Hero" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="56,576" size="116,116" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <component id="floor108Tag" name="floor108Tag" src="sscp0007" pkg="sscom001" xy="190,572" size="146,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="floor108TagLbl" name="floor108TagLbl" text="当前攻坚层" fontSize="18" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="194,574" size="138,30" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="floor108Title" name="floor108Title" text="108F · 周一早会守门人" fontSize="25" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="190,612" size="368,38" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="floor108Desc" name="floor108Desc" text="首通奖励：黄金箱 x3 · 摸鱼钻 x400 · 晶石 x200" fontSize="19" color="#8c4a0d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="190,656" size="400,32" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <loader id="floor108Reward" name="floor108Reward" url="ui://sscom001ng2rdcqx" align="center" vAlign="middle" fill="scale" xy="598,584" size="100,100" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <component id="floor107Bg" name="floor107Bg" src="sscp0012" pkg="sscom001" xy="54,738" size="642,118" alpha="0.85" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="floor107Enemy" name="floor107Enemy" url="ui://sscom001ww7224e4" align="center" vAlign="middle" fill="scale" xy="76,752" size="88,88" alpha="0.75" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="floor107Title" name="floor107Title" text="107F · 茶水间摸鱼补给层（已通关）" fontSize="22" color="#9ce89e" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="184,762" size="400,34" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="floor107Desc" name="floor107Desc" text="每日可免费扫荡领取挂机晶石与金币" fontSize="18" color="#a8b8db" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="184,800" size="380,30" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="floor107Check" name="floor107Check" src="sscp0019" pkg="sscom001" xy="612,768" size="54,54" touchable="false">
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="towerDockBg" name="towerDockBg" src="sscp0001" pkg="sscom001" xy="20,1044" size="710,256" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <text id="towerRewardLbl" name="towerRewardLbl" text="108F 必得首通战利品" fontSize="22" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="46,1064" size="280,34" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <text id="towerTicketLbl" name="towerTicketLbl" text="今日免费扫荡剩余：2 / 2" fontSize="19" color="#b84400" align="right" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="400,1066" size="304,32" touchable="false">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </text>
+    <component id="lootBox1" name="lootBox1" src="sscp0002" pkg="sscom001" xy="46,1108" size="208,74" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <loader id="lootIc1" name="lootIc1" url="ui://sscom001ng2rdcqx" align="center" vAlign="middle" fill="scale" xy="58,1117" size="56,56" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <text id="lootTx1" name="lootTx1" text="黄金箱 x3" fontSize="20" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="120,1126" size="126,36" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <component id="lootBox2" name="lootBox2" src="sscp0002" pkg="sscom001" xy="271,1108" size="208,74" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <loader id="lootIc2" name="lootIc2" url="ui://sscom001a53105ja" align="center" vAlign="middle" fill="scale" xy="283,1117" size="56,56" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </loader>
+    <text id="lootTx2" name="lootTx2" text="摸鱼钻 x400" fontSize="20" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="345,1126" size="126,36" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+    <component id="lootBox3" name="lootBox3" src="sscp0002" pkg="sscom001" xy="496,1108" size="208,74" touchable="false">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </component>
+    <loader id="lootIc3" name="lootIc3" url="ui://sscom0017qcff3yb" align="center" vAlign="middle" fill="scale" xy="508,1117" size="56,56" touchable="false">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </loader>
+    <text id="lootTx3" name="lootTx3" text="晶石 x200" fontSize="20" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="570,1126" size="126,36" touchable="false">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+    </text>
+    <component id="sweepTowerBtn" name="sweepTowerBtn" src="sscb0003" pkg="sscom001" xy="46,1200" size="280,80">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+      <Button title="一键扫荡"/>
+    </component>
+    <component id="challengeTowerBtn" name="challengeTowerBtn" src="sscb0007" pkg="sscom001" xy="348,1200" size="356,80">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="挑战 108F"/>
+    </component>
+    <graph id="clearDimmer" name="clearDimmer" type="rect" lineSize="0" lineColor="#241811" fillColor="#c20b1020" xy="0,0" size="750,1334">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="clearDialog" name="clearDialog" src="sscc0006" pkg="sscom001" xy="55,318" size="640,636">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="108F 通关大捷!"/>
+    </component>
+    <component id="clearGlow" name="clearGlow" src="sscp0011" pkg="sscom001" xy="245,392" size="260,260" touchable="false">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <loader id="clearTrophy" name="clearTrophy" url="ui://sscom001zqd6bokn" align="center" vAlign="middle" fill="scale" xy="295,442" size="160,160" touchable="false">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <text id="clearTime" name="clearTime" text="通关用时 00:36 · 刷新个人纪录!" fontSize="24" color="#c44500" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="100,632" size="550,38" touchable="false">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="clearBonusVal" name="clearBonusVal" text="+400" font="ui://sscom001r2cj0hdd" fontSize="44" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="240,682" size="270,56" touchable="false">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <text id="clearSubLoot" name="clearSubLoot" text="已发放：黄金箱 x3 · 摸鱼钻 x400 · 精炼晶石 x200" fontSize="20" color="#6b4724" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="90,750" size="570,34" touchable="false">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="nextFloorBtn" name="nextFloorBtn" src="sscb0002" pkg="sscom001" xy="205,822" size="340,84">
+      <gearDisplay controller="towerState" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="直冲第 109 层"/>
+    </component>
+  </displayList>
+</component>

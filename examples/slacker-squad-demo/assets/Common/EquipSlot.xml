@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="132,132" idnum="20" opaque="false">
+  <controller name="rarity" pages="0,green,1,blue,2,purple,3,orange,4,red" selected="3"/>
+  <controller name="state" pages="0,equipped,1,empty" selected="0"/>
+  <displayList>
+    <image id="bgGreen" name="bgGreen" src="fp7wila1" xy="0,0" size="132,132" touchable="false">
+      <gearDisplay controller="rarity" pages="0"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgBlue" name="bgBlue" src="6qqbeanz" xy="0,0" size="132,132" touchable="false">
+      <gearDisplay controller="rarity" pages="1"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgPurple" name="bgPurple" src="ol5g83wb" xy="0,0" size="132,132" touchable="false">
+      <gearDisplay controller="rarity" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgOrange" name="bgOrange" src="6quekze7" xy="0,0" size="132,132" touchable="false">
+      <gearDisplay controller="rarity" pages="3"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <image id="bgRed" name="bgRed" src="dms7avkn" xy="0,0" size="132,132" touchable="false">
+      <gearDisplay controller="rarity" pages="4"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </image>
+    <loader id="icon" name="icon" url="ui://sscom001ushiv34v" align="center" vAlign="middle" fill="scale" xy="18,14" size="96,96" touchable="false">
+      <gearDisplay controller="state" pages="0"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </loader>
+    <image id="plusIcon" name="plusIcon" src="85qc01zm" xy="34,34" size="64,64" touchable="false">
+      <gearDisplay controller="state" pages="1"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </image>
+    <text id="levelText" name="levelText" text="+25" fontSize="18" color="#ffe47a" align="right" vAlign="bottom" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="14,88" size="100,28" touchable="false">
+      <gearDisplay controller="state" pages="0"/>
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+  </displayList>
+</component>

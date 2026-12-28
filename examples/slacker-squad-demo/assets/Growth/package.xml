@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<packageDescription id="ssgrw001">
+  <resources>
+    <component id="ssgw0001" name="HeroPanel.xml" path="/" exported="true"/>
+    <component id="ssgw0002" name="ChestPanel.xml" path="/" exported="true"/>
+    <component id="ssgw0003" name="SquadPopup.xml" path="/" exported="true"/>
+    <component id="ssgw0004" name="EquipForgePopup.xml" path="/" exported="true"/>
+  </resources>
+  <publish name="Growth">
+  </publish>
+</packageDescription>

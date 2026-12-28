@@ -1,17 +1,32 @@
 ---
-title: Official Demo — Jelly Match UI
-description: A 7-screen casual game UI sample project 100% bootstrapped with FairyGUI Maker — launch in one click from Desktop Studio, import the ZIP into FairyGUI Editor Online, or test PSD Design Hand-off.
+title: Official Dual Demos — Jelly Match UI & Slacker Squad RPG
+description: Two MIT-licensed game UI sample projects 100% bootstrapped with FairyGUI Maker — a 1920×1080 landscape match-3 game and a 750×1334 portrait comic idle RPG, both ready for Desktop Studio and FairyGUI Editor Online.
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 import DemoShowcase from '../../../components/DemoShowcase.astro';
-import { DEMO_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
+import { DEMO_DEFAULT_EDITOR_URL, SLACKER_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
 
-**Jelly Match UI (`JellyMatchDemo`)** is the official open-source sample project shipping with FairyGUI Maker `v0.2`. Every package, component, localization table, Spine placeholder, audio cue, and native **LayaAir 3.4.4 Player** check was bootstrapped end-to-end through FairyGUI Maker.
+FairyGUI Maker ships with **two complementary open-source sample projects**—one **landscape casual match-3 (`1920×1080`)** and one **portrait comic idle RPG (`750×1334` + `750×1624` fullscreen)**. Every package, component, localization table, sound effect, animation, and native **LayaAir 3.4.4 Player** capture was bootstrapped end-to-end through FairyGUI Maker.
 
-<DemoShowcase lang="en" mode="full" />
+| Dimension | Landscape · [Jelly Match UI](#jelly-match-demo) | Portrait · [Slacker Squad RPG](#slacker-squad-demo) |
+|---|---|---|
+| **Design Canvas & Adaptation** | `1920×1080` (16:9 landscape; verified across ultrawide, 4:3, and portrait boards) | `750×1334` (9:16 portrait; verified 0-collision on `750×1624` fullscreen) |
+| **Visual Style & Genre** | Candy-casual Match-3 (7 full screens + HUD) | Bold-ink comic Idle RPG (9 flagship screens: stage / roster / forge / chest / squad / tower / welfare / social / settings) |
+| **Project Footprint** | `7` packages · `56` components · `373` nodes (`5 MB` ZIP) | `8` packages · `59` components · Live 5-tab `App/GameShell` + 9 screens · 0 warnings (`5 MB` ZIP) |
+| **Signature Capabilities** | 3 locales + `en` UI Branch, Spine rigging, companion `DailySignInPopup.psd` | 3-tier zero-coupling packages, live 5-tab switching, Spine `4.1.24`, 3 MovieClips, 314 zh/en/ja keys, `GSlider`/`ToggleSwitch`/`GComboBox` |
 
-## What Is Inside
+---
+
+<div id="jelly-match-demo" style="scroll-margin-top: 5rem;"></div>
+
+## 1. Landscape Demo: Jelly Match UI (`JellyMatchDemo`)
+
+**Jelly Match UI** covers 7 classic casual game screens—Lobby, 7-Day Sign-In, Quests, Shop, Leaderboard, Settings, and Match-3 Battle HUD—paired with a matching layered `design_sources/DailySignInPopup.psd` for testing Design Hand-off.
+
+<DemoShowcase lang="en" mode="full" project="jelly" />
+
+### What Is Inside (`JellyMatchDemo`)
 
 | Package | Key Components | FairyGUI Maker Capabilities Demonstrated |
 |---|---|---|
@@ -23,24 +38,51 @@ import { DEMO_DEFAULT_EDITOR_URL } from '../../../lib/editor-links';
 | `System` | `SettingsPopup` | BGM/SFX `GSlider` controls, `ToggleSwitch`, and language `GComboBox` |
 | `Battle` | `BattleHud` | Match-3 gameplay HUD, booster dock, and `playing / pause / victory` Controller states |
 
-## Try It Three Ways
+---
+
+<div id="slacker-squad-demo" style="scroll-margin-top: 5rem;"></div>
+
+## 2. Portrait Demo: Slacker Squad RPG (`SlackerSquadDemo`)
+
+**Slacker Squad RPG** is a flagship `750×1334` office-animal comic idle RPG built with a clean **3-tier package architecture (`Common` → 6 decoupled feature packages → `App/GameShell` composition shell)** across **8 packages · 59 components · 9 full screens + live 5-tab shell** (`5 MB` ZIP, 0 Craft Lint warnings, 0 footprint findings). It demonstrates live **Spine `4.1.24`** skeletal playback, 3 MovieClip VFX, 5 WAV SFX, 100% `zh-CN`/`en-US`/`ja-JP` localization (314 keys), native `GSlider`/`ToggleSwitch`/`GComboBox` controls, and zero-collision `750×1624` fullscreen Relations.
+
+<DemoShowcase lang="en" mode="full" project="slacker" />
+
+### What Is Inside (`SlackerSquadDemo`)
+
+| Package | Key Components | FairyGUI Maker Capabilities Demonstrated |
+|---|---|---|
+| `App` | `GameShell` (0 extra atlases) | **Live 5-Tab Composition Shell**: mounts all 5 core bottom-tab screens via `nav` Controller + `gearDisplay` so clicking Idle / Heroes / Chests / Squad / Welfare switches real views while keeping all 6 business packages strictly decoupled |
+| `Common` | `BtnPrimary`, `BtnGreen`, `BtnBlue`, `BtnRed`, `BtnSideEvent`, `ToggleSwitch`, `SliderVolume`, `ComboBoxComic`, `HeroCardSlot`, `EquipSlot`, `DialogFrame`, `SquadSlot`, `ChestRewardItem` (49 shared components) | Cross-package zero-duplicate reuse, bold-ink `comic_num` BitmapFont, 3 MovieClips (`fx_chest_glow`, `fx_slash_crit`, `fx_levelup_burst`), live **Spine `4.1.24` `slacker_mascot`** (2 skins, 3 animations), and 5 WAV SFX |
+| `Main` | `HomePanel` | Decoupled rooftop idle stage (depends on `Common` only): 5 floating comic side-dock buttons, boss taunt bubble, and 3-state `battleState` (`idle` / `boss_ult` / `victory` with live Spine mascot) |
+| `Growth` | `HeroPanel`, `ChestPanel`, `SquadPopup`, `EquipForgePopup` | 6-hero `GList` binding & skill card; 4-tier chest gacha (Gold default) + 10-pull rewards & elastic `Transition`; 2+3 synergy formation overlay; 4-slot equipment forge with before/after stats & level-up burst VFX |
+| `Campaign` | `TowerPanel` | Nighttime skyscraper climb (107F–110F tier cards, Boss bounty banner, auto-climb stats, and `boss_clear` victory celebration overlay) |
+| `Activity` | `WelfarePanel` | Decoupled Welfare Hub mounted under the 5th bottom tab: comic promo hero banner, 7-day check-in grid (claimed/claimable/locked), and dual-track Season Pass `GList` |
+| `Social` | `RankAndClubPopup` | Dual-tab social modal: global Power Leaderboard (Top-3 podium + scrollable list + pinned self bar) and Tea-Room Club Boss Raid |
+| `System` | `SettingsPopup` | Bar-anchored `GSlider` audio controls (BGM 78% / SFX 92%), 3 comic `ToggleSwitch` controls, 3-locale `GComboBox`, gift-code redemption, and live Spine mascot preview |
+
+---
+
+## Try Both Samples Three Ways
 
 <Steps>
 1. **One-Click Launch in Desktop Studio (Recommended)**  
-   Install [FairyGUI Maker Desktop](/en/download/) and click **"体验官方示例工程"** on the welcome launcher. Maker copies a writable workspace into `Documents/FairyGUI Maker Examples/JellyMatchDemo`, seeds its `ProjectUiSpec`, and opens the live 3-pane Studio immediately. You can reset back to a clean copy anytime from the launcher.
+   Install [FairyGUI Maker Desktop](/en/download/) and pick either **JellyMatchDemo** (landscape `1920×1080`) or **SlackerSquadDemo** (portrait `750×1334`) right on the welcome launcher. Maker copies a writable workspace into `Documents/FairyGUI Maker Examples/`, seeds its `ProjectUiSpec`, and opens the live 3-pane Studio immediately. Reset back to a clean copy anytime from the launcher.
 
 2. **Inspect Live in FairyGUI Editor Online (One Click)**  
-   Click **"Launch Live Editor"** above to explore all 7 packages and 56 components inside a wide-screen modal with instant screen switching, launch the direct remote deep-link in <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">FairyGUI Editor Online ↗</a>, or download [`jelly-match-demo.zip`](/demos/jelly-match-demo.zip) (5 MB, POSIX paths, all 7 packages + `i18n/` + `en` UI Branch) for offline import.
+   - Landscape Jelly Match UI: <a href={DEMO_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">Open in FairyGUI Editor Online ↗</a> · [Download `jelly-match-demo.zip` (5 MB)](/demos/jelly-match-demo.zip)
+   - Portrait Slacker Squad RPG: <a href={SLACKER_DEFAULT_EDITOR_URL} target="_blank" rel="noopener noreferrer">Open in FairyGUI Editor Online ↗</a> · [Download `slacker-squad-demo.zip` (5 MB)](/demos/slacker-squad-demo.zip)
 
 3. **Test PSD Design Hand-off & CLI Read-Only Preview**  
-   - **Design Hand-off**: Drag `design_sources/DailySignInPopup.psd` (included in both the Desktop copy and [GitHub](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)) into Desktop Studio to try the isolated PSD preflight drawer and onion-skin overlay.
+   - **Design Hand-off**: Drag `design_sources/DailySignInPopup.psd` (included in JellyMatchDemo's Desktop copy and [GitHub](https://github.com/OpenFairyGUI/FairyGUI-Maker/tree/main/examples/jelly-match-demo/design_sources)) into Desktop Studio to try the isolated PSD preflight drawer and onion-skin overlay.
    - **CLI Read-Only Preview**:
      ```powershell
      git clone https://github.com/OpenFairyGUI/FairyGUI-Maker.git
      npx @openfairygui/fairygui-maker view ./FairyGUI-Maker/examples/jelly-match-demo
+     npx @openfairygui/fairygui-maker view ./FairyGUI-Maker/examples/slacker-squad-demo
      ```
 </Steps>
 
-<Aside type="tip" title="MIT Open-Source Sample">
-  The entire `examples/jelly-match-demo/` project is MIT-licensed alongside FairyGUI Maker—feel free to fork it for testing workflows, i18n, visual baselines, or custom MCP agents.
+<Aside type="tip" title="MIT Open-Source Samples">
+  Both `examples/jelly-match-demo/` and `examples/slacker-squad-demo/` are MIT-licensed alongside FairyGUI Maker—feel free to fork them for landscape/portrait workflows, i18n, visual baselines, or custom MCP agents.
 </Aside>

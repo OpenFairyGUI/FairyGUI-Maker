@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component size="750,1206" idnum="70">
+  <controller name="battleState" pages="0,idle,1,boss_ult,2,victory" selected="0"/>
+  <displayList>
+    <graph id="skyBackdrop" name="skyBackdrop" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff192033" xy="0,0" size="750,1206">
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <image id="battleBg" name="battleBg" src="puybhmh9" xy="0,-130" size="750,1000" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </image>
+    <graph id="lowerShelfBg" name="lowerShelfBg" type="rect" lineSize="0" lineColor="#241811" fillColor="#ff2a201a" xy="0,826" size="750,380" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </graph>
+    <component id="hudBarBg" name="hudBarBg" src="sscp0003" pkg="sscom001" xy="12,46" size="536,100" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </component>
+    <component id="avatarFrame" name="avatarFrame" src="sscp0008" pkg="sscom001" xy="24,56" size="80,80" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </component>
+    <loader id="avatarIcon" name="avatarIcon" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="32,62" size="64,64" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </loader>
+    <text id="powerTitle" name="powerTitle" text="摸鱼战力" fontSize="18" color="#ffd98c" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="114,54" size="110,24" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <text id="powerValue" name="powerValue" text="128.6W" font="ui://sscom001r2cj0hdd" fontSize="34" color="#ffffff" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="112,80" size="162,44" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="coinPill" name="coinPill" src="sscc0003" pkg="sscom001" xy="274,54" size="128,42">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Label title="56.8W" icon="ui://sscom001fh4313fd"/>
+    </component>
+    <component id="gemPill" name="gemPill" src="sscc0003" pkg="sscom001" xy="406,54" size="134,42">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Label title="12,480" icon="ui://sscom001a53105ja"/>
+    </component>
+    <text id="vipTag" name="vipTag" text="工龄 Lv.88 · VIP 摸鱼达人" fontSize="17" color="#c9d6f0" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="284,102" size="252,28" touchable="false">
+      <relation target="" sidePair="left-left,top-top"/>
+    </text>
+    <component id="stageBannerBg" name="stageBannerBg" src="sscp0005" pkg="sscom001" xy="145,162" size="460,54" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+    </component>
+    <text id="stageLabel" name="stageLabel" text="第 108 关 · 周一需求大魔王" fontSize="24" color="#fff5cc" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="165,168" size="420,40" touchable="false">
+      <gearText controller="battleState" pages="1,2" values="BOSS 狂暴 · 限时击败 KPI 魔君!|🎉 第 108 关已摸通 · 摸鱼大捷!" default="第 108 关 · 周一需求大魔王" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,top-top"/>
+    </text>
+    <component id="bossHpBar" name="bossHpBar" src="sscc0001" pkg="sscom001" xy="155,226" size="440,34" touchable="false">
+      <relation target="" sidePair="center-center,top-top"/>
+      <ProgressBar value="68" max="100"/>
+    </component>
+    <component id="sideGiftBtn" name="sideGiftBtn" src="sscb0008" controller="notice,1" pkg="sscom001" xy="16,158" size="96,112">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Button title="七日礼" icon="ui://sscom001bxqmhqts"/>
+    </component>
+    <component id="sideTowerBtn" name="sideTowerBtn" src="sscb0008" pkg="sscom001" xy="16,274" size="96,112">
+      <relation target="" sidePair="left-left,top-top"/>
+      <Button title="爬塔" icon="ui://sscom001m46p5wvb"/>
+    </component>
+    <component id="sideForgeBtn" name="sideForgeBtn" src="sscb0008" controller="notice,1" pkg="sscom001" xy="638,158" size="96,112">
+      <relation target="" sidePair="right-right,top-top"/>
+      <Button title="神器" icon="ui://sscom0017qcff3yb"/>
+    </component>
+    <component id="sideRankBtn" name="sideRankBtn" src="sscb0008" pkg="sscom001" xy="638,274" size="96,112">
+      <relation target="" sidePair="right-right,top-top"/>
+      <Button title="榜单" icon="ui://sscom001zqd6bokn"/>
+    </component>
+    <component id="heroSpeechBg" name="heroSpeechBg" src="sscp0017" pkg="sscom001" xy="120,368" size="228,68" touchable="false">
+      <gearDisplay controller="battleState" pages="0"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <text id="heroSpeechText" name="heroSpeechText" text="老板来了快切屏!" fontSize="20" color="#241811" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="132,376" size="204,42" touchable="false">
+      <gearDisplay controller="battleState" pages="0"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+    <component id="platHero1" name="platHero1" src="sscp0010" pkg="sscom001" xy="42,616" size="150,40" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <component id="platHero2" name="platHero2" src="sscp0010" pkg="sscom001" xy="186,656" size="150,40" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <component id="platHero3" name="platHero3" src="sscp0010" pkg="sscom001" xy="112,552" size="140,36" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <component id="platBoss" name="platBoss" src="sscp0010" pkg="sscom001" xy="454,662" size="220,52" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <loader id="allyBack" name="allyBack" url="ui://sscom001ww7224e4" align="center" vAlign="middle" fill="scale" xy="114,440" size="136,136" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </loader>
+    <loader id="allyCarry" name="allyCarry" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="42,494" size="156,156" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </loader>
+    <loader id="allyTank" name="allyTank" url="ui://sscom001njpvzqbg" align="center" vAlign="middle" fill="scale" xy="184,530" size="156,156" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </loader>
+    <component id="bossAuraFx" name="bossAuraFx" src="sscp0011" pkg="sscom001" xy="430,444" size="266,266" touchable="false">
+      <gearDisplay controller="battleState" pages="1"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <loader id="bossSprite" name="bossSprite" url="ui://sscom001b50uunqd" align="center" vAlign="middle" fill="scale" xy="452,472" size="224,224" pivot="0.5,0.5" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </loader>
+    <component id="bossSlashFx" name="bossSlashFx" src="sscp0021" pkg="sscom001" xy="450,466" size="230,230" touchable="false">
+      <gearDisplay controller="battleState" pages="1"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <component id="bossTagBg" name="bossTagBg" src="sscp0007" pkg="sscom001" xy="486,438" size="154,36" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </component>
+    <text id="bossTagLabel" name="bossTagLabel" text="KPI 大魔王" fontSize="20" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#241811" strokeSize="3" xy="492,440" size="142,32" touchable="false">
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+    <text id="dmgPop" name="dmgPop" text="-88.4W" font="ui://sscom001r2cj0hdd" fontSize="44" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="424,392" size="220,54" pivot="0.5,0.5" touchable="false">
+      <gearDisplay controller="battleState" pages="0,1"/>
+      <gearText controller="battleState" pages="1" values="-245.8W" default="-88.4W" ease="Linear" duration="0"/>
+      <relation target="" sidePair="center-center,bottom-bottom"/>
+    </text>
+    <component id="sideSettingsBtn" name="sideSettingsBtn" src="sscb0008" pkg="sscom001" xy="638,702" size="96,112">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="设置" icon="ui://sscom0019y14t4wg"/>
+    </component>
+    <component id="idleChestFx" name="idleChestFx" src="sscp0011" pkg="sscom001" xy="12,680" size="146,146" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <loader id="idleChestIcon" name="idleChestIcon" url="ui://sscom001ng2rdcqx" align="center" vAlign="middle" fill="scale" xy="34,702" size="102,102" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <component id="idleChestBadgeBg" name="idleChestBadgeBg" src="sscp0006" pkg="sscom001" xy="24,786" size="122,30" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <text id="idleChestLabel" name="idleChestLabel" text="挂机满载" fontSize="18" color="#ffffff" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" strokeColor="#145716" strokeSize="2" xy="28,786" size="114,30" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </text>
+    <component id="questCardBg" name="questCardBg" src="sscp0002" pkg="sscom001" xy="20,842" size="710,104" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <loader id="questRewardIcon" name="questRewardIcon" url="ui://sscom001a53105ja" align="center" vAlign="middle" fill="scale" xy="38,862" size="62,62" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <text id="questTitle" name="questTitle" text="主线任务 · 开启 10 个年终奖盲盒 (7/10)" fontSize="23" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="112,856" size="432,36" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="questSub" name="questSub" text="奖励：摸鱼钻 x500 · 摸鱼金币 x20W" fontSize="19" color="#7a532d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="112,894" size="422,32" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="questGoBtn" name="questGoBtn" src="sscb0002" pkg="sscom001" xy="552,860" size="158,66">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="前往"/>
+    </component>
+    <component id="quickPanelBg" name="quickPanelBg" src="sscp0001" pkg="sscom001" xy="20,958" size="710,226" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </component>
+    <component id="quickHeroFrame" name="quickHeroFrame" src="sscp0008" pkg="sscom001" xy="40,976" size="100,100" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </component>
+    <loader id="quickHeroIcon" name="quickHeroIcon" url="ui://sscom0010epwbh16" align="center" vAlign="middle" fill="scale" xy="48,984" size="84,84" touchable="false">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+    </loader>
+    <text id="quickHeroName" name="quickHeroName" text="主C · 摸鱼橘猫 Lv.220" fontSize="24" color="#241811" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="154,982" size="338,36" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <text id="quickHeroStat" name="quickHeroStat" text="攻击 48.6K · 升级消耗 12.5K 金币" fontSize="19" color="#7a532d" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="154,1022" size="330,32" touchable="false">
+      <relation target="" sidePair="width-width,bottom-bottom"/>
+    </text>
+    <component id="quickUpBtn" name="quickUpBtn" src="sscb0002" pkg="sscom001" xy="500,990" size="208,72">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="连升10级"/>
+    </component>
+    <component id="fastIdleBtn" name="fastIdleBtn" src="sscb0003" pkg="sscom001" xy="42,1090" size="300,76">
+      <relation target="" sidePair="left-left,bottom-bottom"/>
+      <Button title="快速摸鱼 2H"/>
+    </component>
+    <component id="challengeBossBtn" name="challengeBossBtn" src="sscb0001" pkg="sscom001" xy="364,1090" size="344,76">
+      <relation target="" sidePair="right-right,bottom-bottom"/>
+      <Button title="挑战大魔王"/>
+    </component>
+    <graph id="victoryDimmer" name="victoryDimmer" type="rect" lineSize="0" lineColor="#241811" fillColor="#b80d1324" xy="0,0" size="750,1206">
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="width-width,height-height"/>
+    </graph>
+    <component id="victoryDialog" name="victoryDialog" src="sscc0006" pkg="sscom001" xy="45,258" size="660,690">
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Label title="本关摸鱼胜利!"/>
+    </component>
+    <component id="victoryGlow" name="victoryGlow" src="sscp0011" pkg="sscom001" xy="245,340" size="260,260" touchable="false">
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="victoryMascot" name="victoryMascot" src="sscc0016" controller="mood,2" pkg="sscom001" xy="277,354" size="196,224" touchable="false">
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <text id="victoryDesc" name="victoryDesc" text="完美躲过周一需求轰炸 · 战利品自动入袋" fontSize="22" color="#b84400" align="center" vAlign="middle" autoSize="shrink" singleLine="true" leading="4" bold="true" xy="80,592" size="590,36" touchable="false">
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </text>
+    <component id="vicDrop1" name="vicDrop1" src="sscc0008" controller="rarity,3" pkg="sscom001" xy="94,638" size="168,178">
+      <property target="icon" propertyId="1" value="ui://sscom001ng2rdcqx"/>
+      <property target="countText" propertyId="0" value="x3"/>
+      <property target="nameText" propertyId="0" value="黄金年终箱"/>
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="vicDrop2" name="vicDrop2" src="sscc0008" controller="rarity,1" pkg="sscom001" xy="291,638" size="168,178">
+      <property target="icon" propertyId="1" value="ui://sscom001a53105ja"/>
+      <property target="countText" propertyId="0" value="x400"/>
+      <property target="nameText" propertyId="0" value="摸鱼钻石"/>
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="vicDrop3" name="vicDrop3" src="sscc0008" controller="rarity,0" pkg="sscom001" xy="488,638" size="168,178">
+      <property target="icon" propertyId="1" value="ui://sscom001fh4313fd"/>
+      <property target="countText" propertyId="0" value="x50W"/>
+      <property target="nameText" propertyId="0" value="摸鱼金币"/>
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+    </component>
+    <component id="nextStageBtn" name="nextStageBtn" src="sscb0002" pkg="sscom001" xy="205,838" size="340,82">
+      <gearDisplay controller="battleState" pages="2"/>
+      <relation target="" sidePair="center-center,middle-middle"/>
+      <Button title="进入第 109 关"/>
+    </component>
+  </displayList>
+  <transition name="boss_hit">
+    <item time="0" type="Scale" target="bossSprite" duration="3" tween="true" ease="Linear" startValue="1,1" endValue="1.12,0.9"/>
+    <item time="3" type="Scale" target="bossSprite" duration="5" tween="true" ease="Linear" startValue="1.12,0.9" endValue="1,1"/>
+    <item time="0" type="Rotation" target="bossSprite" duration="2" tween="true" ease="Linear" startValue="0" endValue="7"/>
+    <item time="2" type="Rotation" target="bossSprite" duration="2" tween="true" ease="Linear" startValue="7" endValue="-5"/>
+    <item time="4" type="Rotation" target="bossSprite" duration="3" tween="true" ease="Linear" startValue="-5" endValue="0"/>
+    <item time="0" type="Scale" target="dmgPop" duration="4" tween="true" ease="Linear" startValue="0.65,0.65" endValue="1.15,1.15"/>
+    <item time="4" type="Scale" target="dmgPop" duration="4" tween="true" ease="Linear" startValue="1.15,1.15" endValue="1,1"/>
+  </transition>
+</component>
