@@ -9,6 +9,14 @@ on:
         description: "Run full verify:release gate (Playwright + audit + tarball smoke)"
         type: boolean
         default: true
+      ref:
+        description: "Optional git tag or commit SHA to check out (defaults to current branch ref)"
+        type: string
+        default: ""
+      upload_release_tag:
+        description: "Optional existing GitHub Release tag (e.g. v0.3.0) to upload built desktop assets to"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -23,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref || github.ref }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.14.0
@@ -33,10 +41,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Require tag and package versions to match
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.upload_release_tag != '')
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.upload_release_tag }}
         run: test "v$(node -p "require('./package.json').version")" = "$RELEASE_TAG"
       - run: pnpm exec playwright install --with-deps --no-shell chromium
       - run: pnpm verify:release
@@ -95,7 +103,7 @@ jobs:
             os: windows-latest
             package_script: package:win
           - id: mac-arm64
-            os: macos-26
+            os: macos-15
             package_script: package:mac:arm64
           - id: mac-x64
             os: macos-15-intel
@@ -104,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref || github.ref }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.14.0
@@ -114,10 +122,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Require tag and package versions to match
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.upload_release_tag != '')
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.upload_release_tag }}
         run: test "v$(node -p "require('./package.json').version")" = "$RELEASE_TAG"
       - name: Package desktop (${{ matrix.id }})
         run: pnpm ${{ matrix.package_script }}
@@ -197,7 +205,13 @@ jobs:
 
   upload-desktop-release:
     needs: [verify-release, package-desktop]
-    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    if: >-
+      always() &&
+      needs.package-desktop.result == 'success' &&
+      (
+        (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v') && needs.verify-release.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && startsWith(inputs.upload_release_tag, 'v') && (needs.verify-release.result == 'success' || needs.verify-release.result == 'skipped'))
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -213,7 +227,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.upload_release_tag }}
         run: |
           set -euo pipefail
           tr -d '\r' < <(cat desktop-artifacts/SHA256SUMS-*.txt) | sed '1s/^\xEF\xBB\xBF//' | sort -k2 > desktop-artifacts/SHA256SUMS.txt
