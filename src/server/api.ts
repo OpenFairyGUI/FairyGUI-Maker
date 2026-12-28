@@ -287,22 +287,39 @@ export function registerApi(
       packageId: z.string().min(1).max(256),
       componentId: z.string().min(1).max(256),
     }).strict()), async (c) => {
-      const { projects, compiledPreview } = readState()
-      const project = projects.get(c.req.param("projectId"))
-      if (!project?.backendSession) return c.json({ error: "Session preview not found" }, 404)
+      const { projects, projectSources, compiledPreview } = readState()
+      const projectId = c.req.param("projectId")
+      const project = projects.get(projectId)
+      if (!project) return c.json({ error: "Project preview not found" }, 404)
       const { sourceRevision, packageId, componentId } = c.req.valid("query")
       if (project.sourceRevision !== sourceRevision) return c.json({ error: "session_preview_stale: refresh the preview" }, 409)
       if (!compiledPreview?.available) {
         return c.json({ error: "Compiled preview is unavailable for this runtime", code: "compiled_preview_unavailable" }, 501)
       }
-      const result = await compiledPreview.compileSessionComponent({
-        sessionId: project.backendSession.sessionId,
-        expectedRevision: project.backendSession.revision,
-        sourceRevision,
-        projectId: project.fairyguiProjectId,
-        packageId,
-        componentId,
-      })
+      let result: Awaited<ReturnType<typeof compiledPreview.compileSessionComponent>>
+      if (project.sourceOwner === "session" && project.backendSession) {
+        result = await compiledPreview.compileSessionComponent({
+          sessionId: project.backendSession.sessionId,
+          expectedRevision: project.backendSession.revision,
+          sourceRevision,
+          projectId: project.fairyguiProjectId,
+          packageId,
+          componentId,
+        })
+      } else if (project.sourceOwner === "host") {
+        const snapshot = projectSources.get(projectId)
+        if (!snapshot) return c.json({ error: "Host project source not found" }, 404)
+        result = await compiledPreview.compileHostSnapshotComponent({
+          projectId,
+          fairyguiProjectId: project.fairyguiProjectId,
+          sourceRevision,
+          packageId,
+          componentId,
+          snapshot,
+        })
+      } else {
+        return c.json({ error: "Browser projects compile preview locally in browser" }, 404)
+      }
       if (!result.ok) {
         if (result.stale) {
           return c.json({ error: result.message, backendError: { code: result.code } }, 409)
@@ -337,7 +354,7 @@ export function registerApi(
       return c.json({ project })
     })
     .delete("/api/projects/:projectId", zValidator("query", z.object({ bindingId: z.uuid(), expectedRevision: z.coerce.number().int().positive() }).strict()), (c) => {
-      const { projects, projectSources, assetAnalyses, renderBroker } = readState()
+      const { projects, projectSources, assetAnalyses, renderBroker, compiledPreview } = readState()
       const projectId = c.req.param("projectId"), input = c.req.valid("query")
       const project = projects.get(projectId)
       if (!project) return c.json({ error: "Project not found" }, 404)
@@ -346,6 +363,7 @@ export function registerApi(
       projectSources.delete(projectId)
       assetAnalyses.delete(projectId)
       renderBroker.invalidateProject(projectId)
+      compiledPreview?.invalidateProject(projectId)
       return c.json({ removed: true })
     })
     .get("/api/projects/:projectId/asset-analysis", (c) => {

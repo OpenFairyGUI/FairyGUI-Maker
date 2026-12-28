@@ -31,9 +31,12 @@ export async function sessionPreviewSmoke(context: BrowserContext, host: { origi
   const client = new Client({ name: "session-preview-browser", version: "1" })
   const transport = new StreamableHTTPClientTransport(new URL(`${host.origin}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${host.token}` } } })
   const page = await context.newPage()
-  const errors: string[] = [], assetRequests: string[] = []
+  const errors: string[] = [], compiledPreviewRequests: string[] = [], resourceBytesRequests: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
-  page.on("request", (request) => { if (request.url().includes("/resource-bytes?")) assetRequests.push(new URL(request.url()).searchParams.get("resourceId")!) })
+  page.on("request", (request) => {
+    if (request.url().includes("/compiled-preview?")) compiledPreviewRequests.push(new URL(request.url()).searchParams.get("componentId")!)
+    if (request.url().includes("/resource-bytes?")) resourceBytesRequests.push(new URL(request.url()).searchParams.get("resourceId")!)
+  })
   const call = async (name: string, args: Record<string, unknown>) => {
     const result = await client.callTool({ name, arguments: args }) as CallToolResult
     assert.equal(result.isError ?? false, false, JSON.stringify(result))
@@ -97,7 +100,8 @@ export async function sessionPreviewSmoke(context: BrowserContext, host: { origi
     const bluePixels = await capture(second, "Unsaved after", "blue")
     assert.equal(await readFile(path.join(projectRoot, "assets", "Main", "Main.xml"), "utf8"), files["assets/Main/Main.xml"])
     assert.deepEqual(await readFile(path.join(projectRoot, "assets", "Shared", "Icon.png")), red)
-    assert.deepEqual([...new Set(assetRequests)], ["ICON0001"], "unused resource bytes must not be fetched")
+    assert.ok(compiledPreviewRequests.includes("ROOT0001"), "Viewer must render via /compiled-preview")
+    assert.equal(resourceBytesRequests.length, 0, "Viewer compiled-preview must not fetch /resource-bytes")
     const pendingReload = register()
     await page.reload()
     const third = await pendingReload

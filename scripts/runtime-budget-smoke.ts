@@ -2,12 +2,11 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { deflateRawSync } from "node:zlib"
-import { Document, liftDocumentToUamProject, normalizeUamProject, ProjectType } from "@openfairygui/core"
+import { Document, ProjectType } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 import type { BrowserContext, Frame } from "playwright"
 import type { ArtifactManifest, PlayerRenderSource } from "../src/artifact-protocol"
-import { type ViewerCommand, type ViewerScene } from "../src/viewer-protocol"
-import { compileViewerScene } from "../src/web/lib/viewer"
+import { type ViewerCommand, type ViewerCompiledPreviewSource } from "../src/viewer-protocol"
 import { openTestRuntime } from "./runtime-isolation-smoke"
 import { RUNTIME_LIMITS } from "../src/runtime/resource-budget"
 
@@ -40,26 +39,34 @@ function makeDocument(shape: "normal" | "deep" | "wide") {
   return document
 }
 
-function scene(document: Document) {
-  return compileViewerScene({
-    sourceRevision: revision,
-    project: normalizeUamProject(liftDocumentToUamProject(document)),
-    catalog: { schemaVersion: 1, source: { projectId: "budget" }, packages: [] },
-    diagnostics: [],
-  }, "SMOKE001", "MAIN0001")
-}
-
-function texturedDocument(count: number, png: Buffer) {
+function texturedDocument(count: number, png: Buffer, atlasFile = "atlas0.png") {
   const document = makeDocument("normal")
   const pkg = document.getRoot().listPackages()[0]!
   const root = pkg.listResources().find((resource) => resource.getId() === "MAIN0001") as ReturnType<Document["createComponent"]>
-  const atlas = document.createAtlas().setIndex(0).setFile("atlas0.png").setWidth(png.readUInt32BE(16)).setHeight(png.readUInt32BE(20))
+  const width = png.length >= 24 && png.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" ? png.readUInt32BE(16) : 32
+  const height = png.length >= 24 && png.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" ? png.readUInt32BE(20) : 16
+  const atlas = document.createAtlas().setIndex(0).setFile(atlasFile).setWidth(Math.max(1, width)).setHeight(Math.max(1, height))
   pkg.addAtlas(atlas)
   for (let i = 0; i < count; i++) {
     const id = `IMG${String(i).padStart(5, "0")}`
     pkg.addResource(document.createImageResource(`image${i}`).setId(id).setFileName(`image${i}.png`).setWidth(1).setHeight(1))
     atlas.addSprite(document.createSprite().setItemId(id).setAtlas(atlas).setRectWidth(1).setRectHeight(1).setOriginalWidth(1).setOriginalHeight(1))
     root.addChild(document.createGImage(`texture${i}`).setId(`texture${i}`).setSrc(id).setSize(1, 1))
+  }
+  return document
+}
+
+function multiAtlasDocument(atlasCount: number, width: number, height: number) {
+  const document = makeDocument("normal")
+  const pkg = document.getRoot().listPackages()[0]!
+  const root = pkg.listResources().find((resource) => resource.getId() === "MAIN0001") as ReturnType<Document["createComponent"]>
+  for (let i = 0; i < atlasCount; i++) {
+    const atlas = document.createAtlas().setIndex(i).setFile(`atlas${i}.png`).setWidth(width).setHeight(height)
+    pkg.addAtlas(atlas)
+    const id = `LRG${String(i).padStart(5, "0")}`
+    pkg.addResource(document.createImageResource(`large${i}`).setId(id).setFileName(`large${i}.png`).setWidth(width).setHeight(height))
+    atlas.addSprite(document.createSprite().setItemId(id).setAtlas(atlas).setRectWidth(width).setRectHeight(height).setOriginalWidth(width).setOriginalHeight(height))
+    root.addChild(document.createGImage(`largeImg${i}`).setId(`largeImg${i}`).setSrc(id).setSize(1, 1))
   }
   return document
 }
@@ -131,16 +138,55 @@ export async function runtimeBudgetSmoke(context: BrowserContext, origin: string
   wav.write("RIFF"); wav.writeUInt32LE(38, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16)
   wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28)
   wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(2, 40)
-  const base = await scene(normal)
+  const io = new NodeIO()
+  let compiledSeq = 0
+  const encodeFui = async (document: Document) => {
+    const target = path.join(publishDir, `viewer-budget-${++compiledSeq}.fui`)
+    await io.writeBinary(document, target, { compressed: true })
+    return readFile(target)
+  }
+  const makeCompiledSource = (
+    fuiBytes: Buffer,
+    extraFiles: Array<{ path: string; mimeType: string; data: Uint8Array }> = [],
+  ): ViewerCompiledPreviewSource => ({
+    schemaVersion: 1,
+    sourceRevision: revision,
+    projectId: "budget-project",
+    target: { packageId: "SMOKE001", packageName: "Smoke", componentId: "MAIN0001", componentName: "Main" },
+    packages: [{
+      packageId: "SMOKE001",
+      packageName: "Smoke",
+      publishName: "Smoke",
+      fileName: "Smoke.fui",
+      fuiData: new Uint8Array(fuiBytes).buffer,
+      dependencyPackageIds: [],
+    }],
+    files: extraFiles.map((file) => ({
+      path: file.path,
+      mimeType: file.mimeType,
+      size: file.data.byteLength,
+      data: new Uint8Array(file.data).buffer,
+    })),
+    diagnostics: [],
+  })
+
   const giant = Buffer.alloc(24)
   Buffer.from("89504e470d0a1a0a", "hex").copy(giant)
   giant.writeUInt32BE(100_000, 16)
   giant.writeUInt32BE(100_000, 20)
   const png = await readFile(path.join(process.cwd(), "test/fixtures/design-import/basic-shapes.viewer.png"))
-  const withAsset = (data: Uint8Array, kind = "image", fileName = "test.png"): ViewerScene => ({
-    ...base,
-    assets: [{ packageId: "SMOKE001", packageName: "Smoke", resource: { id: "IMAGE001", kind, name: "image", fileName } as any, data: new Uint8Array(data).buffer }],
-  })
+  const baseFui = await encodeFui(normal)
+  const deepFui = await encodeFui(deep)
+  const wideFui = await encodeFui(wide)
+  const singleAtlasPngFui = await encodeFui(texturedDocument(1, png, "atlas0.png"))
+  const singleAtlasJpgFui = await encodeFui(texturedDocument(1, png, "atlas0.jpg"))
+  const singleAtlasWebpFui = await encodeFui(texturedDocument(1, png, "atlas0.webp"))
+  const singleAtlasSvgFui = await encodeFui(texturedDocument(1, png, "atlas0.svg"))
+  const texturesFui = await encodeFui(texturedDocument(1024, png, "atlas0.png"))
+  const base = () => makeCompiledSource(baseFui)
+  const withAtlas = (data: Uint8Array, mimeType = "image/png", atlasName = "Smoke_atlas0.png", fui = singleAtlasPngFui) =>
+    makeCompiledSource(fui, [{ path: atlasName, mimeType, data }])
+
   const errors: string[] = []
   const viewerPage = await context.newPage()
   const playerPage = await context.newPage()
@@ -150,35 +196,35 @@ export async function runtimeBudgetSmoke(context: BrowserContext, origin: string
     let viewer = await openTestRuntime(viewerPage, "viewer", revision)
     await trackBlobs(viewer)
     assert.equal(await viewer.evaluate('Laya.loader.load("https://invalid.example/unbudgeted.png")'), null, "unvalidated native image bypassed the resource gate")
-    accepted(await request(viewer, { kind: "render", scene: withAsset(png) }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: withAtlas(png) }))
     assert.equal(await viewer.evaluate("window.budgetBlobs.size"), 1)
-    rejected(await request(viewer, { kind: "render", scene: withAsset(giant) }), /resource_budget_exceeded: image_width/)
+    rejected(await request(viewer, { kind: "render-compiled-preview", source: withAtlas(giant) }), /resource_budget_exceeded: image_width/)
     await assertClean(viewer)
-    rejected(await request(viewer, { kind: "render", scene: await scene(deep) }), /scene_depth/)
-    rejected(await request(viewer, { kind: "render", scene: await scene(wide) }), /scene_nodes/)
-    const jta = Buffer.alloc(22 + 1025 * 12)
-    jta.writeUInt16BE(5); jta.write("yytou", 2); jta.writeInt32BE(100, 7); jta[11] = 24; jta.writeInt16BE(1025, 18)
-    for (let i = 0; i < 1025; i++) jta.writeInt16BE(-1, 20 + i * 12 + 10)
-    rejected(await request(viewer, { kind: "render", scene: withAsset(jta, "movieClip", "clip.jta") }), /textures/)
+    rejected(await request(viewer, { kind: "render-compiled-preview", source: makeCompiledSource(deepFui) }), /scene_depth/)
+    rejected(await request(viewer, { kind: "render-compiled-preview", source: makeCompiledSource(wideFui) }), /scene_nodes/)
+    rejected(await request(viewer, { kind: "render-compiled-preview", source: withAtlas(png, "image/png", "Smoke_atlas0.png", texturesFui) }), /textures/)
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="100000"/>')
-    rejected(await request(viewer, { kind: "render", scene: withAsset(svg, "image", "huge.svg") }), /image_width/)
-    for (const type of ["image/jpeg", "image/webp"]) {
-      const encoded = await viewer.evaluate<string>(`(() => { const canvas = document.createElement("canvas"); canvas.width = 32; canvas.height = 16; return canvas.toDataURL(${JSON.stringify(type)}).split(",")[1]; })()`)
-      accepted(await request(viewer, { kind: "render", scene: withAsset(Buffer.from(encoded, "base64"), "image", type === "image/jpeg" ? "test.jpg" : "test.webp") }))
+    rejected(await request(viewer, { kind: "render-compiled-preview", source: withAtlas(svg, "image/svg+xml", "Smoke_atlas0.svg", singleAtlasSvgFui) }), /image_width/)
+    for (const entry of [
+      { type: "image/jpeg", name: "Smoke_atlas0.jpg", fui: singleAtlasJpgFui },
+      { type: "image/webp", name: "Smoke_atlas0.webp", fui: singleAtlasWebpFui },
+    ]) {
+      const encoded = await viewer.evaluate<string>(`(() => { const canvas = document.createElement("canvas"); canvas.width = 32; canvas.height = 16; return canvas.toDataURL(${JSON.stringify(entry.type)}).split(",")[1]; })()`)
+      accepted(await request(viewer, { kind: "render-compiled-preview", source: withAtlas(Buffer.from(encoded, "base64"), entry.type, entry.name, entry.fui) }))
     }
     const safeSvg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 16"><rect width="32" height="16" fill="red"/></svg>')
-    accepted(await request(viewer, { kind: "render", scene: withAsset(safeSvg, "image", "test.svg") }))
-    accepted(await request(viewer, { kind: "render", scene: base }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: withAtlas(safeSvg, "image/svg+xml", "Smoke_atlas0.svg", singleAtlasSvgFui) }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: base() }))
     await assertClean(viewer)
     await viewerPage.locator("#runtime-harness").evaluate((frame) => { frame.style.top = "5000px" })
-    accepted(await request(viewer, { kind: "render", scene: base }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: base() }))
     accepted(await request(viewer, { kind: "capture" }))
     await assertOffscreenCapture(viewer)
     const repeatedOperations = Array.from({ length: 2500 }, () => ({ op: "set-property", targetId: "/SMOKE001/MAIN0001", property: "visible", value: true }))
     rejected(await request(viewer, { kind: "apply-operations", operations: repeatedOperations }), /observation_nodes/)
     await viewer.evaluate('fgui.GRoot.inst.getChildAt(0).name = "x".repeat(16385)')
     rejected(await request(viewer, { kind: "observe" }), /observation_string/)
-    accepted(await request(viewer, { kind: "render", scene: base }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: base() }))
     accepted(await request(viewer, { kind: "observe" }))
 
     // Hold a decoded result across pagehide cancellation. It must not revive a cache entry.
@@ -188,20 +234,19 @@ export async function runtimeBudgetSmoke(context: BrowserContext, origin: string
         window.budgetOriginalLoad(...args).then(texture => { window.budgetLateTexture = texture; window.budgetLateResolve = resolve; });
       });
     })()`)
-    const delayed = JSON.stringify({ kind: "render", requestId: "delayed-image", scene: withAsset(png) }, (_, value) => value instanceof ArrayBuffer ? { runtimeBytes: Array.from(new Uint8Array(value)) } : value)
+    const delayed = JSON.stringify({ kind: "render-compiled-preview", requestId: "delayed-image", source: withAtlas(png) }, (_, value) => value instanceof ArrayBuffer ? { runtimeBytes: Array.from(new Uint8Array(value)) } : value)
     await viewerPage.evaluate(`void window.budgetRequest(JSON.parse(${JSON.stringify(delayed)}, (_, value) => value?.runtimeBytes ? Uint8Array.from(value.runtimeBytes).buffer : value)).catch(() => {})`)
     await viewer.waitForFunction(() => Boolean((window as any).budgetLateResolve))
     await viewer.evaluate('dispatchEvent(new PageTransitionEvent("pagehide"))')
     await viewer.evaluate("fgui.AssetProxy.inst.load = window.budgetOriginalLoad; window.budgetLateResolve(window.budgetLateTexture)")
-    accepted(await request(viewer, { kind: "render", scene: base }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: base() }))
     await assertClean(viewer)
     await viewerPage.evaluate("window.replayRuntimeConnect()")
     accepted(await request(viewer, { kind: "observe" }))
     assert.equal(await viewerPage.evaluate("window.rejectedConnections"), 0, "replayed port replaced the live channel")
     viewer = await openTestRuntime(viewerPage, "viewer", revision)
-    accepted(await request(viewer, { kind: "render", scene: base }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: base() }))
 
-    const io = new NodeIO()
     const files = new Map<string, Buffer>()
     const other = makeDocument("normal")
     const otherPackage = other.getRoot().listPackages()[0].setId("OTHER001").setName("Other")
@@ -350,20 +395,23 @@ export async function runtimeBudgetSmoke(context: BrowserContext, origin: string
 
     // Decode 128 MiB of RGBA, reject the next image before decoding, then recover.
     const largePng = await viewer.evaluate<string>(`(() => { const canvas = document.createElement("canvas"); canvas.width = 4096; canvas.height = 2048; return canvas.toDataURL("image/png").split(",")[1]; })()`)
-    const largeImages = (count: number) => ({ ...base, assets: Array.from({ length: count }, (_, i) => {
-      const asset = withAsset(Buffer.from(largePng, "base64")).assets[0];
-      return { ...asset, resource: { ...asset.resource, id: `large${i}` } };
-    }) })
+    const largePngBuf = Buffer.from(largePng, "base64")
+    const large4Fui = await encodeFui(multiAtlasDocument(4, 4096, 2048))
+    const large5Fui = await encodeFui(multiAtlasDocument(5, 4096, 2048))
+    const largeAtlases = (count: number, fui: Buffer) => makeCompiledSource(
+      fui,
+      Array.from({ length: count }, (_, i) => ({ path: `Smoke_atlas${i}.png`, mimeType: "image/png", data: largePngBuf })),
+    )
     await viewer.evaluate(`(() => {
       window.stressTextures = [];
       const load = fgui.AssetProxy.inst.load.bind(fgui.AssetProxy.inst);
       fgui.AssetProxy.inst.load = async (...args) => { const texture = await load(...args); window.stressTextures.push(texture); return texture; };
     })()`)
-    accepted(await request(viewer, { kind: "render", scene: largeImages(4) }))
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: largeAtlases(4, large4Fui) }))
     const decodedEstimate = await viewer.evaluate<number>("window.stressTextures.reduce((bytes, texture) => bytes + texture.width * texture.height * 4, 0)")
     assert.equal(decodedEstimate, RUNTIME_LIMITS.decodedPixelBytes)
-    rejected(await request(viewer, { kind: "render", scene: largeImages(5) }), /decoded_pixel_bytes/)
-    accepted(await request(viewer, { kind: "render", scene: base }))
+    rejected(await request(viewer, { kind: "render-compiled-preview", source: largeAtlases(5, large5Fui) }), /decoded_pixel_bytes/)
+    accepted(await request(viewer, { kind: "render-compiled-preview", source: base() }))
     const recoveredEstimate = await viewer.evaluate<number>("window.stressTextures.filter(texture => !texture.destroyed).reduce((bytes, texture) => bytes + texture.width * texture.height * 4, 0)")
     assert.equal(await viewer.evaluate("window.stressTextures.length === 8 && window.stressTextures.every(texture => texture.destroyed === true)"), true, "replacement/failure did not destroy all decoded textures")
     assert.equal(recoveredEstimate, 0, "decoded texture handles survived replacement/failure")

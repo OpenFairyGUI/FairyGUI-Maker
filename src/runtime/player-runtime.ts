@@ -254,9 +254,8 @@ async function handleCommand(command: ViewerCommand) {
         runtime.port?.postMessage({ kind: "response", requestId: command.requestId, ok: true, runtimeEventSeq, value: { data, type: blob.type, observation } } satisfies ViewerRuntimeMessage, [data])
         return
       }
-      case "render":
       case "render-compiled-preview":
-        throw new Error("Player runtime 不接受工程态 Viewer Scene。")
+        throw new Error("Player runtime 不接受工程态 Compiled Preview。")
       case "sync-source-revision":
         throw new Error("Player runtime 不支持热切换工程修订版本。")
     }
@@ -405,6 +404,7 @@ async function preloadArtifactFiles(artifact: ArtifactManifest, readFile: (path:
     imageUrls: runtime.imageUrls,
     blobUrls: runtime.blobUrls,
     audios: runtime.audios,
+    ownedTextures: runtime.ownedTextures,
     ownedSpineTemplets: runtime.ownedSpineTemplets,
   })
 }

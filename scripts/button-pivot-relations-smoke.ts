@@ -151,7 +151,7 @@ export async function buttonPivotRelationsSmoke(
       return {
         btn: {
           x: btn.x, y: btn.y, width: btn.width, height: btn.height,
-          pivotX: btn.pivotX, pivotY: btn.pivotY, pivotAsAnchor: btn.pivotAsAnchor,
+          pivotX: btn.pivotX, pivotY: btn.pivotY, pivotAsAnchor: Boolean(btn.pivotAsAnchor),
           scaleX: btn.scaleX, scaleY: btn.scaleY,
           dispX: btn.displayObject.x, dispY: btn.displayObject.y,
           bgW: btnBg.width, bgH: btnBg.height,

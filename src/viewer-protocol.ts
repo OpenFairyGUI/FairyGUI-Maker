@@ -1,4 +1,3 @@
-import type { UamAssetResource, UamComponentResource } from "@openfairygui/core"
 import type { PlayerRenderSource } from "./artifact-protocol"
 
 export const VIEWER_PROTOCOL_VERSION = 7
@@ -34,30 +33,6 @@ export type ViewerDiagnostic = {
   code: string
   path: string
   message: string
-}
-
-export type ViewerSceneComponent = {
-  packageId: string
-  packageName: string
-  resource: UamComponentResource
-}
-
-export type ViewerSceneAsset = {
-  packageId: string
-  packageName: string
-  resource: Omit<UamAssetResource, "sourceBytes">
-  data: ArrayBuffer
-}
-
-export type ViewerScene = {
-  schemaVersion: 1
-  sourceRevision: string
-  projectId: string
-  root: { packageId: string; resourceId: string }
-  components: ViewerSceneComponent[]
-  assets: ViewerSceneAsset[]
-  branches?: string[]
-  diagnostics: ViewerDiagnostic[]
 }
 
 export type ViewerCompiledPreviewFile = {
@@ -101,7 +76,6 @@ export type ViewerConnectMessage = {
 }
 
 export type ViewerCommand = { expectedRuntimeEventSeq?: number } & (
-  | { kind: "render"; requestId: string; scene: ViewerScene }
   | { kind: "render-compiled-preview"; requestId: string; source: ViewerCompiledPreviewSource }
   | { kind: "render-artifact"; requestId: string; source: PlayerRenderSource }
   | { kind: "prepare-artifact"; requestId: string; source: PlayerRenderSource }

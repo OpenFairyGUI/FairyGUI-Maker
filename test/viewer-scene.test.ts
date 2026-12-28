@@ -1,11 +1,24 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { Document, liftDocumentToUamProject, normalizeUamProject, type UamComponentResource, type UamDisplayNode, type UamProject } from "@openfairygui/core"
+import { Document, liftDocumentToUamProject, normalizeUamProject, ProjectType, type UamComponentResource, type UamDisplayNode, type UamProject } from "@openfairygui/core"
+import { BinaryReader } from "@openfairygui/core/project-io"
 import { analyzeProjectAssets, assetResourceKey, collectUamResourceReferences, summarizeAssetAnalysis } from "../src/asset-analysis"
-import { compileViewerScene, type ViewerProjectBundle } from "../src/web/lib/viewer"
+import { compileBrowserComponentPreview } from "../src/web/lib/browser-compiled-preview"
 
-test("Viewer Scene compiles the raw UAM dependency closure without published artifacts", async () => {
+const ONE_PIXEL_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41,
+  0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+  0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99,
+  0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+  0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+])
+
+test("Compiled Preview compiles the dependency closure with cross-package assets, bitmap fonts, cycles, and abort support", async () => {
   const packageA = "pkg00001"
   const packageB = "pkg00002"
   const rootId = "root0001"
@@ -14,70 +27,79 @@ test("Viewer Scene compiles the raw UAM dependency closure without published art
   const glyphId = "glyph001"
   const imageId = "image001"
   const missingId = "missing1"
-  const root = component(rootId, [
-    node({ kind: "image", id: "image", resource: { packageId: packageB, resourceId: imageId } }),
-    node({ kind: "image", id: "missing", resource: { resourceId: missingId } }),
-    node({ kind: "component", id: "child", resource: { resourceId: childId } }),
-    node({ kind: "text", id: "label", font: `ui://${packageA}${fontId}`, text: "A" }),
-  ])
-  const child = component(childId, [node({ kind: "component", id: "cycle", resource: { resourceId: rootId } })])
+
+  const doc = new Document()
+  doc.getRoot().setProjectId("project").setProjectType(ProjectType.LayaBox)
+  const mainPkg = doc.createPackage("Main").setId(packageA)
+  const sharedPkg = doc.createPackage("Shared").setId(packageB)
+
+  const glyphRes = doc.createImageResource("Glyph").setId(glyphId).setFileName("Glyph.png").setPath("/").setWidth(1).setHeight(1)
+  const missingRes = doc.createImageResource("Missing").setId(missingId).setFileName("Missing.png").setPath("/").setWidth(1).setHeight(1)
+  const fontRes = doc.createFontResource("ScoreFont").setId(fontId).setFileName("ScoreFont.fnt").setPath("/").setFontSize(16).setLineHeight(16)
+  const rootComp = doc.createComponent("Root").setId(rootId).setPath("/").setExported(true).setSize(120, 80)
+  rootComp.addChild(doc.createGImage("image").setId("n0").setSrc(imageId).setPackageId(packageB).setSize(16, 16))
+  rootComp.addChild(doc.createGImage("missing").setId("n1").setSrc(missingId).setSize(16, 16))
+  rootComp.addChild(doc.createGComponent("child").setId("n2").setSrc(childId).setSize(40, 40))
+  rootComp.addChild(doc.createGTextField("label").setId("n3").setFont(`ui://${packageA}${fontId}`).setText("A").setSize(40, 20))
+  const childComp = doc.createComponent("Child").setId(childId).setPath("/").setSize(40, 40)
+  childComp.addChild(doc.createGComponent("cycle").setId("n0").setSrc(rootId).setSize(40, 40))
+  mainPkg.addResource(rootComp).addResource(childComp).addResource(fontRes).addResource(glyphRes).addResource(missingRes)
+
+  const sharedImg = doc.createImageResource("Icon").setId(imageId).setFileName("Icon.png").setPath("/").setWidth(1).setHeight(1)
+  sharedPkg.addResource(sharedImg)
+
   const fontBytes = new TextEncoder().encode(`info creator=UIBuilder\ncommon lineHeight=16\nchar id=65 img=${glyphId} xadvance=12`)
-  const project = {
-    projectId: "project",
-    packages: [
-      {
-        id: packageA,
-        name: "Main",
-        resources: [
-          root,
-          child,
-          asset("font", fontId, fontBytes, { fontSize: 16 }),
-          asset("image", glyphId, new Uint8Array([1, 2, 3])),
-          asset("image", missingId, null),
-        ],
-      },
-      { id: packageB, name: "Shared", resources: [asset("image", imageId, new Uint8Array([4, 5, 6]))] },
-    ],
-  } as unknown as UamProject
-  const bundle: ViewerProjectBundle = {
-    sourceRevision: "revision-1",
+  const files = new Map<string, Uint8Array>([
+    ["assets/Main/ScoreFont.fnt", fontBytes],
+    ["assets/Main/Glyph.png", ONE_PIXEL_PNG],
+    ["assets/Shared/Icon.png", ONE_PIXEL_PNG],
+  ])
+  const project = normalizeUamProject(liftDocumentToUamProject(doc))
+
+  const compiled = await compileBrowserComponentPreview({
+    document: doc,
     project,
-    catalog: { schemaVersion: 1, source: { projectId: "project" }, packages: [] },
-    diagnostics: [],
+    files,
+    fairyPath: "Demo.fairy",
+    projectId: "project",
+    sourceRevision: "revision-1",
+    packageId: packageA,
+    componentId: rootId,
+  })
+
+  assert.deepEqual(compiled.packages.map((pkg) => pkg.packageId).sort(), [packageA, packageB])
+  for (const pkg of compiled.packages) {
+    const decoded = new BinaryReader().decode(new Uint8Array(pkg.fuiData))
+    assert.equal(decoded.getRoot().listPackages()[0]?.getId(), pkg.packageId)
   }
+  assert.ok(compiled.files.some((file) => file.mimeType === "image/png"), "expected compiled atlas PNG")
+  assert.ok(compiled.diagnostics.length > 0, "expected warning diagnostic for missing image bytes")
 
-  const scene = await compileViewerScene(bundle, packageA, rootId)
-
-  assert.deepEqual(scene.components.map(({ resource }) => resource.id).sort(), [childId, rootId])
-  assert.deepEqual(scene.assets.map(({ resource }) => resource.id).sort(), [fontId, glyphId, imageId].sort())
-  assert.ok(scene.diagnostics.some(({ code }) => code === "component_cycle"))
-  assert.ok(scene.diagnostics.some(({ code }) => code === "asset_bytes_missing"))
-  assert.equal(JSON.stringify(scene).includes(".fui"), false)
-  assert.equal(scene.assets.every(({ data }) => data instanceof ArrayBuffer), true)
-
-  // Session models omit primary bytes. Load only this component's dependency closure,
-  // including glyph references discovered inside a lazily fetched bitmap font.
-  const reads: string[] = []
-  const bytes = new Map(project.packages.flatMap((pkg) => pkg.resources.filter((resource) => resource.kind !== "component")
-    .map((resource) => [`${pkg.id}/${resource.id}`, resource.sourceBytes] as const)))
-  const model = structuredClone(project)
-  for (const pkg of model.packages) for (const resource of pkg.resources) if (resource.kind !== "component") delete resource.sourceBytes
-  const lazy = { ...bundle, project: model, readAssetBytes: async (pkg: string, id: string) => { reads.push(`${pkg}/${id}`); return bytes.get(`${pkg}/${id}`) ?? new Uint8Array() } }
-  assert.deepEqual((await compileViewerScene(lazy, packageA, rootId)).assets.map(({ resource }) => resource.id).sort(), [fontId, glyphId, imageId].sort())
-  assert.equal(reads.filter((key) => key.endsWith(glyphId)).length, 1)
-  await assert.rejects(compileViewerScene({ ...lazy, readAssetBytes: async () => { throw new Error("stale_read") } }, packageA, rootId), /stale_read/)
-  await assert.rejects(compileViewerScene(lazy, packageA, rootId, AbortSignal.abort()), /abort/i)
+  await assert.rejects(
+    compileBrowserComponentPreview({
+      document: doc,
+      project,
+      files,
+      fairyPath: "Demo.fairy",
+      projectId: "project",
+      sourceRevision: "revision-1",
+      packageId: packageA,
+      componentId: rootId,
+      signal: AbortSignal.abort(),
+    }),
+    /abort/i,
+  )
 })
 
 test("Core 0.13.1 liftDocumentToUamProject + normalizeUamProject preserves cross-package GImage packageId natively", async () => {
   const doc = new Document()
-  doc.getRoot().setProjectId("cross-pkg-img")
+  doc.getRoot().setProjectId("cross-pkg-img").setProjectType(ProjectType.LayaBox)
   const sharedPkg = doc.createPackage("Shared").setId("SHARED01")
-  const iconRes = doc.createImageResource("Icon").setId("ICON0001").setFileName("Icon.png").setWidth(16).setHeight(16)
+  const iconRes = doc.createImageResource("Icon").setId("ICON0001").setFileName("Icon.png").setPath("/").setWidth(1).setHeight(1)
   sharedPkg.addResource(iconRes)
 
   const mainPkg = doc.createPackage("Main").setId("MAIN0001")
-  const panel = doc.createComponent("Panel").setId("PANL0001").setSize(200, 100)
+  const panel = doc.createComponent("Panel").setId("PANL0001").setPath("/").setSize(200, 100)
   const imgNode = doc.createGImage("icon").setId("n0").setSrc("ICON0001").setPackageId("SHARED01")
   panel.addChild(imgNode)
   mainPkg.addResource(panel)
@@ -90,17 +112,18 @@ test("Core 0.13.1 liftDocumentToUamProject + normalizeUamProject preserves cross
   assert.equal(liftedImg.resource.packageId, "SHARED01")
   assert.equal(liftedImg.resource.resourceId, "ICON0001")
 
-  // Attach synthetic bytes to verify compileViewerScene pulls the cross-package image cleanly.
-  const sharedAsset = uam.packages.find((p) => p.id === "SHARED01")?.resources.find((r) => r.id === "ICON0001")
-  assert.ok(sharedAsset && sharedAsset.kind === "image")
-  sharedAsset.sourceBytes = new Uint8Array([137, 80, 78, 71])
-  const scene = await compileViewerScene({
-    sourceRevision: "rev-cross-pkg",
+  const compiled = await compileBrowserComponentPreview({
+    document: doc,
     project: uam,
-    catalog: { schemaVersion: 1, source: { projectId: "cross-pkg-img" }, packages: [] },
-    diagnostics: [],
-  }, "MAIN0001", "PANL0001")
-  assert.deepEqual(scene.assets.map((entry) => `${entry.packageId}/${entry.resource.id}`), ["SHARED01/ICON0001"])
+    files: new Map([["assets/Shared/Icon.png", ONE_PIXEL_PNG]]),
+    fairyPath: "Demo.fairy",
+    projectId: "cross-pkg-img",
+    sourceRevision: "rev-cross-pkg",
+    packageId: "MAIN0001",
+    componentId: "PANL0001",
+  })
+  assert.deepEqual(compiled.packages.map((pkg) => pkg.packageId).sort(), ["MAIN0001", "SHARED01"])
+  assert.ok(compiled.files.some((file) => file.path.startsWith("Shared_") && file.mimeType === "image/png"))
 })
 
 test("Asset Manager reports references, broken links, unused resources, exact duplicates, and path conflicts", async () => {

@@ -689,6 +689,7 @@ export async function startMakerHost(options: StartMakerHostOptions = {}) {
     draftPreviewGenerations.delete(projectId)
     assetAnalyses.delete(projectId)
     renderBroker.invalidateProject(projectId)
+    compiledPreview.invalidateProject(projectId)
   }
 
   app.use("*", hostGuard({

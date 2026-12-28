@@ -1,24 +1,24 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
-import { Document, ProjectType } from "@openfairygui/core"
+import { createNodeBackendRuntime } from "@openfairygui/backend/node"
+import { Document, liftDocumentToUamProject, normalizeUamProject, ProjectType } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 import { BinaryReader } from "@openfairygui/core/project-io"
 import sharp from "sharp"
 
 import { decodeCompiledPreviewEnvelope, encodeCompiledPreviewEnvelope } from "../src/compiled-preview-wire"
-import { MemoryFileSystem } from "../src/design-import/memory-fs"
+import { SessionCompiledPreviewService } from "../src/server/compiled-preview"
 import { startMakerHost } from "../src/server/index"
+import { createBrowserCompiledPreviewReader } from "../src/web/lib/browser-compiled-preview"
 import type { ViewerCompiledPreviewSource } from "../src/viewer-protocol"
 
 const FGUI_MAGIC = 0x46475549
 
-async function parseFuiPackage(fuiData: ArrayBuffer, fileName: string) {
-  const fs = new MemoryFileSystem()
-  await fs.writeFileRaw(fileName, new Uint8Array(fuiData))
-  return await new BinaryReader(fs).read(fileName)
+async function parseFuiPackage(fuiData: ArrayBuffer, _fileName: string) {
+  return BinaryReader.decode(new Uint8Array(fuiData))
 }
 
 test("compiled-preview binary wire envelope round-trips packages/files and rejects tampered buffers", () => {
@@ -325,4 +325,396 @@ test("Host compiled-preview supports float coords (#225), WebP images, SVG image
   assert.equal(children.length, 2)
   assert.equal(children[0].getX(), 12, "Float x=12.75 must truncate to 12 matching ProjectWriter")
   assert.equal(children[0].getY(), 18, "Float y=18.4 must truncate to 18 matching ProjectWriter")
+})
+
+test("Host view-only mode (sourceOwner === 'host') compiles previews with cache hits, 409 stale guard, and concurrent lock safety", async (t) => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "fairygui-compiled-host-"))
+  const dataDir = path.join(tempRoot, "maker-data")
+  const projectDir = path.join(tempRoot, "HostProj")
+  t.after(() => rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }))
+
+  await mkdir(projectDir, { recursive: true })
+  const doc = new Document()
+  doc.getRoot().setProjectId("host-view-preview").setProjectType(ProjectType.LayaBox)
+  const commonPkg = doc.createPackage("Common").setId("COMM0001")
+  const bgImg = doc.createImageResource("bg.webp").setId("IMG00001").setPath("/").setFileName("bg.webp").setExported(true).setWidth(32).setHeight(32)
+  const btnComp = doc.createComponent("Btn").setId("BTN00001").setExported(true).setSize(120, 48)
+  btnComp.addChild(doc.createGImage("bg").setId("n0").setSrc("IMG00001").setXY(0, 0).setSize(120, 48))
+  commonPkg.addResource(bgImg)
+  commonPkg.addResource(btnComp)
+
+  const mainPkg = doc.createPackage("Main").setId("MAIN0001")
+  const panelA = doc.createComponent("PanelA").setId("PNLA0001").setExported(true).setSize(300, 200)
+  panelA.addChild(doc.createGComponent("btn").setId("n0").setSrc("BTN00001").setPackageId("COMM0001").setXY(10, 10).setSize(120, 48))
+  const panelB = doc.createComponent("PanelB").setId("PNLB0001").setExported(true).setSize(300, 200)
+  panelB.addChild(doc.createGTextField("title").setId("n0").setXY(20, 20).setSize(200, 30).setText("Host Snapshot"))
+  mainPkg.addResource(panelA)
+  mainPkg.addResource(panelB)
+
+  await new NodeIO().writeProject(doc, path.join(projectDir, "HostProj.fairy"))
+  const webpBuf = await sharp({
+    create: { width: 32, height: 32, channels: 4, background: { r: 240, g: 120, b: 60, alpha: 1 } },
+  }).webp({ quality: 90 }).toBuffer()
+  await writeFile(path.join(projectDir, "assets", "Common", "bg.webp"), webpBuf)
+
+  const host = await startMakerHost({ port: 0, dataDir, projectPath: projectDir })
+  t.after(() => host.close())
+  assert.ok(host.project, "Expected view-only Host project")
+  assert.equal(host.project.sourceOwner, "host")
+
+  const authHeaders = { Authorization: `Bearer ${host.token}` }
+  const urlFor = (packageId: string, componentId: string, rev = host.project!.sourceRevision) =>
+    `${host.origin}/api/projects/${encodeURIComponent(host.project!.projectId)}/compiled-preview?sourceRevision=${rev}&packageId=${packageId}&componentId=${componentId}`
+
+  // Concurrent requests on the same immutable HostProjectSnapshot serialize safely without mutating shared state.
+  const [resA, resB] = await Promise.all([
+    fetch(urlFor("MAIN0001", "PNLA0001"), { headers: authHeaders }),
+    fetch(urlFor("MAIN0001", "PNLB0001"), { headers: authHeaders }),
+  ])
+  assert.equal(resA.status, 200)
+  assert.equal(resB.status, 200)
+  assert.equal(resA.headers.get("x-maker-preview-mode"), "compiled-fui")
+  assert.equal(resB.headers.get("x-maker-preview-mode"), "compiled-fui")
+
+  const compiledA = decodeCompiledPreviewEnvelope(await resA.arrayBuffer())
+  const compiledB = decodeCompiledPreviewEnvelope(await resB.arrayBuffer())
+  assert.equal(compiledA.packages.length, 2, "PanelA must pull cross-package Common dependency")
+  assert.equal(compiledA.files.some((f) => f.mimeType === "image/png"), true, "Host snapshot WebP must transcode to PNG")
+  assert.equal(compiledB.packages.length, 1)
+
+  // Repeat request hits cache.
+  const resACached = await fetch(urlFor("MAIN0001", "PNLA0001"), { headers: authHeaders })
+  assert.equal(resACached.status, 200)
+  assert.equal(resACached.headers.get("x-maker-preview-cache"), "hit")
+
+  // Stale revision rejected with 409.
+  const stale = await fetch(urlFor("MAIN0001", "PNLA0001", "f".repeat(64)), { headers: authHeaders })
+  assert.equal(stale.status, 409)
+})
+
+test("SessionCompiledPreviewService works without hostController (custom runtime) and reuses WebP/SVG cache across revisions", async (t) => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "fairygui-compiled-cache-"))
+  const projectDir = path.join(tempRoot, "CacheProj")
+  t.after(() => rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }))
+
+  await mkdir(projectDir, { recursive: true })
+  const doc = new Document()
+  doc.getRoot().setProjectId("cache-proj").setProjectType(ProjectType.LayaBox)
+  const pkg = doc.createPackage("Main").setId("MAIN0001")
+  pkg.addResource(doc.createImageResource("a.webp").setId("WEBP0001").setPath("/").setFileName("a.webp").setExported(true).setWidth(24).setHeight(24))
+  pkg.addResource(doc.createImageResource("b.svg").setId("SVGI0001").setPath("/").setFileName("b.svg").setExported(true).setWidth(32).setHeight(32))
+  const comp = doc.createComponent("Card").setId("CARD0001").setExported(true).setSize(200, 120)
+  comp.addChild(doc.createGImage("w").setId("n0").setSrc("WEBP0001").setXY(10, 10).setSize(24, 24))
+  comp.addChild(doc.createGImage("s").setId("n1").setSrc("SVGI0001").setXY(50, 10).setSize(32, 32))
+  pkg.addResource(comp)
+  await new NodeIO().writeProject(doc, path.join(projectDir, "CacheProj.fairy"))
+  await writeFile(
+    path.join(projectDir, "assets", "Main", "a.webp"),
+    await sharp({ create: { width: 24, height: 24, channels: 4, background: { r: 20, g: 200, b: 120, alpha: 1 } } }).webp().toBuffer(),
+  )
+  await writeFile(
+    path.join(projectDir, "assets", "Main", "b.svg"),
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#f59e0b"/></svg>`,
+  )
+
+  const backend = createNodeBackendRuntime({ allowedProjectRoots: [projectDir] })
+  const opened = await backend.openSession({ projectPath: projectDir })
+  assert.equal(opened.ok, true)
+  if (!opened.ok) return
+  t.after(() => backend.closeSession({ sessionId: opened.data.sessionId }))
+
+  // Intentionally omit `backendRuntime` to verify the pure public-contract fallback path (no hostController).
+  const customRuntimeProxy = {
+    readSessionState: (args: Parameters<typeof backend.readSessionState>[0]) => backend.readSessionState(args),
+    readResourceBytes: (args: Parameters<typeof backend.readResourceBytes>[0]) => backend.readResourceBytes(args),
+  }
+  const service = new SessionCompiledPreviewService({ runtime: customRuntimeProxy })
+  assert.equal(service.available, true)
+
+  const r1 = await service.compileSessionComponent({
+    sessionId: opened.data.sessionId,
+    expectedRevision: opened.data.revision,
+    sourceRevision: "1".repeat(64),
+    projectId: "cache-proj",
+    packageId: "MAIN0001",
+    componentId: "CARD0001",
+  })
+  assert.equal(r1.ok, true, r1.ok ? "" : r1.message)
+  assert.equal(service.getStats().webpTranscodes, 1)
+  assert.equal(service.getStats().svgRasterizations, 1)
+
+  // Bump revision via an unrelated x-coordinate edit and invalidate session preview cache.
+  const edited = await backend.applyTransaction({
+    sessionId: opened.data.sessionId,
+    expectedRevision: opened.data.revision,
+    operations: [
+      {
+        kind: "setDisplayNodeProps",
+        selector: { packageId: "MAIN0001", componentResourceId: "CARD0001", displayNodeId: "n0" },
+        props: { position: { x: 25, y: 10 } },
+      },
+    ],
+  })
+  assert.equal(edited.ok, true)
+  if (!edited.ok) return
+  service.invalidateSession(opened.data.sessionId)
+
+  const r2 = await service.compileSessionComponent({
+    sessionId: opened.data.sessionId,
+    expectedRevision: edited.data.revision,
+    sourceRevision: "2".repeat(64),
+    projectId: "cache-proj",
+    packageId: "MAIN0001",
+    componentId: "CARD0001",
+  })
+  assert.equal(r2.ok, true, r2.ok ? "" : r2.message)
+  if (!r2.ok) return
+  assert.equal(r2.cacheHit, false)
+  // Media cache MUST survive revision bumps when image/SVG bytes are unchanged!
+  assert.equal(service.getStats().webpTranscodes, 1, "WebP must not be re-transcoded on coordinate edit")
+  assert.equal(service.getStats().svgRasterizations, 1, "SVG must not be re-rasterized on coordinate edit")
+  const parsedDoc = await parseFuiPackage(r2.source.packages[0]!.fuiData, r2.source.packages[0]!.fileName)
+  const parsedCard = parsedDoc.getRoot().getPackageById("MAIN0001")?.getResourceById("CARD0001") as any
+  assert.equal(parsedCard.listChildren()[0].getX(), 25)
+})
+
+test("Browser-side createBrowserCompiledPreviewReader compiles locally, clones transferable buffers, and shares media cache", async () => {
+  const png1x1 = await sharp({
+    create: { width: 16, height: 16, channels: 4, background: { r: 80, g: 160, b: 255, alpha: 1 } },
+  }).png().toBuffer()
+  const webp16 = await sharp({
+    create: { width: 16, height: 16, channels: 4, background: { r: 255, g: 100, b: 80, alpha: 1 } },
+  }).webp().toBuffer()
+  const svgBytes = new TextEncoder().encode(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" fill="#22c55e"/></svg>`,
+  )
+
+  const doc = new Document()
+  doc.getRoot().setProjectId("browser-local").setProjectType(ProjectType.LayaBox)
+  const pkg = doc.createPackage("Main").setId("MAIN0001")
+  pkg.addResource(doc.createImageResource("w.webp").setId("WEBP0001").setPath("/").setFileName("w.webp").setExported(true).setWidth(16).setHeight(16))
+  pkg.addResource(doc.createImageResource("s.svg").setId("SVGI0001").setPath("/").setFileName("s.svg").setExported(true).setWidth(24).setHeight(24))
+  const c1 = doc.createComponent("ViewA").setId("VIEWA001").setExported(true).setSize(120, 80)
+  c1.addChild(doc.createGImage("i0").setId("n0").setSrc("WEBP0001").setXY(0, 0).setSize(16, 16))
+  c1.addChild(doc.createGImage("i1").setId("n1").setSrc("SVGI0001").setXY(20, 0).setSize(24, 24))
+  const c2 = doc.createComponent("ViewB").setId("VIEWB001").setExported(true).setSize(120, 80)
+  c2.addChild(doc.createGImage("i0").setId("n0").setSrc("WEBP0001").setXY(4, 4).setSize(16, 16))
+  pkg.addResource(c1)
+  pkg.addResource(c2)
+
+  const uam = normalizeUamProject(liftDocumentToUamProject(doc))
+  const webpUam = uam.packages[0]!.resources.find((r) => r.id === "WEBP0001")!
+  const svgUam = uam.packages[0]!.resources.find((r) => r.id === "SVGI0001")!
+  if (webpUam.kind !== "component") webpUam.sourceBytes = new Uint8Array(webp16)
+  if (svgUam.kind !== "component") svgUam.sourceBytes = svgBytes
+
+  let webpCalls = 0
+  let svgCalls = 0
+  const reader = createBrowserCompiledPreviewReader({
+    document: doc,
+    project: uam,
+    projectId: "browser-local",
+    sourceRevision: "b".repeat(64),
+    hooks: {
+      transcodeWebpToPng: async () => {
+        webpCalls += 1
+        return new Uint8Array(png1x1)
+      },
+      rasterizeSvgToPng: async () => {
+        svgCalls += 1
+        return new Uint8Array(png1x1)
+      },
+    },
+  })
+
+  const controller = new AbortController()
+  const [first, second] = await Promise.all([
+    reader("MAIN0001", "VIEWA001", controller.signal),
+    reader("MAIN0001", "VIEWB001", controller.signal),
+  ])
+  assert.ok(first && second)
+  assert.equal(webpCalls, 1, "Concurrent browser previews must share WebP media cache")
+  assert.equal(svgCalls, 1)
+  assert.equal(first.files.filter((f) => f.mimeType === "image/png").length, 2)
+
+  // Verify cache returns freshly cloned ArrayBuffers so postMessage transfer / mutation never corrupts cache.
+  const firstFuiBytesBefore = new Uint8Array(first.packages[0]!.fuiData).slice()
+  new Uint8Array(first.packages[0]!.fuiData).fill(0)
+  const cachedRepeat = await reader("MAIN0001", "VIEWA001", controller.signal)
+  assert.ok(cachedRepeat)
+  assert.deepEqual(new Uint8Array(cachedRepeat.packages[0]!.fuiData), firstFuiBytesBefore)
+  const parsed = await parseFuiPackage(cachedRepeat.packages[0]!.fuiData, cachedRepeat.packages[0]!.fileName)
+  assert.equal(parsed.getRoot().getPackageById("MAIN0001")?.getResourceById("VIEWA001")?.getName(), "ViewA")
+})
+
+test("Compiled preview resilience: handles missing bytes, cyclic components, empty components, and rejects unsafe SVG", async (t) => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "fairygui-compiled-fault-"))
+  const projectDir = path.join(tempRoot, "FaultProj")
+  t.after(() => rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }))
+
+  await mkdir(projectDir, { recursive: true })
+  const doc = new Document()
+  doc.getRoot().setProjectId("fault-proj").setProjectType(ProjectType.LayaBox)
+  const pkg = doc.createPackage("Main").setId("MAIN0001")
+  pkg.addResource(doc.createImageResource("missing.png").setId("MISS0001").setPath("/").setFileName("missing.png").setExported(true).setWidth(16).setHeight(16))
+  pkg.addResource(doc.createImageResource("evil.svg").setId("EVIL0001").setPath("/").setFileName("evil.svg").setExported(true).setWidth(32).setHeight(32))
+
+  // 1. Empty component
+  pkg.addResource(doc.createComponent("EmptyComp").setId("EMPT0001").setExported(true).setSize(100, 100))
+
+  // 2. Cyclic component A <-> B + missing image bytes
+  const compA = doc.createComponent("CycleA").setId("CYCA0001").setExported(true).setSize(200, 200)
+  compA.addChild(doc.createGImage("brokenImg").setId("n0").setSrc("MISS0001").setXY(0, 0).setSize(16, 16))
+  compA.addChild(doc.createGComponent("refB").setId("n1").setSrc("CYCB0001").setXY(20, 20).setSize(80, 80))
+  const compB = doc.createComponent("CycleB").setId("CYCB0001").setExported(true).setSize(80, 80)
+  compB.addChild(doc.createGComponent("refA").setId("n0").setSrc("CYCA0001").setXY(0, 0).setSize(40, 40))
+  pkg.addResource(compA)
+  pkg.addResource(compB)
+
+  // 3. Component referencing malicious SVG with <script>
+  const evilComp = doc.createComponent("EvilSvgComp").setId("EVLC0001").setExported(true).setSize(64, 64)
+  evilComp.addChild(doc.createGImage("evil").setId("n0").setSrc("EVIL0001").setXY(0, 0).setSize(32, 32))
+  pkg.addResource(evilComp)
+
+  await new NodeIO().writeProject(doc, path.join(projectDir, "FaultProj.fairy"))
+  await writeFile(
+    path.join(projectDir, "assets", "Main", "evil.svg"),
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><script>alert(1)</script><rect width="32" height="32" fill="red"/></svg>`,
+  )
+  // Write a valid 1x1 PNG so openSession succeeds, then intercept readResourceBytes to simulate missing bytes.
+  const png1x1 = await sharp({ create: { width: 16, height: 16, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer()
+  await writeFile(path.join(projectDir, "assets", "Main", "missing.png"), png1x1)
+
+  const backend = createNodeBackendRuntime({ allowedProjectRoots: [projectDir] })
+  const opened = await backend.openSession({ projectPath: projectDir })
+  assert.equal(opened.ok, true)
+  if (!opened.ok) return
+  t.after(() => backend.closeSession({ sessionId: opened.data.sessionId }))
+
+  const faultyRuntime = {
+    readSessionState: (args: Parameters<typeof backend.readSessionState>[0]) => backend.readSessionState(args),
+    readResourceBytes: (args: Parameters<typeof backend.readResourceBytes>[0]) => {
+      if (args.selector.resourceId === "MISS0001") {
+        return { ok: false as const, error: { code: "resource_not_found" as const, message: "simulated missing bytes" } } as any
+      }
+      return backend.readResourceBytes(args)
+    },
+  }
+  const service = new SessionCompiledPreviewService({ runtime: faultyRuntime })
+
+  // Empty component compiles cleanly with zero warnings.
+  const emptyRes = await service.compileSessionComponent({
+    sessionId: opened.data.sessionId,
+    expectedRevision: opened.data.revision,
+    sourceRevision: "e".repeat(64),
+    projectId: "fault-proj",
+    packageId: "MAIN0001",
+    componentId: "EMPT0001",
+  })
+  assert.equal(emptyRes.ok, true, emptyRes.ok ? "" : emptyRes.message)
+  if (emptyRes.ok) assert.equal(emptyRes.source.diagnostics.length, 0)
+
+  // Cyclic components + missing image bytes compile cleanly without crashing and emit warning diagnostic.
+  const cycleRes = await service.compileSessionComponent({
+    sessionId: opened.data.sessionId,
+    expectedRevision: opened.data.revision,
+    sourceRevision: "e".repeat(64),
+    projectId: "fault-proj",
+    packageId: "MAIN0001",
+    componentId: "CYCA0001",
+  })
+  assert.equal(cycleRes.ok, true, cycleRes.ok ? "" : cycleRes.message)
+  if (cycleRes.ok) {
+    assert.ok(cycleRes.source.diagnostics.length >= 1, "Missing image bytes must surface a warning diagnostic")
+    const parsedDoc = await parseFuiPackage(cycleRes.source.packages[0]!.fuiData, cycleRes.source.packages[0]!.fileName)
+    assert.ok(parsedDoc.getRoot().getPackageById("MAIN0001")?.getResourceById("CYCA0001"))
+    assert.ok(parsedDoc.getRoot().getPackageById("MAIN0001")?.getResourceById("CYCB0001"))
+  }
+
+  // Unsafe SVG with <script> fails closed explicitly via validateSafeSvgSource().
+  const evilRes = await service.compileSessionComponent({
+    sessionId: opened.data.sessionId,
+    expectedRevision: opened.data.revision,
+    sourceRevision: "e".repeat(64),
+    projectId: "fault-proj",
+    packageId: "MAIN0001",
+    componentId: "EVLC0001",
+  })
+  assert.equal(evilRes.ok, false)
+  if (!evilRes.ok) assert.match(evilRes.message, /script|unsafe|disallowed|forbidden/i)
+})
+
+test("Host compiled-preview compiles all slacker-squad-demo components (when present) with Spine, MovieClip, and WAV sidecars", async (t) => {
+  const slackerFairy = path.resolve(process.cwd(), "examples", "slacker-squad-demo", "SlackerSquadDemo.fairy")
+  const exists = await access(slackerFairy).then(() => true, () => false)
+  if (!exists) {
+    t.skip("examples/slacker-squad-demo is not present in this checkout")
+    return
+  }
+
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "fairygui-compiled-slacker-"))
+  const dataDir = path.join(tempRoot, "maker-data")
+  const workspaceDir = path.join(tempRoot, "samples")
+  t.after(() => rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }))
+
+  const host = await startMakerHost({
+    port: 0,
+    dataDir,
+    desktopMode: true,
+    sampleProjectsDir: path.resolve(process.cwd(), "examples"),
+    sampleWorkspaceDir: workspaceDir,
+  })
+  t.after(() => host.close())
+
+  const summary = await host.desktop.openSampleProject({ sampleId: "slacker-squad-demo" })
+  const projectId = summary.project.projectId
+  const sourceRevision = summary.project.sourceRevision
+  const authHeaders = { Authorization: `Bearer ${host.token}` }
+
+  const stateRes = await fetch(
+    `${host.origin}/api/projects/${encodeURIComponent(projectId)}/session-state?sourceRevision=${sourceRevision}`,
+    { headers: authHeaders },
+  )
+  assert.equal(stateRes.status, 200)
+  const { state } = await stateRes.json() as {
+    state: {
+      project: {
+        packages: Array<{ id: string; name: string; resources: Array<{ id: string; kind: string; name: string }> }>
+      }
+    }
+  }
+  const allComponents = state.project.packages.flatMap((pkg) =>
+    pkg.resources
+      .filter((res) => res.kind === "component")
+      .map((res) => ({ packageId: pkg.id, packageName: pkg.name, componentId: res.id, componentName: res.name })),
+  )
+  assert.ok(allComponents.length >= 58, `Expected >=58 slacker-squad-demo components, got ${allComponents.length}`)
+
+  let spineObserved = false
+  let soundObserved = false
+  let movieClipAtlasObserved = false
+  for (const comp of allComponents) {
+    const res = await fetch(
+      `${host.origin}/api/projects/${encodeURIComponent(projectId)}/compiled-preview?sourceRevision=${sourceRevision}&packageId=${encodeURIComponent(comp.packageId)}&componentId=${encodeURIComponent(comp.componentId)}`,
+      { headers: authHeaders },
+    )
+    assert.equal(
+      res.status,
+      200,
+      `Expected 200 for ${comp.packageName}/${comp.componentName}, got ${res.status}: ${res.status === 200 ? "" : await res.text()}`,
+    )
+    const compiled = decodeCompiledPreviewEnvelope(await res.arrayBuffer())
+    assert.ok(compiled.packages.length >= 1)
+    for (const pkg of compiled.packages) {
+      const parsedDoc = await parseFuiPackage(pkg.fuiData, pkg.fileName)
+      assert.ok(parsedDoc.getRoot().getPackageById(pkg.packageId))
+    }
+    if (compiled.files.some((f) => f.path.endsWith(".atlas"))) spineObserved = true
+    if (compiled.files.some((f) => f.mimeType.startsWith("audio/"))) soundObserved = true
+    if (compiled.files.some((f) => /_atlas_/.test(f.path))) movieClipAtlasObserved = true
+  }
+
+  assert.equal(spineObserved, true, "Expected Spine .atlas sidecars in slacker-squad-demo")
+  assert.equal(soundObserved, true, "Expected WAV sound files in slacker-squad-demo")
+  assert.equal(movieClipAtlasObserved, true, "Expected atlas textures in slacker-squad-demo")
 })

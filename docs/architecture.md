@@ -56,7 +56,7 @@ Host 校验 Host、Origin 和不少于 24 字符的 bearer token。CLI 完整模
 ### 组件与数据流
 
 ```text
-Viewer: 桌面动态授权 / Dashboard 只读绑定 / 会话预览 → Project Source → UAM ViewerScene → viewer-runtime
+Viewer: 桌面动态授权 / Dashboard 只读绑定 / 会话预览 → Project Source → Compiled Preview（内存按需编译 .fui + 依赖图集/资源） → viewer-runtime / UIPackage
 Player: 发布目录导入或 publish_artifact → Artifact Store → 父页面校验字节 → MessageChannel → player-runtime / UIPackage
 
 内置 Agent Runner (InMemoryTransport) ─┐
@@ -92,14 +92,14 @@ dist/server, dist/web, dist/design-plugins, dist-desktop  各目标发行构建
 |---|---|---|
 | 来源身份 | `projectId + sourceRevision` | `artifactId + digest` |
 | 来源获取 | 桌面原生工程绑定、Dashboard 只读目录句柄、`view` 快照或 Backend 会话预览 | 用户一次性导入发布目录，或 `publish_artifact` |
-| 渲染输入 | 所选组件的 UAM `ViewerScene` 依赖闭包 | manifest、`.fui` / `_fui.bytes`、图集和发布资源 |
-| runtime | `viewer-runtime.ts` 直接构造 FairyGUI 对象，不使用 `.fui` / `UIPackage` | `player-runtime.ts` 用原生 `UIPackage.addPackage/createObject` |
-| 交互语义 | Maker 解释 UAM Controller/Gear/Transition 与常用控件 | 发布 runtime 的原生 Controller/Gear/Transition 与控件行为 |
-| 持久化 | 不发布、不写回工程；session 只在 Host 内存 | Artifact 内容寻址且不可变；session 只在 Host 内存 |
+| 渲染输入 | 按所选组件实时内存编译的 Compiled Preview（依赖包 `.fui` 二进制、按需图集与媒体资源） | manifest、`.fui` / `_fui.bytes`、图集和发布资源 |
+| runtime | `viewer-runtime.ts` 与 `player-runtime.ts` 共用 `fgui-package-runtime.ts` 原生 `UIPackage.addPackage/createObject` | `player-runtime.ts` 用原生 `UIPackage.addPackage/createObject` |
+| 交互语义 | 与发布 runtime 一致的原生 Controller/Gear/Transition 与控件行为 | 发布 runtime 的原生 Controller/Gear/Transition 与控件行为 |
+| 持久化 | 不发布、不写回工程；编译产物仅在内存缓存，session 只在 Host 内存 | Artifact 内容寻址且不可变；session 只在 Host 内存 |
 
-runtime 固定为冻结的 LayaAir `3.4.4` 与配套 FairyGUI Web runtime（profile：`layaair-3.4.4/fairygui`），在真实浏览器或隐藏 Electron 窗口中渲染，Node 不模拟 Canvas。两条链路共用 Broker、协议 v7、父页面交付循环、白名单 operation、observation、人工交互上报、`pick-mode` 命中探测和 PNG capture；Scene 编译、Artifact 校验加载和两种 iframe 实现各自独立，不互相降级。
+runtime 固定为冻结的 LayaAir `3.4.4` 与配套 FairyGUI Web runtime（profile：`layaair-3.4.4/fairygui`），在真实浏览器或隐藏 Electron 窗口中渲染，Node 不模拟 Canvas。两条链路共用 Broker、协议 v7、父页面交付循环、`fgui-package-runtime.ts` 原生包装载与观测内核、白名单 operation、人工交互上报、`pick-mode` 命中探测和 PNG capture；工程态内存编译预览与发布态 Artifact 校验加载各自保持独立的信任边界。
 
-**Viewer** 参考 FairyGUI Editor Online 主文档 Canvas 的工程态呈现（不作为代码或运行时依赖）：Maker 读取原始工程、构建 `ViewerScene`，再直接创建 runtime 对象；iframe 每次只接收所选组件的结构化 Scene、递归依赖和必要资产字节，不注册 `UIPackage`、不调用发布。“只读”只约束工程目录：Button、TextInput、List/Tree、ComboBox（由 Maker 提供通用弹层）、Slider、Scroll 和 Controller/Transition 都可修改当前 render session 的内存状态，人类输入与 Agent 操作进入同一个交互适配层。UAM 未表达的业务脚本、网络请求和宿主逻辑不推断也不执行；遇到不支持的语义返回结构化 diagnostic。发布后的行为以 Player 为准。
+**Viewer** 直接使用 `@openfairygui/functions` 的 `compileComponentPreview()` 在内存中按组件依赖闭包实时编译临时 `.fui` 与图集/媒体资源（`session`/`host` 渠道经由 Host `/compiled-preview` 服务与跨 revision 媒体缓存，`browser` 本地目录模式经由纯浏览器侧编译器），不写入工程目录也不产生发布产物；iframe 通过 `UIPackage.addPackage/createObject` 以原生 LayaAir/FairyGUI 引擎语义呈现组件。“只读”只约束工程目录：Button、TextInput、List/Tree、ComboBox、Slider、Scroll 和 Controller/Transition 都可修改当前 render session 的内存状态，人类输入与 Agent 操作进入同一个交互适配层。工程未表达的业务脚本、网络请求和宿主逻辑不推断也不执行；遇到异常或缺失资源返回结构化 diagnostic。发布后的最终行为仍以独立 Artifact Player 为准。
 
 **Player** 只运行固定发布产物。导入时浏览器只在本次读取用户选择的发布目录并上传，目录句柄不持久化；Host 校验安全相对路径、文件数和容量、`.fui` / `_fui.bytes` magic、包 ID、依赖与组件目录，为每个文件计算 SHA-256 并按整体 digest 固化。渲染时父页面按 `artifactId + digest` 读取 manifest，在原有通道内先 `prepare-artifact` 校验并转移所选包及其依赖包的 FUI，iframe 用原生解析器注册包并返回需要的资源文件名，父页面再校验大小与 SHA-256 并转移这些资源，最后 `render-artifact` 创建组件；`unload-artifact` 统一处理失败回收。未选包不下载、不解码。压缩 `.fui` 用浏览器 `DecompressionStream('deflate-raw')` 解压。
 

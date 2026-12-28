@@ -1,6 +1,7 @@
 import { constants } from "node:fs"
 import { lstat, open, opendir, realpath, stat } from "node:fs/promises"
 import path from "node:path"
+import type { Document } from "@openfairygui/core"
 import { captureProjectSnapshot, projectPath } from "../project-snapshot"
 
 export type HostProjectSnapshot = {
@@ -9,6 +10,7 @@ export type HostProjectSnapshot = {
   fairyPath: string
   name: string
   sourceRevision: string
+  document: Document
   listFiles(): Array<{ path: string; size: number }>
   readFile(filePath: string): Uint8Array | null
 }
@@ -28,7 +30,7 @@ export async function createHostProjectSnapshot(inputPath: string): Promise<Host
     if (outside === ".." || outside.startsWith(`..${path.sep}`) || path.isAbsolute(outside)) throw new Error("project_path_outside_root")
     return canonical
   }
-  const { files, fairyPath, fairyguiProjectId, sourceRevision } = await captureProjectSnapshot({
+  const { files, document, fairyPath, fairyguiProjectId, sourceRevision } = await captureProjectSnapshot({
     async *entries(directory) {
       const opened = await opendir(await checkedPath(directory))
       for await (const entry of opened) yield { name: entry.name, kind: entry.isSymbolicLink() ? "unsafe" : entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "unsafe" }
@@ -66,6 +68,7 @@ export async function createHostProjectSnapshot(inputPath: string): Promise<Host
     fairyPath,
     name: path.posix.basename(fairyPath).replace(/\.fairy$/i, ""),
     sourceRevision,
+    document,
     listFiles: () => [...files].map(([path, data]) => ({ path, size: data.byteLength })),
     readFile(filePath) { return files.get(projectPath(filePath)) ?? null },
   }

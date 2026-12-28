@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
-import { VIEWER_PROTOCOL_VERSION, type ViewerCommand, type ViewerConnectMessage, type ViewerRuntimeMessage, type ViewerScene } from "../src/viewer-protocol"
+import { VIEWER_PROTOCOL_VERSION, type ViewerCommand, type ViewerCompiledPreviewSource, type ViewerConnectMessage, type ViewerRuntimeMessage } from "../src/viewer-protocol"
 import { connectRendererChannel, executeRendererCommand, type RendererFrameSession } from "../src/web/lib/renderer-frame"
 
 function runtime(t: TestContext, mode: "Viewer" | "Player", first: ViewerRuntimeMessage | null = { kind: "ready", sourceRevision: "revision" }) {
@@ -52,14 +52,22 @@ for (const mode of ["Viewer", "Player"] as const) {
     await rejected
 
     const data = new Uint8Array([1, 2, 3]).buffer
-    const scene = { assets: [{ data }] } as ViewerScene
+    const source: ViewerCompiledPreviewSource = {
+      schemaVersion: 1,
+      sourceRevision: "revision",
+      projectId: "proj",
+      target: { packageId: "PKG00001", packageName: "Main", componentId: "COMP0001", componentName: "Main" },
+      packages: [{ packageId: "PKG00001", packageName: "Main", publishName: "Main", fileName: "Main.fui", fuiData: data, dependencyPackageIds: [] }],
+      files: [],
+      diagnostics: [],
+    }
     received = r.command()
-    const rendered = frame.send({ kind: "render", scene, expectedRuntimeEventSeq: 1 }, [data])
+    const rendered = frame.send({ kind: "render-compiled-preview", source, expectedRuntimeEventSeq: 1 }, [data])
     assert.equal(data.byteLength, 0)
     const render = await received
-    assert.equal(render.kind, "render")
-    if (render.kind !== "render") assert.fail("wrong command")
-    assert.deepEqual(new Uint8Array(render.scene.assets[0].data), new Uint8Array([1, 2, 3]))
+    assert.equal(render.kind, "render-compiled-preview")
+    if (render.kind !== "render-compiled-preview") assert.fail("wrong command")
+    assert.deepEqual(new Uint8Array(render.source.packages[0].fuiData), new Uint8Array([1, 2, 3]))
     r.reply({ kind: "response", requestId: render.requestId, ok: true, runtimeEventSeq: 1 })
     await rendered
 
