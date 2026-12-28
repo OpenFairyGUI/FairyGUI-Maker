@@ -20,7 +20,7 @@
     <strong>简体中文</strong> ·
     <a href="./README.en.md">English</a> ·
     <a href="https://maker.fairygui.dev/">官网与文档</a> ·
-    <a href="https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0">下载桌面端 v0.2.0</a> ·
+    <a href="https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.3.0">下载桌面端 v0.3.0</a> ·
     <a href="https://maker.fairygui.dev/showcase/">官方双示例工程</a> ·
     <a href="https://fairygui.dev/">OpenFairyGUI 生态</a>
   </p>
@@ -260,14 +260,14 @@ FairyGUI Maker 不是另一个完整编辑器，也不是 FairyGUI 官方产品�
 
 以下步骤仅供本地实验评估，请使用独立测试目录或已备份的工程副本。
 
-### 方式一：桌面端 Studio（推荐 · 当前版本 `v0.2.0`）
+### 方式一：桌面端 Studio（推荐 · 当前版本 `v0.3.0`）
 
-预构建安装包发布在 [GitHub Releases (`v0.2.0`)](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0)（亦可在[官网下载页](https://maker.fairygui.dev/download/)查看详情），所有产物均附带 `SHA256SUMS.txt`：
+预构建安装包发布在 [GitHub Releases (`v0.3.0`)](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.3.0)（亦可在[官网下载页](https://maker.fairygui.dev/download/)查看详情），所有产物均附带 `SHA256SUMS.txt`：
 
 | 平台 | 发行包 | 说明 |
 |---|---|---|
-| **Windows (`x64`)** | `FairyGUI-Maker-0.2.0-win-x64-setup.exe` / `...-portable.exe` | NSIS 安装版与免安装便携版；首次如遇 SmartScreen 提示请点「更多信息 → 仍要运行」 |
-| **macOS (`arm64` / `x64`)** | `FairyGUI-Maker-0.2.0-mac-{arm64,x64}.{dmg,zip}` | 分别提供 Apple Silicon 与 Intel 包；拖入 `/Applications` 后请按下方提示解除 Gatekeeper 隔离 |
+| **Windows (`x64`)** | `FairyGUI-Maker-0.3.0-win-x64-setup.exe` / `...-portable.exe` | NSIS 安装版与免安装便携版；首次如遇 SmartScreen 提示请点「更多信息 → 仍要运行」 |
+| **macOS (`arm64` / `x64`)** | `FairyGUI-Maker-0.3.0-mac-{arm64,x64}.{dmg,zip}` | 分别提供 Apple Silicon 与 Intel 包；拖入 `/Applications` 后请按下方提示解除 Gatekeeper 隔离 |
 
 > [!NOTE]
 > **macOS 早期预览版 Gatekeeper 说明**：当前安装包采用 ad-hoc 本地签名，首次拖入 `/Applications` 后若系统提示「已损坏」或「无法验证开发者」，执行以下命令即可正常打开：
@@ -290,21 +290,21 @@ pnpm dev:desktop
 
 ### 方式二：CLI 与无头 MCP Host（适合开发者 / 自动化评测）
 
-npm 包名为 `@openfairygui/fairygui-maker`，CLI 命令为 `fairygui-maker`，需要 Node.js `>=22.18`（当前版本 `0.2.0`；源码构建可使用 `pnpm cli -- ...`）：
+npm 包名为 `@openfairygui/fairygui-maker`，CLI 命令为 `fairygui-maker`，需要 Node.js `>=22.18`（当前版本 `0.3.0`；源码构建可使用 `pnpm cli -- ...`）：
 
 ```powershell
 $env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
-npx @openfairygui/fairygui-maker@0.2.0
+npx @openfairygui/fairygui-maker@0.3.0
 ```
 
 服务默认监听 `127.0.0.1:3847`，输出 Workbench URL 与 MCP 端点 `http://127.0.0.1:3847/mcp`。常用参数：
 
 ```powershell
-npx @openfairygui/fairygui-maker@0.2.0 --port 3900
-npx @openfairygui/fairygui-maker@0.2.0 --data-dir E:\FairyGUI\maker-data      # 等价 FAIRYGUI_MAKER_DATA_DIR
-npx @openfairygui/fairygui-maker@0.2.0 --allow-save E:\Projects\MyFairyGUI     # 仅本次进程预授权指定工程普通保存
-npx @openfairygui/fairygui-maker@0.2.0 --headless-browser msedge               # chrome | msedge | chromium；或 --no-headless
-npx @openfairygui/fairygui-maker@0.2.0 view E:\Projects\MyFairyGUI             # 只读快照预览模式（不注册写工具）
+npx @openfairygui/fairygui-maker@0.3.0 --port 3900
+npx @openfairygui/fairygui-maker@0.3.0 --data-dir E:\FairyGUI\maker-data      # 等价 FAIRYGUI_MAKER_DATA_DIR
+npx @openfairygui/fairygui-maker@0.3.0 --allow-save E:\Projects\MyFairyGUI     # 仅本次进程预授权指定工程普通保存
+npx @openfairygui/fairygui-maker@0.3.0 --headless-browser msedge               # chrome | msedge | chromium；或 --no-headless
+npx @openfairygui/fairygui-maker@0.3.0 view E:\Projects\MyFairyGUI             # 只读快照预览模式（不注册写工具）
 ```
 
 - **工作目录边界**：完整模式下 Backend 仅允许访问启动目录及其子目录，并自动排除 Maker 数据目录及其祖先工程；若启动目录就是工程本身，请通过 `--data-dir` 将私有数据目录放到工程外。
@@ -364,7 +364,7 @@ claude mcp add --transport http --scope local fairygui-maker http://127.0.0.1:38
 | 项目 | 当前基线 |
 |---|---|
 | Node.js / pnpm | Node.js `>=22.18`（CI 覆盖 Node 22 / 24）；pnpm `10.14.0` |
-| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
+| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.16.0` |
 | 桌面壳 | Electron 45（内置 Node 24 与 Chromium，打包排除 `playwright-core`） |
 | 渲染 Runtime | 冻结版 LayaAir `3.4.4`（含 Spine `3.7–4.2` 多版本实时运行时）+ FairyGUI Web Runtime（Viewer 协议 v7） |
 | 浏览器（Web Workbench 模式） | 稳定版 Chrome / Edge（目录绑定依赖 File System Access API） |
@@ -372,8 +372,8 @@ claude mcp add --transport http --scope local fairygui-maker http://127.0.0.1:38
 ## 升级与卸载
 
 ```powershell
-npx -y @openfairygui/fairygui-maker@0.2.0 --version
-npm install --global @openfairygui/fairygui-maker@0.2.0
+npx -y @openfairygui/fairygui-maker@0.3.0 --version
+npm install --global @openfairygui/fairygui-maker@0.3.0
 npm uninstall --global @openfairygui/fairygui-maker
 ```
 

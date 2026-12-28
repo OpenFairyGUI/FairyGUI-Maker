@@ -20,7 +20,7 @@
     <a href="./README.md">简体中文</a> ·
     <strong>English</strong> ·
     <a href="https://maker.fairygui.dev/en/">Website &amp; Docs</a> ·
-    <a href="https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0">Download Desktop v0.2.0</a> ·
+    <a href="https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.3.0">Download Desktop v0.3.0</a> ·
     <a href="https://maker.fairygui.dev/en/showcase/">Dual Official Demos</a> ·
     <a href="https://fairygui.dev/en/">OpenFairyGUI Ecosystem</a>
   </p>
@@ -258,14 +258,14 @@ An original office-animal bold-ink comic idle RPG ([`examples/slacker-squad-demo
 
 ## Quick Start
 
-### Option 1: Desktop Studio (Recommended · `v0.2.0`)
+### Option 1: Desktop Studio (Recommended · `v0.3.0`)
 
-Prebuilt installers are published on [GitHub Releases (`v0.2.0`)](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.2.0) (see also the [Download Guide](https://maker.fairygui.dev/en/download/)), all accompanied by `SHA256SUMS.txt`:
+Prebuilt installers are published on [GitHub Releases (`v0.3.0`)](https://github.com/OpenFairyGUI/FairyGUI-Maker/releases/tag/v0.3.0) (see also the [Download Guide](https://maker.fairygui.dev/en/download/)), all accompanied by `SHA256SUMS.txt`:
 
 | Platform | Artifacts | Notes |
 |---|---|---|
-| **Windows (`x64`)** | `FairyGUI-Maker-0.2.0-win-x64-setup.exe` / `...-portable.exe` | NSIS installer and standalone Portable build; if SmartScreen prompts, click **More info → Run anyway** |
-| **macOS (`arm64` / `x64`)** | `FairyGUI-Maker-0.2.0-mac-{arm64,x64}.{dmg,zip}` | Separate Apple Silicon and Intel builds; see Gatekeeper note below after copying to `/Applications` |
+| **Windows (`x64`)** | `FairyGUI-Maker-0.3.0-win-x64-setup.exe` / `...-portable.exe` | NSIS installer and standalone Portable build; if SmartScreen prompts, click **More info → Run anyway** |
+| **macOS (`arm64` / `x64`)** | `FairyGUI-Maker-0.3.0-mac-{arm64,x64}.{dmg,zip}` | Separate Apple Silicon and Intel builds; see Gatekeeper note below after copying to `/Applications` |
 
 > [!NOTE]
 > **macOS Early Preview Gatekeeper Note**: Early preview macOS packages are ad-hoc signed. After dragging `FairyGUI Maker.app` to `/Applications`, clear the quarantine attribute if Gatekeeper blocks first launch:
@@ -288,21 +288,21 @@ pnpm dev:desktop
 
 ### Option 2: CLI & Headless MCP Host (Developers & CI/Evals)
 
-Package: `@openfairygui/fairygui-maker` · CLI: `fairygui-maker` · Requires Node.js `>=22.18` (`0.2.0`):
+Package: `@openfairygui/fairygui-maker` · CLI: `fairygui-maker` · Requires Node.js `>=22.18` (`0.3.0`):
 
 ```powershell
 $env:FAIRYGUI_MAKER_TOKEN = "replace-with-at-least-24-characters"
-npx @openfairygui/fairygui-maker@0.2.0
+npx @openfairygui/fairygui-maker@0.3.0
 ```
 
 Listens on `127.0.0.1:3847` by default and exposes the Workbench plus Streamable HTTP MCP at `http://127.0.0.1:3847/mcp`:
 
 ```powershell
-npx @openfairygui/fairygui-maker@0.2.0 --port 3900
-npx @openfairygui/fairygui-maker@0.2.0 --data-dir E:\FairyGUI\maker-data
-npx @openfairygui/fairygui-maker@0.2.0 --allow-save E:\Projects\MyFairyGUI
-npx @openfairygui/fairygui-maker@0.2.0 --headless-browser msedge
-npx @openfairygui/fairygui-maker@0.2.0 view E:\Projects\MyFairyGUI          # read-only snapshot mode
+npx @openfairygui/fairygui-maker@0.3.0 --port 3900
+npx @openfairygui/fairygui-maker@0.3.0 --data-dir E:\FairyGUI\maker-data
+npx @openfairygui/fairygui-maker@0.3.0 --allow-save E:\Projects\MyFairyGUI
+npx @openfairygui/fairygui-maker@0.3.0 --headless-browser msedge
+npx @openfairygui/fairygui-maker@0.3.0 view E:\Projects\MyFairyGUI          # read-only snapshot mode
 ```
 
 ---
@@ -353,7 +353,7 @@ The portable Agent Skill is versioned alongside this repository at [`.agents/ski
 | Component | Baseline |
 |---|---|
 | Node.js / pnpm | Node.js `>=22.18` (CI covers 22 & 24); pnpm `10.14.0` |
-| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0` |
+| OpenFairyGUI | `@openfairygui/core` / `backend` / `functions` / `mcp` `0.16.0` |
 | Desktop Shell | Electron 45 (bundled Node 24 & Chromium; `playwright-core` excluded from desktop builds) |
 | Browser Runtime | Frozen LayaAir `3.4.4` (with Spine `3.7–4.2` live runtimes) + FairyGUI Web Runtime (Viewer protocol v7) |
 | Browser (Web Workbench) | Stable Chrome / Edge (directory binding uses File System Access API) |
@@ -361,8 +361,8 @@ The portable Agent Skill is versioned alongside this repository at [`.agents/ski
 ## Upgrade & Uninstall
 
 ```powershell
-npx -y @openfairygui/fairygui-maker@0.2.0 --version
-npm install --global @openfairygui/fairygui-maker@0.2.0
+npx -y @openfairygui/fairygui-maker@0.3.0 --version
+npm install --global @openfairygui/fairygui-maker@0.3.0
 npm uninstall --global @openfairygui/fairygui-maker
 ```
 

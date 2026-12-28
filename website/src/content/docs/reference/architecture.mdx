@@ -5,7 +5,7 @@ description: FairyGUI Maker 的系统架构、Viewer 与 Player 双渲染链路�
 
 ## 与 OpenFairyGUI 的职责划分
 
-FairyGUI Maker 构建在 [OpenFairyGUI](https://fairygui.dev/)（`@openfairygui/core` / `backend` / `functions` / `mcp` `0.14.0`）之上，不复制其 UAM、事务或发布内核：
+FairyGUI Maker 构建在 [OpenFairyGUI](https://fairygui.dev/)（`@openfairygui/core` / `backend` / `functions` / `mcp` `0.16.0`）之上，不复制其 UAM、事务或发布内核：
 
 - **OpenFairyGUI** 负责无头工程读写、UAM 模型、revision 事务、二进制协议、发布与底层 Backend MCP。
 - **FairyGUI Maker** 负责桌面端 Studio、本地 Host、高层任务型 MCP、Artifact 存储、隔离渲染（Viewer / Player）、Design Hand-off、AI 素材生成、Skill 与用户保存授权流程。
@@ -15,9 +15,9 @@ FairyGUI Maker 构建在 [OpenFairyGUI](https://fairygui.dev/)（`@openfairygui/
 | 维度 | Viewer（编辑预览） | Player（发布验收） |
 |---|---|---|
 | 来源身份 | `projectId + sourceRevision` | `artifactId + digest` |
-| 渲染输入 | 所选组件的 UAM `ViewerScene` 依赖闭包 | manifest、`.fui` / `_fui.bytes`、图集与发布资源 |
-| Runtime | `viewer-runtime.ts` 直接构造 FairyGUI 对象 | `player-runtime.ts` 调用原生 `UIPackage.addPackage/createObject` |
-| 持久化 | 不生成 `.fui`、不写工程；只改 render session 内存 | Artifact 内容寻址且不可变 |
+| 渲染输入 | 按所选组件实时内存编译的 Compiled Preview（依赖包 `.fui` 二进制、按需图集与媒体资源） | manifest、`.fui` / `_fui.bytes`、图集与发布资源 |
+| Runtime | `viewer-runtime.ts` 与 `player-runtime.ts` 共用 `fgui-package-runtime.ts` 原生 `UIPackage.addPackage/createObject` | `player-runtime.ts` 调用原生 `UIPackage.addPackage/createObject` |
+| 持久化 | 不发布、不写工程；编译产物仅在内存缓存，只改 render session 内存 | Artifact 内容寻址且不可变 |
 
 两条链路共用冻结的 **LayaAir `3.4.4` + FairyGUI Web Runtime**、Render Session 协议 v7、白名单语义操作、结构化 observation 与 Canvas PNG 捕获，但底层渲染互不降级。**Viewer 不能代替 Player 作为发布结果的证明。**
 

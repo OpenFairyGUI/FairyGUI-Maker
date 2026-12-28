@@ -4,6 +4,26 @@
 
 ## Unreleased
 
+## 0.3.0
+
+> 同时分发 **Windows (`x64`) / macOS (`arm64` & `x64`)** 桌面端 Studio 安装包与 `@openfairygui/fairygui-maker@0.3.0` npm CLI 的实验里程碑版本（项目仍处于早期实验阶段，暂不能用于生产环境，使用前请备份 `.fairy` 工程）。当前 macOS 安装包仍采用 ad-hoc 签名，首次打开请按 Release Notes 或官网下载页指引解除 Gatekeeper 隔离属性。
+
+### 核心新增与变更（自 `0.2.0` 以来）
+- **升级 OpenFairyGUI `0.16.0` 与统一编译预览运行时（Compiled-Preview Rollout）**：
+  - 全线升级 `@openfairygui/core` / `backend` / `functions` / `mcp` / `preview-kit` 至 `0.16.0` 并移除旧版兼容垫片。
+  - Viewer 全面切换至基于 `@openfairygui/functions` `compileComponentPreview()` 的实时内存编译预览链路（服务端支持 Host 快照、自定义 Runtime、单文档锁与跨 revision WebP/SVG LRU 媒体缓存，纯浏览器本地目录绑定同样内置客户端编译预览），与 Player 共用 `fgui-package-runtime.ts` 原生 `UIPackage.addPackage/createObject` 语义。
+  - 彻底退役旧版 UAM 渲染器（`viewer-runtime.ts` 净减 `2,553` 行，`viewerRuntime` 产物缩减 `80.8%`：`75.07 kB → 14.44 kB`），显式追踪 `ownedTextures` 并在 `setup_afterAdd` 后同步隐式 `GearText`/`GearIcon` 默认值，重渲染时重置单次纹理预算计数。
+- **官方竖版旗舰示例工程《摸鱼大魔王》（`SlackerSquadDemo`）与双示例体系**：
+  - 新增 `750×1334` 竖版粗墨线放置 RPG 示例工程（`examples/slacker-squad-demo`，8 包 59 组件、314 条中/英/日三语文案、Spine 4.1.24 实时骨骼、3 组 MovieClip 特效、BMFont、5 组 WAV 音效及 `App/GameShell` 五页签可点切屏总装壳，0 Craft Lint 警告、`750×1624` / `750×1206` 零溢出）。
+  - 桌面端启动页、electron-builder 打包、冒烟测试与官网同步升级为横竖双示例展示（含 16 张原生 LayaAir Player 实拍图、离线 `slacker-squad-demo.zip` 与 FairyGUI Editor Online 在线交互预览）。
+- **桌面端 Studio 发布验收台与工作台体验打磨**：
+  - 将「发布态」升级为只读真包验收台：展示产物新鲜/过期状态、文件与图集构成弹窗、差异对比与导出入口，并在切页时保留当前组件选中状态。
+  - 修复启动页全高滚动布局、强制右侧 AI 对话栏最小宽度与底部工具条换行（彻底解决发送按钮裁切）、加固可拖拽面板布局持久化（v2）、串行化 `render-session` 语义命令并清空交互 outbox；打开工程时优先定位 `App/GameShell` 或 `Main` 入口组件。
+  - 收紧多分辨率画板卡片宽度与渲染图对齐、自动换行标题栏并去除重复尺寸文案，并将画布缩放按钮组（`[-]` / `%` / `[+]`）固定为不拆行分组。
+- **官网实拍图更新与 npm OIDC 发布链路**：
+  - 基于新版统一编译预览构建重拍官网及 README 共用的全部 7 张 `1680×960` 桌面端 Studio 实拍图，并对齐 GitHub 主页与官网双示例展示。
+  - 移除 `release.yml` 废弃的 `NPM_TOKEN` 环境变量，全面采用 npm OIDC Trusted Publishing。
+
 ## 0.2.0
 
 > 首个同时分发 **Windows (`x64`) / macOS (`arm64` & `x64`)** 桌面端 Studio 安装包与 `@openfairygui/fairygui-maker@0.2.0` npm CLI 的正式实验里程碑版本（项目仍处于早期实验阶段，使用前请备份 `.fairy` 工程）。当前 macOS 安装包仍采用 ad-hoc 签名，首次打开请按 Release Notes 或官网下载页指引解除 Gatekeeper 隔离属性。
