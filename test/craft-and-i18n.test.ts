@@ -6,7 +6,7 @@ import test from "node:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { createNodeBackendRuntime } from "@openfairygui/backend/node"
-import { Document, RelationType, type UamProject } from "@openfairygui/core"
+import { Document, ProjectType, RelationType, type UamProject } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
 
 import {
@@ -667,6 +667,193 @@ test("MCP exposes lint_component_craft, extract_project_strings, save_locale_str
   } finally {
     await client?.close().catch(() => undefined)
     await host?.close().catch(() => undefined)
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
+test("OpenFairyGUI v0.17.0: lintUamProjectCraft surfaces gear-text-icon-missing-default (including ComboBox items[0]) and saveSession reports incremental writtenPaths/deletedPaths", async () => {
+  const gearMissingDefault = (kind: "text" | "icon", value: Record<string, string>) => ({
+    kind,
+    name: kind === "text" ? "gearText" : "gearIcon",
+    controllerName: "state",
+    states: [{ pageId: "1", value }],
+    defaultValue: null,
+    condition: "",
+    positionsInPercent: false,
+    tween: false,
+    tweenDuration: 0.3,
+    tweenDelay: 0,
+    easeType: 5,
+    customEasePath: "",
+  })
+
+  const project = {
+    projectId: "gear-lint-v17",
+    version: "5.0",
+    packages: [{
+      id: "PKG00001",
+      name: "Main",
+      resources: [
+        {
+          kind: "component",
+          id: "COMP_BAD",
+          name: "StatusCard",
+          path: "/",
+          exported: true,
+          favorite: false,
+          branch: "",
+          branchItemIds: [],
+          component: {
+            size: { width: 320, height: 180 },
+            customData: "",
+            properties: { extensionType: "" },
+            controllers: [{
+              name: "state",
+              selectedIndex: 0,
+              autoRadioGroupDepth: false,
+              alias: "",
+              exported: false,
+              homePageType: "default",
+              homePage: "",
+              pages: [
+                { id: "0", name: "Idle", remark: "" },
+                { id: "1", name: "Active", remark: "" },
+              ],
+              actions: [],
+            }],
+            transitions: [],
+            displayList: [
+              // Positive: Block-6 text with missing GearText default on uncovered page 0
+              makeBaseNode({
+                kind: "text",
+                id: "n_text",
+                name: "statusLabel",
+                text: "Initial",
+                autoClearText: false,
+                gears: [gearMissingDefault("text", { text: "Active" })],
+              }),
+              // Positive: Block-6 ComboBox with empty title but non-empty items[0] fallback
+              makeBaseNode({
+                kind: "comboBox",
+                id: "n_combo",
+                name: "modeCombo",
+                title: "",
+                icon: "",
+                items: ["Easy", "Hard"],
+                icons: [],
+                values: ["easy", "hard"],
+                selectedIndex: 0,
+                visibleItemCount: 10,
+                popupDirection: 0,
+                gears: [gearMissingDefault("text", { text: "Locked" })],
+              }),
+              // Negative: autoClearText=true has no runtime Block-6 initial text
+              makeBaseNode({
+                kind: "text",
+                id: "n_autoclear",
+                name: "tempLabel",
+                text: "Placeholder",
+                autoClearText: true,
+                gears: [gearMissingDefault("text", { text: "Active" })],
+              }),
+              // Negative: explicit empty defaultValue is intentional
+              makeBaseNode({
+                kind: "text",
+                id: "n_explicit",
+                name: "explicitLabel",
+                text: "Initial",
+                autoClearText: false,
+                gears: [{ ...gearMissingDefault("text", { text: "Active" }), defaultValue: { text: "" } }],
+              }),
+              // Negative: GLoader reads url in Block-5 Setup_BeforeAdd
+              makeBaseNode({
+                kind: "loader",
+                id: "n_loader",
+                name: "badgeLoader",
+                url: "ui://PKG00001ICON0001",
+                gears: [gearMissingDefault("icon", { icon: "ui://PKG00001ICON0002" })],
+              }),
+            ],
+          },
+        },
+        {
+          kind: "component",
+          id: "COMP_OK1",
+          name: "CleanCard",
+          path: "/",
+          exported: true,
+          favorite: false,
+          branch: "",
+          branchItemIds: [],
+          component: {
+            size: { width: 320, height: 180 },
+            customData: "",
+            properties: { extensionType: "" },
+            controllers: [],
+            transitions: [],
+            displayList: [],
+          },
+        },
+      ],
+    }],
+  } as unknown as UamProject
+
+  const fullReport = lintUamProjectCraft(project)
+  const gearIssues = fullReport.issues.filter((issue) => issue.ruleId === "gear-text-icon-missing-default")
+  assert.equal(gearIssues.length, 2)
+  assert.deepEqual(gearIssues.map((issue) => issue.nodeId).sort(), ["n_combo", "n_text"])
+  assert.equal(gearIssues.every((issue) => issue.severity === "warning" && issue.category === "interaction"), true)
+  assert.equal(gearIssues.find((issue) => issue.nodeId === "n_text")?.nodeName, "statusLabel")
+  assert.equal(gearIssues.find((issue) => issue.nodeId === "n_combo")?.componentName, "StatusCard")
+
+  // Scoped scan on CleanCard reports zero gear-text-icon-missing-default issues.
+  const scopedClean = lintUamProjectCraft(project, { packageId: "PKG00001", componentId: "COMP_OK1" })
+  assert.equal(scopedClean.issues.filter((issue) => issue.ruleId === "gear-text-icon-missing-default").length, 0)
+
+  // Verify v0.17.0 incremental saveSession returns writtenPaths & deletedPaths and only rewrites dirty files.
+  const workDir = await mkdtemp(join(os.tmpdir(), "fairygui-v17-inc-save-"))
+  try {
+    const projectDir = join(workDir, "proj")
+    const doc = new Document()
+    doc.getRoot().setProjectId("v17-inc-save").setProjectType(ProjectType.LayaBox)
+    const pkg = doc.createPackage("Main").setId("MAIN0001")
+    const compA = doc.createComponent("CompA").setId("COMPA001").setExported(true).setSize(200, 100)
+    compA.addChild(doc.createGTextField("title").setId("n0").setXY(0, 0).setSize(200, 40).setText("Before"))
+    const compB = doc.createComponent("CompB").setId("COMPB001").setExported(true).setSize(200, 100)
+    pkg.addResource(compA).addResource(compB)
+    await mkdir(projectDir, { recursive: true })
+    await new NodeIO().writeProject(doc, join(projectDir, "Demo.fairy"))
+
+    const runtime = createNodeBackendRuntime({ allowedProjectRoots: [projectDir] })
+    const opened = await runtime.openSession({ projectPath: projectDir })
+    if (!opened.ok) assert.fail(opened.error.message)
+
+    // No-op save on clean session writes 0 files
+    const noopSave = await runtime.saveSession({ sessionId: opened.data.sessionId, expectedRevision: opened.data.revision })
+    if (!noopSave.ok) assert.fail(noopSave.error.message)
+    assert.deepEqual(noopSave.data.writtenPaths, [])
+    assert.deepEqual(noopSave.data.deletedPaths, [])
+
+    // Mutate only CompA -> incremental save rewrites only CompA.xml, leaving CompB.xml untouched
+    const edited = await runtime.applyTransaction({
+      sessionId: opened.data.sessionId,
+      expectedRevision: noopSave.data.revision,
+      operations: [{
+        kind: "setDisplayNodeProps",
+        selector: { packageId: "MAIN0001", componentResourceId: "COMPA001", displayNodeId: "n0" },
+        props: { text: "After" },
+      }],
+    })
+    if (!edited.ok) assert.fail(edited.error.message)
+
+    const incSave = await runtime.saveSession({ sessionId: opened.data.sessionId, expectedRevision: edited.data.revision })
+    if (!incSave.ok) assert.fail(incSave.error.message)
+    assert.ok(incSave.data.writtenPaths.some((p) => p.endsWith("CompA.xml")), `expected CompA.xml in ${JSON.stringify(incSave.data.writtenPaths)}`)
+    assert.equal(incSave.data.writtenPaths.some((p) => p.endsWith("CompB.xml")), false, `did not expect untouched CompB.xml in ${JSON.stringify(incSave.data.writtenPaths)}`)
+    assert.deepEqual(incSave.data.deletedPaths, [])
+
+    await runtime.closeSession({ sessionId: opened.data.sessionId })
+  } finally {
     await rm(workDir, { recursive: true, force: true })
   }
 })

@@ -538,6 +538,7 @@ export function installNativeConstructionBudget(options: {
   getOwnedObjects: () => Set<any>
   getOwnedTextures: () => any[]
   isActive?: () => boolean
+  syncImplicitTextIconGearDefaults?: boolean
   onExternalLoader?: (kind: "loader" | "loader3D", target: any) => void
 }) {
   const active = () => (options.isActive ? options.isActive() : true)
@@ -604,43 +605,44 @@ export function installNativeConstructionBudget(options: {
   }
   // Official FairyGUI's GTextField/GButton/GLabel/GComboBox run super.setup_afterAdd()
   // (which initializes GearText/GearIcon) BEFORE reading block 6 text/title/icon.
-  // When a .fui binary omits an explicit default value (hasDefault=false), sync the
-  // gear's default from the owner's populated text/icon right after setup_afterAdd().
-  for (const GearClass of [fgui.GearText, fgui.GearIcon]) {
-    if (!GearClass?.prototype) continue
-    const origSetup = GearClass.prototype.setup
-    const origAddStatus = GearClass.prototype.addStatus
-    if (typeof origSetup !== "function" || typeof origAddStatus !== "function") continue
-    GearClass.prototype.addStatus = function (pageId: any, buffer: any) {
-      if (pageId == null) this.__makerHasExplicitDefault = true
-      return origAddStatus.call(this, pageId, buffer)
-    }
-    GearClass.prototype.setup = function (buffer: any) {
-      this.__makerHasExplicitDefault = false
-      const result = origSetup.call(this, buffer)
-      this.__makerImplicitDefault = !this.__makerHasExplicitDefault
-      return result
-    }
-  }
-  for (const OwnerClass of [fgui.GTextField, fgui.GButton, fgui.GLabel, fgui.GComboBox, fgui.GLoader]) {
-    if (!OwnerClass?.prototype?.setup_afterAdd) continue
-    const origAfterAdd = OwnerClass.prototype.setup_afterAdd
-    OwnerClass.prototype.setup_afterAdd = function (buffer: any, beginPos: number) {
-      const result = origAfterAdd.call(this, buffer, beginPos)
-      const gears = this._gears
-      if (Array.isArray(gears)) {
-        const gearText = gears[6]
-        if (gearText?.__makerImplicitDefault) {
-          gearText._default = this.text
-          gearText.__makerImplicitDefault = false
-        }
-        const gearIcon = gears[7]
-        if (gearIcon?.__makerImplicitDefault) {
-          gearIcon._default = this.icon
-          gearIcon.__makerImplicitDefault = false
-        }
+  // Opt-in for Viewer engineering preview only; Player stays 100% faithful to official runtime semantics.
+  if (options.syncImplicitTextIconGearDefaults) {
+    for (const GearClass of [fgui.GearText, fgui.GearIcon]) {
+      if (!GearClass?.prototype) continue
+      const origSetup = GearClass.prototype.setup
+      const origAddStatus = GearClass.prototype.addStatus
+      if (typeof origSetup !== "function" || typeof origAddStatus !== "function") continue
+      GearClass.prototype.addStatus = function (pageId: any, buffer: any) {
+        if (pageId == null) this.__makerHasExplicitDefault = true
+        return origAddStatus.call(this, pageId, buffer)
       }
-      return result
+      GearClass.prototype.setup = function (buffer: any) {
+        this.__makerHasExplicitDefault = false
+        const result = origSetup.call(this, buffer)
+        this.__makerImplicitDefault = !this.__makerHasExplicitDefault
+        return result
+      }
+    }
+    for (const OwnerClass of [fgui.GTextField, fgui.GButton, fgui.GLabel, fgui.GComboBox, fgui.GLoader]) {
+      if (!OwnerClass?.prototype?.setup_afterAdd) continue
+      const origAfterAdd = OwnerClass.prototype.setup_afterAdd
+      OwnerClass.prototype.setup_afterAdd = function (buffer: any, beginPos: number) {
+        const result = origAfterAdd.call(this, buffer, beginPos)
+        const gears = this._gears
+        if (Array.isArray(gears)) {
+          const gearText = gears[6]
+          if (gearText?.__makerImplicitDefault) {
+            gearText._default = this.text
+            gearText.__makerImplicitDefault = false
+          }
+          const gearIcon = gears[7]
+          if (gearIcon?.__makerImplicitDefault) {
+            gearIcon._default = this.icon
+            gearIcon.__makerImplicitDefault = false
+          }
+        }
+        return result
+      }
     }
   }
 }

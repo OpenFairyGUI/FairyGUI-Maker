@@ -16,12 +16,10 @@ import {
   type UamTransactionOperation,
 } from "@openfairygui/core"
 import { NodeIO } from "@openfairygui/core/node"
-import { ProjectReader } from "@openfairygui/core/project-io"
 import type { OpenFairyGuiBackendRuntime } from "@openfairygui/mcp"
 import { z } from "zod"
 
 import { analyzeProjectAssets, type ProjectAssetAnalysis } from "../asset-analysis"
-import { snapshotFileSystem } from "../project-snapshot"
 import {
   dedupeDuplicateAssets,
   pruneUnusedAssets,
@@ -957,13 +955,7 @@ export class DesktopProjectService {
     const canonicalDir = this.getCanonicalPathForSession(project.backendSession.sessionId)
     if (!canonicalDir) throw new Error("无法解析工程磁盘路径。")
     const snapshot = await createHostProjectSnapshot(canonicalDir)
-    const fs = snapshotFileSystem(snapshot.listFiles().map((entry) => entry.path), async (relativePath) => {
-      const data = snapshot.readFile(relativePath)
-      if (!data) throw new Error(`project_dependency_missing:${relativePath}`)
-      return data
-    })
-    const doc = await new ProjectReader(fs).read(snapshot.fairyPath, { hydrateResourceBytes: true })
-    const uam = liftDocumentToUamProject(doc)
+    const uam = liftDocumentToUamProject(snapshot.document)
     const analysis = await analyzeProjectAssets(uam, {
       projectId: project.projectId,
       sourceRevision: project.sourceRevision,

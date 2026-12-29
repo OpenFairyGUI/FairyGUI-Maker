@@ -164,7 +164,7 @@ export async function captureProjectSnapshot(source: ProjectSnapshotSource, opti
     const data = files.get(path)
     if (!data) throw new Error(`project_dependency_missing:${path}`)
     return data
-  })).read(fairyPath, { hydrateResourceBytes: true, signal, shouldAbortOnError })
+  })).read(fairyPath, { hydrateResourceBytes: true, concurrency: 8, signal, shouldAbortOnError })
   signal.throwIfAborted()
   return { fairyPath, fairyguiProjectId, sourceRevision, files, document: frozenDocument }
 }

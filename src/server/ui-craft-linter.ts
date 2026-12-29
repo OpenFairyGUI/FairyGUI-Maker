@@ -1,4 +1,5 @@
 import {
+  lintUamProject,
   parseURL,
   RelationType,
   type UamComponentResource,
@@ -1057,6 +1058,35 @@ export function lintUamProjectCraft(project: UamProject, options: CraftLintOptio
         }
       }
     }
+  }
+
+  // Surface @openfairygui/core v0.17.0 high-confidence GearText/GearIcon missing-default craft warnings.
+  const packageById = new Map<string, UamPackage>(project.packages.map((pkg) => [pkg.id, pkg]))
+  for (const diag of lintUamProject(project, { rules: ["gear-text-icon-missing-default"] })) {
+    const pkgId = diag.packageId ?? ""
+    const compId = diag.resourceId ?? ""
+    if (options.packageId && pkgId !== options.packageId) continue
+    if (options.componentId && compId !== options.componentId) continue
+    const pkg = packageById.get(pkgId)
+    const compRes = pkg?.resources.find(
+      (res): res is UamComponentResource => res.kind === "component" && res.id === compId,
+    )
+    const node = diag.nodeId
+      ? compRes?.component.displayList.find((item) => item.id === diag.nodeId)
+      : undefined
+    issues.push({
+      ruleId: "gear-text-icon-missing-default",
+      severity: "warning",
+      category: "interaction",
+      packageId: pkgId,
+      packageName: pkg?.name ?? pkgId,
+      componentId: compId,
+      componentName: compRes?.name ?? compId,
+      ...(diag.nodeId ? { nodeId: diag.nodeId } : {}),
+      ...(node?.name ? { nodeName: node.name } : {}),
+      message: diag.message,
+      suggestion: "为该 GearText / GearIcon 显式设置 defaultValue（或覆盖控制器全部页面），避免导出至官方 FairyGUI 运行时后在未配置页面丢失初始文字或图标。",
+    })
   }
 
   // Sort by severity: error -> warning -> info

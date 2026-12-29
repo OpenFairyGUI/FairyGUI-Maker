@@ -141,6 +141,7 @@ export async function readViewerProject(project: ViewerProjectRef, options: Proj
   if (project.sourceOwner === "host") {
     document = await new ProjectReader(await createHostProjectFileSystem(project.projectId, sourceRevision, options.signal)).read(project.fairyPath, {
       hydrateResourceBytes: true,
+      concurrency: 8,
       ...(options.signal ? { signal: options.signal } : {}),
     })
   } else {

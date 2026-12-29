@@ -128,6 +128,7 @@ async function boot() {
     getOwnedObjects: () => runtime.ownedObjects,
     getOwnedTextures: () => runtime.ownedTextures,
     isActive: () => true,
+    syncImplicitTextIconGearDefaults: true,
     onExternalLoader: (kind, target) => {
       addDiagnosticOnce(
         "warning",
