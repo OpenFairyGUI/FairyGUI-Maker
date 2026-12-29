@@ -117,7 +117,7 @@ test("electron-builder.yml, package.json, and release.yml stay aligned for Win x
   // release.yml checks: Win x64 + macOS arm64 + macOS x64 + packaged smoke + prerelease npm guard + SHA256SUMS.
   assert.match(releaseYml, /workflow_dispatch:/)
   assert.match(releaseYml, /windows-latest/)
-  assert.match(releaseYml, /macos-26\b/)
+  assert.match(releaseYml, /os:\s*macos-15\r?$/m)
   assert.match(releaseYml, /macos-15-intel/)
   assert.match(releaseYml, /package:win/)
   assert.match(releaseYml, /package:mac:arm64/)
